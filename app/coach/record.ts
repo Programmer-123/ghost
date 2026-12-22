@@ -2,17 +2,19 @@
 // it says how many weren't, because a total that leaves people out says nothing. It says the counts moved, never that
 // the lessons moved them. No React, so record.test.ts can run it.
 
-import { DAY_MS, firstOf, movedTo, rate, type Count, type Plan, type Verdict } from "./plan";
+import { DAY_MS, firstOf, lastSet, movedTo, rate, type Plan, type Verdict, type Whole } from "./plan";
 import { SAMPLE_RECORD } from "./sample";
 import { outcome } from "./words";
 
-export type Row = { plan: Plan; before: Count; after: Count; means: Verdict };
+export type Row = { plan: Plan; before: Whole; after: Whole; means: Verdict };
 export type Total = {
   /** Each fix that has been counted again, the newest first. */
   rows: Row[];
   /** How many hit a bigger share at the re-test, and how many of those by more than luck usually gives. */
   up: number;
   clear: number;
+  /** How many of those clear ones had sets added to the re-test. */
+  added: number;
   /** Balls in out of every hundred, over everyone together, at the first counts and at the newest re-tests. */
   before: number;
   after: number;
@@ -26,7 +28,9 @@ export type Total = {
 /** Re-tests needed before there is a picture to post: one or two players say very little. */
 export const ENOUGH = 3;
 
-const share = (counts: readonly Count[]) => rate({ hit: counts.reduce((n, c) => n + c.hit, 0), of: counts.reduce((n, c) => n + c.of, 0) });
+/** Balls in out of every hundred. A count of more sets goes in as one set at its rate: sets are only added when a re-test
+ *  is close, and their balls would drown out the players who didn't need any. */
+const share = (counts: readonly Whole[]) => rate({ hit: counts.reduce((n, c) => n + c.hit / c.sets.length, 0), of: counts.reduce((n, c) => n + c.of / c.sets.length, 0) });
 
 export function totalOf(all: readonly Plan[], now: number): Total {
   const real = all.filter((p) => !p.sample);
@@ -35,11 +39,11 @@ export function totalOf(all: readonly Plan[], now: number): Total {
   const rows = plans.flatMap((plan) => {
     const o = outcome(plan);
     return o && o.means !== "short" ? [{ plan, ...o }] : []; // a re-test stopped after a few balls says nothing either way
-  }).sort((a, b) => b.after.at - a.after.at);
+  }).sort((a, b) => lastSet(b.after) - lastSet(a.after));
   const missed = (p: Plan) => {
     const first = firstOf(p);
     if (!first || (outcome(p)?.means ?? "short") !== "short") return false;
-    const due = first.at + p.gap * 7 * DAY_MS;
+    const due = lastSet(first) + p.gap * 7 * DAY_MS;
     if (!p.ended) return due < now;
     return (movedTo(plans, p)?.made ?? Infinity) >= due;
   };
@@ -47,6 +51,7 @@ export function totalOf(all: readonly Plan[], now: number): Total {
     rows,
     up: rows.filter((r) => r.after.hit * r.before.of > r.before.hit * r.after.of).length,
     clear: rows.filter((r) => r.means === "up").length,
+    added: rows.filter((r) => r.means === "up" && r.after.sets.length > 1).length,
     before: share(rows.map((r) => r.before)),
     after: share(rows.map((r) => r.after)),
     missing: plans.filter(missed).length,
@@ -62,8 +67,9 @@ export function headline({ rows, up }: Total): string {
   return `${up === n ? `All ${n}` : up === 0 ? `None of ${n}` : `${up} of ${n}`} hit the target more often.`;
 }
 
-export function clearWords({ clear }: Total): string {
-  return clear === 0 ? "None rose by more than luck usually gives." : clear === 1 ? "1 rose by more than luck usually gives." : `${clear} rose by more than luck usually gives.`;
+export function clearWords({ clear, added }: Total): string {
+  const how = added === 0 ? "" : clear === 1 ? ", with another set added" : `, ${added} of them with another set added`;
+  return `${clear || "None"} rose by more than luck usually gives${how}.`;
 }
 
 /** What the chart shows. A player with two shots has two lines. */
@@ -79,7 +85,7 @@ export function whoWords({ rows, missing }: Total): string {
 export function months({ rows }: Total): string {
   if (rows.length === 0) return "";
   const named = (at: number) => new Date(at).toLocaleDateString("en-GB", { month: "short", year: "numeric" });
-  const [from, to] = [named(Math.min(...rows.map((r) => r.before.at))), named(Math.max(...rows.map((r) => r.after.at)))];
+  const [from, to] = [named(Math.min(...rows.map((r) => r.before.at))), named(Math.max(...rows.map((r) => lastSet(r.after))))];
   if (from === to) return to;
   return `${from.slice(-4) === to.slice(-4) ? from.slice(0, -5) : from} to ${to}`;
 }

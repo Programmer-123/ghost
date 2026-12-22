@@ -7,18 +7,18 @@
 // Every count is COUNTED BY HAND by whoever is tapping. Ghost measures nothing here.
 
 import type { PageId } from "../front/pages";
-import { fisher } from "../ghost/target/tally";
 import { EMPTY, FLOOR, SHOT_IDS, onFloor, type Floor, type ShotId, type Target } from "../ghost/target/target";
 import { withShot } from "../ghost/target/shots";
 import { FIX_IDS, fixOf, type FixId } from "./fixes";
 import { STEPS, asksCoach, type Practice, type Step } from "./practice";
+import { EXTRAS, SET, call, canAdd, moreSets } from "./settle";
 
 export const PLANS_KEY = "ghost.coach.plans.v1";
 /** Where the film counter keeps the balls marked in a video, so a page that closes loses nothing. */
 export const FILM_KEY = "ghost.film.kept.v1";
 export const DAY_MS = 86_400_000;
 /** Balls in the first count and the re-test, and in a practice count. */
-export const TEST_BALLS = 40;
+export const TEST_BALLS = SET;
 export const PRACTICE_BALLS = 20;
 /** A player who hasn't sent a count for this many days has gone quiet (they were asked for two a week). */
 export const QUIET_DAYS = 8;
@@ -36,9 +36,12 @@ export const KINDS: readonly Kind[] = ["first", "practice", "retest"];
 /**
  * One finished count: when its last ball was tapped (ms since 1970), how many went in, out of how many. `other` marks
  * a count of the shot that isn't being coached, which is only there to compare with. `step` is how a practice count was
- * made when it wasn't at the coach's own target with the same ball each time (practice.ts).
+ * made when it wasn't at the coach's own target with the same ball each time (practice.ts). `add` marks another set of
+ * the count before it, a first count or a re-test, made on a different day: the two are one count of twice the balls.
  */
-export type Count = { at: number; kind: Kind; hit: number; of: number; other?: true; step?: Step };
+export type Count = { at: number; kind: Kind; hit: number; of: number; other?: true; step?: Step; add?: true };
+/** A first count or a re-test with every set that was added to it. Its balls are all of theirs. */
+export type Whole = Count & { sets: readonly Count[] };
 /** Which count: one player can only finish one of a kind in a minute. */
 export type CountId = Pick<Count, "at" | "kind" | "other">;
 export type Stroke = "forehand" | "backhand";
@@ -69,6 +72,8 @@ export type Plan = {
   gap: Gap;
   /** A shot the coach isn't teaching, counted at the first count and the re-tests to compare with. "" = don't. */
   other: string;
+  /** The coach wants two sets in the first count, on two days, before the player starts on the fix. */
+  twice?: boolean;
   counts: Count[];
   /** They film and count on their own, first time and re-test, and the coach answers from the video. */
   remote?: boolean;
@@ -101,10 +106,31 @@ export type Team = Plan & { team: TeamName };
 export const rate = (c: Pick<Count, "hit" | "of">) => Math.round((100 * c.hit) / Math.max(1, c.of));
 const byTime = (a: Count, b: Count) => a.at - b.at;
 const main = (p: Plan, k: Kind) => p.counts.filter((c) => c.kind === k && !c.other).sort(byTime);
-export const firstOf = (p: Plan): Count | undefined => main(p, "first")[0];
-export const retestsOf = (p: Plan) => main(p, "retest");
+/** Sets as one count. It is known by its first set, whose time it keeps, whatever is added later. */
+const wholeOf = (sets: readonly Count[]): Whole => ({ ...sets[0], hit: sets.reduce((n, c) => n + c.hit, 0), of: sets.reduce((n, c) => n + c.of, 0), sets });
+/** When its last set was made: what comes next is counted from there. */
+export const lastSet = (c: Whole) => c.sets[c.sets.length - 1].at;
+export function firstOf(p: Plan): Whole | undefined {
+  const [first, ...rest] = main(p, "first");
+  return first && wholeOf([first, ...rest.filter((c) => c.add)].slice(0, 1 + EXTRAS));
+}
+/** The re-tests, each with its added sets. A set is only added while the re-test is too close to call, because what was
+ *  settled stays settled; and only a full one to full ones, because that is what the levels are worked out for. */
+export function retestsOf(p: Plan): Whole[] {
+  const before = firstOf(p);
+  const all: Whole[] = [];
+  for (const c of main(p, "retest")) {
+    const open = all.at(-1);
+    if (!c.add || !open) all.push(wholeOf([c]));
+    else if (before && canAdd(before) && open.sets.length <= EXTRAS && [...open.sets, c].every((o) => o.of === SET) && verdict(before, open) === "level") all[all.length - 1] = wholeOf([...open.sets, c]);
+  }
+  return all;
+}
 /** Practice between the first count and the newest re-test. What came after says nothing about how they got there. */
-export const between = (p: Plan) => practiceOf(p).filter((c) => c.at >= (firstOf(p)?.at ?? Infinity) && c.at <= (retestOf(p)?.at ?? -Infinity));
+export function between(p: Plan): Count[] {
+  const [first, again] = [firstOf(p), retestOf(p)];
+  return first && again ? practiceOf(p).filter((c) => c.at >= first.at && c.at <= lastSet(again)) : [];
+}
 /** The newest re-test. */
 export const retestOf = (p: Plan) => retestsOf(p).at(-1);
 export const practiceOf = (p: Plan) => main(p, "practice");
@@ -120,22 +146,37 @@ export function otherOf(p: Plan): { before: Count; after: Count } | null {
 export function nextRetest(p: Plan): number | null {
   const f = firstOf(p);
   const n = retestsOf(p).length;
-  return f && n < RETESTS && !p.ended ? f.at + (n + 1) * p.gap * 7 * DAY_MS : null;
+  return f && n < RETESTS && !p.ended ? lastSet(f) + (n + 1) * p.gap * 7 * DAY_MS : null;
 }
 
 /** A count can be finished early, and stopping while it looks good makes luck look like progress: with no real change,
  *  stopping at the best moment after 10 balls gives a false "up" 6 times in 100, after 30 about 3, at 40 fewer than 2. */
 export const FEWEST = 30;
 export type Verdict = "up" | "down" | "level" | "short";
-/** Did the rate move by more than luck usually gives? A two-sided 5% test (Fisher's exact test), as on the target page. */
-export function verdict(before: Count, after: Count): Verdict {
-  if (Math.min(before.of, after.of) < FEWEST) return "short";
-  if (fisher(after.hit, after.of, before.hit, before.of) >= 0.05) return "level";
-  return after.hit / after.of > before.hit / before.of ? "up" : "down";
+/** Did the rate move by more than luck usually gives? A two-sided 5% test (Fisher's exact test), as on the target page,
+ *  and a stricter one when sets have been added since (settle.ts). */
+export const verdict = (before: Count, after: Count): Verdict => (Math.min(before.of, after.of) < FEWEST ? "short" : call(before, after));
+
+/** The first set of two is in, and the player hasn't started on the fix. */
+export const wantsSecond = (p: Plan) => Boolean(p.twice && firstOf(p)?.sets.length === 1 && !practiceOf(p).length && !retestsOf(p).length && !(p.remote && p.cue));
+/** Can the first count be two sets? Only while the coach holds the fix back: a team has its fix already, or wants none. */
+export const canTwice = (p: Pick<Plan, "remote" | "noVideo" | "cue" | "team">) => !p.team && !p.noVideo && !(p.remote && p.cue);
+/** How many more sets would probably settle the newest re-test, or 0. A set can be added for as long as the coach waits
+ *  between counts. After that the player has had time to change, and it would be a new count. */
+export function setsToAdd(p: Plan, now: number): 0 | 1 | 2 {
+  const [first, again] = [firstOf(p), retestOf(p)];
+  return first && again && daysBetween(again.at, now) <= p.gap * 7 ? moreSets(first, again) : 0;
+}
+/** The count that another set would be added to, or null when it isn't the day for one: each set has a day of its own,
+ *  so that one good or bad day doesn't decide it. */
+export function adding(p: Plan, now: number): "first" | "retest" | null {
+  const s = stateOf(p, now);
+  const [kind, to] = s === "second" ? (["first", firstOf(p)] as const) : s === "more" ? (["retest", retestOf(p)] as const) : [null, undefined];
+  return to && daysBetween(lastSet(to), now) > 0 ? kind : null;
 }
 
 /** A finished set as a count: `marks` has a letter a ball, "i" for in. */
-export const countOf = (marks: string, kind: Kind, other = false, step?: Step): Count => ({ at: clock(), kind, hit: marks.split("i").length - 1, of: marks.length, ...(other ? { other: true as const } : {}), ...(kind === "practice" && step !== undefined ? { step } : {}) });
+export const countOf = (marks: string, kind: Kind, other = false, step?: Step, add = false): Count => ({ at: clock(), kind, hit: marks.split("i").length - 1, of: marks.length, ...(other ? { other: true as const } : {}), ...(kind === "practice" && step !== undefined ? { step } : {}), ...(add ? { add: true as const } : {}) });
 
 const same = (a: CountId, b: CountId) => a.at === b.at && a.kind === b.kind && !a.other === !b.other;
 const without = (counts: readonly Count[], out: readonly CountId[] = []) => counts.filter((c) => !out.some((o) => same(o, c)));
@@ -143,9 +184,21 @@ const without = (counts: readonly Count[], out: readonly CountId[] = []) => coun
 export function addCount(p: Plan, c: Count): Plan {
   return withOut({ ...p, counts: fit([...without(p.counts, [c]), c].sort(byTime)) }, p.out?.filter((o) => !same(o, c)));
 }
+/** Counts taken out. A set that was added to one of them stands in its place, or it would join the re-test before it. */
+function takeOut(counts: readonly Count[], out: readonly CountId[] = []): Count[] {
+  let lost: Partial<Record<Kind, boolean>> = {};
+  return [...counts].sort(byTime).flatMap((c) => {
+    const goes = out.some((o) => same(o, c));
+    if (c.other || (goes && c.add)) return goes ? [] : [c];
+    const { add, ...bare } = c;
+    const stands = add && lost[c.kind] ? bare : c;
+    lost = { ...lost, [c.kind]: goes };
+    return goes ? [] : [stands];
+  });
+}
 /** A count taken out: made by mistake, or not a fair one. The plan remembers which it was. */
 export const dropCount = (p: Plan, c: CountId): Plan =>
-  withOut({ ...p, counts: without(p.counts, [c]) }, [...(p.out ?? []), { at: c.at, kind: c.kind, ...(c.other ? { other: true as const } : {}) }]);
+  withOut({ ...p, counts: takeOut(p.counts, [c]) }, [...(p.out ?? []), { at: c.at, kind: c.kind, ...(c.other ? { other: true as const } : {}) }]);
 function withOut(p: Plan, out: readonly CountId[] = []): Plan {
   const next: Plan = { ...p, out: out.filter((o, i) => out.findIndex((q) => same(q, o)) === i).slice(-LIMITS.out) };
   if (!out.length) delete next.out;
@@ -169,7 +222,7 @@ export function merge(mine: Plan, theirs: Plan): Plan {
  *  coach has taken out. The step the coach set last stays, so going back to an older link doesn't undo it. */
 export function refresh(kept: Plan, link: Plan): Plan {
   const older = kept.practice && link.practice && kept.practice.at > link.practice.at;
-  const next = { ...link, ...(older ? { practice: kept.practice } : {}), counts: without(merge(kept, link).counts, link.out) };
+  const next = { ...link, ...(older ? { practice: kept.practice } : {}), counts: takeOut(merge(kept, link).counts, link.out) };
   return withOut(next, [...(kept.out ?? []), ...(link.out ?? [])]);
 }
 
@@ -193,7 +246,7 @@ export function putLesson(p: Plan, l: Lesson): Plan {
 // ---- where a player is --------------------------------------------------------------------------------------------
 
 /** What a player needs from the coach, most pressing first (the list is sorted in this order). */
-export const STATES = ["fix", "retest", "look", "quiet", "start", "practising", "waiting", "done"] as const;
+export const STATES = ["fix", "retest", "look", "quiet", "more", "second", "start", "practising", "waiting", "done"] as const;
 export type State = (typeof STATES)[number];
 
 const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
@@ -204,10 +257,12 @@ export const daysBetween = (from: number, to: number) => Math.round((midnight(to
 export function stateOf(p: Plan, now: number): State {
   if (p.ended) return "done";
   if (!firstOf(p)) return "start";
+  if (wantsSecond(p)) return "second";
   if (!p.cue && !p.noVideo) return "fix"; // their count is in, and the coach still owes them the one thing to work on
   const due = nextRetest(p);
+  if (due !== null && daysBetween(now, due) <= 0) return "retest"; // on its day, whatever the last one still needs
+  if (setsToAdd(p, now)) return "more";
   if (due === null) return "done";
-  if (daysBetween(now, due) <= 0) return "retest";
   if (asksCoach(p)) return "look";
   if (retestOf(p)) return "waiting";
   return !justCounts(p) && daysBetween(lastOf(p)?.at ?? p.made, now) >= QUIET_DAYS ? "quiet" : "practising";
@@ -227,7 +282,8 @@ export function theirNext(p: Plan, now: number): Kind | null {
   if (!p.remote) return "practice"; // the coach is there for the first count and the re-test
   if (s === "start") return "first";
   if (s === "fix") return null;
-  return s === "retest" ? "retest" : "practice";
+  if (s === "second") return adding(p, now); // nothing today: practising now would be starting on it
+  return s === "retest" ? "retest" : (adding(p, now) ?? "practice");
 }
 
 export function sortPlans(plans: readonly Plan[], now: number): Plan[] {
@@ -283,6 +339,11 @@ const unb64 = (s: string) => {
 };
 
 const KIND_CODE: Record<Kind, string> = { first: "f", practice: "p", retest: "r" };
+/** An added set has a letter of its own. A page from before there were any doesn't know it and leaves the set out, where
+ *  a mark on the end would have been passed over and the set read as the second check. */
+const ADD_CODE: Partial<Record<Kind, string>> = { first: "F", retest: "R" };
+/** Not a count: the first count is to be two sets. It goes with the counts, where an older page leaves it out too. */
+const TWICE = "2";
 const MINUTE = 60_000;
 const min = (at: number) => Math.round(at / MINUTE); // minutes keep a link short
 const VERSION = 1;
@@ -297,7 +358,8 @@ export function encode(p: Plan): string {
   const fix = fixOf(p.fix);
   const how = p.practice;
   const own = (text: string, listed: string | undefined) => (text === listed ? 0 : text);
-  const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.step !== undefined ? [0, c.step] : c.other ? [1] : [])]);
+  const counts = p.counts.map((c): unknown[] => [min(c.at) - made, (c.add && ADD_CODE[c.kind]) ?? KIND_CODE[c.kind], c.hit, c.of, ...(c.step !== undefined ? [0, c.step] : c.other ? [1] : [])]);
+  if (p.twice) counts.push([0, TWICE]);
   const aim = a.on === "court" ? [a.stroke === "backhand" ? 1 : 0, a.shot, SIZE_IDS.indexOf(a.size)] : [a.shot, a.target];
   const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0) + (p.noVideo ? 16 : 0);
   return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team || p.out || how ? [p.team ? [p.team.id, p.team.name] : 0] : []), ...(p.out || how ? [(p.out ?? []).map((c) => [min(c.at) - made, KIND_CODE[c.kind], ...(c.other ? [1] : [])])] : []), ...(how ? [[min(how.at) - made, how.step ?? -1, how.hold ? 1 : 0, how.own ?? ""]] : [])]));
@@ -316,16 +378,14 @@ export function decode(code: string): Plan | null {
   const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts, team, out, how] = v as unknown[];
   const a: unknown[] = Array.isArray(aim) ? aim : [];
   const listed = fixOf(FIX_IDS.find((x) => x === fix));
-  const which = (at: unknown, k: unknown, o: unknown) => ({ at: (num(made) + num(at)) * MINUTE, kind: KINDS.find((x) => KIND_CODE[x] === k), other: o === 1 });
+  const which = (at: unknown, k: unknown, o: unknown) => ({ at: (num(made) + num(at)) * MINUTE, kind: KINDS.find((x) => KIND_CODE[x] === k || ADD_CODE[x] === k), other: o === 1 });
   const bit = (n: number) => typeof flags === "number" && (flags & n) !== 0;
+  const rows = (Array.isArray(counts) ? counts : []).map((c: unknown): unknown[] => (Array.isArray(c) ? c : []));
   return readPlan({
     id, made: num(made) * MINUTE, coach, player, hand: bit(1) ? "left" : "right",
     aim: a.length === 2 ? { on: "words", shot: a[0], target: a[1] } : { on: "court", stroke: a[0] === 1 ? "backhand" : "forehand", shot: a[1], size: SIZE_IDS[num(a[2])] },
     fix, cue: cue === 0 ? listed?.cue : cue, drill: drill === 0 ? listed?.drill : drill, gap, other,
-    counts: (Array.isArray(counts) ? counts : []).map((c: unknown) => {
-      const [at, k, hit, of, o, step] = Array.isArray(c) ? (c as unknown[]) : [];
-      return { ...which(at, k, o), hit, of, step };
-    }),
+    counts: rows.map(([at, k, hit, of, o, step]) => ({ ...which(at, k, o), hit, of, step, add: Object.values(ADD_CODE).some((x) => x === k) })), twice: rows.some(([, k]) => k === TWICE),
     out: (Array.isArray(out) ? out : []).map((c: unknown) => (Array.isArray(c) ? which(c[0], c[1], c[2]) : null)),
     sample: bit(2), ended: bit(4), remote: bit(8), noVideo: bit(16), team: Array.isArray(team) ? { id: team[0], name: team[1] } : null,
     practice: Array.isArray(how) ? { at: (num(made) + num(how[0])) * MINUTE, step: how[1], hold: how[2] === 1, own: how[3] } : null,
@@ -359,7 +419,8 @@ export type Route =
   | { to: "reply"; id: string }
   /** Writing the lesson report and sending it: today's, or one from before (`at`). */
   | { to: "report"; id: string; at?: number }
-  | { to: "count"; id: string; kind: Kind; other: boolean }
+  /** `add` = another set of the count before it. */
+  | { to: "count"; id: string; kind: Kind; other: boolean; add?: true }
   /** Two videos measured on this phone: a player's (`id`), or any two. */
   | { to: "swing"; id?: string }
   /** What a player sees once they have taken themselves off this phone. */
@@ -382,7 +443,7 @@ export function parseRoute(hash: string): Route {
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
   if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };
   if (a === "new") return { to: "new", ...(b ? { from: b } : {}) };
-  if (a === "p" && b && c === "count") return { to: "count", id: b, kind: KINDS.find((k) => k === d) ?? "practice", other: e === "other" };
+  if (a === "p" && b && c === "count") return { to: "count", id: b, kind: KINDS.find((k) => k === d) ?? "practice", other: e === "other", ...(e === "more" ? { add: true as const } : {}) };
   if (a === "p" && b && c === "result") return { to: "card", id: b, ...(d === "before" || d === "after" ? { pick: d } : {}) };
   if (a === "p" && b && c === "reply") return { to: "reply", id: b };
   if (a === "p" && b && c === "report") return { to: "report", id: b, ...(/^\d{1,15}$/.test(d ?? "") ? { at: Number(d) } : {}) };
@@ -393,12 +454,12 @@ export function parseRoute(hash: string): Route {
 }
 
 /**
- * The next fix on the same shot: a new plan whose first count is the last plan's newest re-test, so nobody counts the
- * same 40 balls twice. When the shot changes there is nothing to carry over.
+ * The next fix on the same shot: a new plan whose first count is the last plan's newest re-test, with any sets added to
+ * it, so nobody counts the same 40 balls twice. When the shot changes there is nothing to carry over.
  */
 export function carryOver(last: Plan, aim: Plan["aim"]): Count[] {
   const c = retestOf(last);
-  return c && sameAim(last.aim, aim) ? [{ ...c, kind: "first" }] : [];
+  return c && sameAim(last.aim, aim) ? c.sets.map(({ at, hit, of }, i) => ({ at, kind: "first", hit, of, ...(i ? { add: true as const } : {}) })) : [];
 }
 /** The same shot at the same target, so two counts can be set side by side. */
 export const sameAim = (a: Plan["aim"], b: Plan["aim"]) =>
@@ -486,7 +547,7 @@ export const dropTeam = (s: Store, id: string): Store =>
  *  matched to somebody. The days stay right: every time becomes noon, a minute apart so no two counts are one. */
 export function nameless(p: Plan): Plan {
   const noon = (at: number, i = 0) => new Date(at).setHours(12, i, 0, 0);
-  return { ...p, id: "nameless", player: "", team: undefined, out: undefined, practice: undefined, made: noon(p.made), counts: p.counts.map((c, i) => ({ ...c, at: noon(c.at, i) })) };
+  return { ...p, id: "nameless", player: "", team: undefined, out: undefined, practice: undefined, twice: undefined, made: noon(p.made), counts: p.counts.map((c, i) => ({ ...c, at: noon(c.at, i) })) };
 }
 
 // ---- reading anything untrusted -----------------------------------------------------------------------------------
@@ -522,7 +583,7 @@ function readCount(v: unknown): Count[] {
   const [hit, of] = [num(c.hit), num(c.of)];
   const step = STEPS.find((s) => s === c.step);
   if (!Number.isInteger(hit) || !Number.isInteger(of) || of < 1 || of > TEST_BALLS || hit < 0 || hit > of) return [];
-  return readCountId(c).map((id) => ({ ...id, hit, of, ...(id.kind === "practice" && step !== undefined ? { step } : {}) }));
+  return readCountId(c).map((id) => ({ ...id, hit, of, ...(id.kind === "practice" && step !== undefined ? { step } : {}), ...(c.add === true && id.kind !== "practice" && !id.other ? { add: true as const } : {}) }));
 }
 
 function readPractice(v: unknown): Practice | null {
@@ -582,6 +643,7 @@ export function readPlan(v: unknown): Plan | null {
     counts: [],
     ...(o.remote === true ? { remote: true } : {}),
     ...(o.remote === true && o.noVideo === true ? { noVideo: true } : {}),
+    ...(o.twice === true ? { twice: true } : {}),
     ...(o.ended === true ? { ended: true } : {}),
     ...(o.sample === true ? { sample: true } : {}),
     ...(o.nameOff === true ? { nameOff: true } : {}),
@@ -601,7 +663,7 @@ export const clock = () => stamp(Date.now());
 // ---- what this browser remembers ----------------------------------------------------------------------------------
 
 export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** Sets left half done before it: other players', or another count of the same one's. The last touched is first. */ held?: Open[]; /** The ids of plans and teams that were removed, the last one last, so an old link or another device can't quietly bring one back. */ gone?: string[]; /** When a copy was last saved. */ copied?: number; /** The teams a captain has set up. */ teams?: Team[] };
-export type Open = { id: string; kind: Kind; other?: true; marks: string };
+export type Open = { id: string; kind: Kind; other?: true; /** Another set of the count before it. */ add?: true; marks: string };
 export const EMPTY_STORE: Store = { coach: "", plans: [], open: null };
 
 export function parseStore(raw: string | null): Store {
@@ -629,7 +691,7 @@ function readOpen(v: unknown): Open[] {
   const o = (v ?? {}) as Record<string, unknown>;
   const kind = KINDS.find((k) => k === o.kind);
   if (typeof o.id !== "string" || !kind || typeof o.marks !== "string" || !/^[io]{1,40}$/.test(o.marks)) return [];
-  return [{ id: o.id, kind, marks: o.marks, ...(o.other === true ? { other: true as const } : {}) }];
+  return [{ id: o.id, kind, marks: o.marks, ...(o.other === true ? { other: true as const } : {}), ...(o.add === true ? { add: true as const } : {}) }];
 }
 
 export const planOf = (s: Store, id: string) => s.plans.find((p) => p.id === id);
@@ -666,9 +728,9 @@ export const ballsFor = (k: Kind) => (k === "practice" ? PRACTICE_BALLS : TEST_B
 
 // ---- sets left half done ------------------------------------------------------------------------------------------
 
-/** Which set: whose, which count, and whether it's the shot that isn't coached. */
+/** Which set: whose, which count, whether it's the shot that isn't coached, and whether it adds to the one before. */
 type Which = Omit<Open, "marks">;
-const isSet = (a: Which, b: Which) => a.id === b.id && a.kind === b.kind && !a.other === !b.other;
+const isSet = (a: Which, b: Which) => a.id === b.id && a.kind === b.kind && !a.other === !b.other && !a.add === !b.add;
 const setsOf = (s: Store): Open[] => [...(s.open ? [s.open] : []), ...(s.held ?? [])];
 function withSets(s: Store, sets: Open[]): Store {
   const [open = null, ...held] = sets.filter((o, i) => sets.findIndex((q) => isSet(o, q)) === i).slice(0, LIMITS.sets);
@@ -684,4 +746,4 @@ export const keepOpen = (s: Store, o: Open): Store => withSets(s, [...(o.marks ?
 /** One player's half-done sets gone. */
 export const dropOpen = (s: Store, id: string): Store => withSets(s, setsOf(s).filter((o) => o.id !== id));
 /** Balls already tapped in this set, when it was left half done. */
-export const tapped = (s: Store, id: string, kind: Kind) => marksIn(s, { id, kind }).length;
+export const tapped = (s: Store, id: string, kind: Kind, add = false) => marksIn(s, { id, kind, ...(add ? { add } : {}) }).length;

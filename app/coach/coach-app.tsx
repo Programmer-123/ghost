@@ -27,7 +27,7 @@ import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, clock, countOf, decode, dropCount, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, retestsOf, sameAim, stateOf, takeIn, tapped, teamsOf, verdict, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, adding, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, clock, countOf, decode, dropCount, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, retestsOf, sameAim, stateOf, takeIn, tapped, teamsOf, verdict, wantsSecond, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { practiceNow, reworded } from "./practice";
 import { countMessage, nextUp } from "./practice-words";
 import { samplePlans } from "./sample";
@@ -226,7 +226,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
       );
     }
     if (plan && route.to === "reply") return <Reply key={plan.id} plan={plan} onPlan={(p) => setStore(putPlan(store, reworded(plan, p, clock())))} />;
-    if (plan && route.to === "count") return <CoachCount key={hash} plan={plan} kind={route.kind} other={route.other} store={store} onStore={setStore} />;
+    if (plan && route.to === "count") return <CoachCount key={hash} plan={plan} kind={route.kind} other={route.other} add={route.add} now={now} store={store} onStore={setStore} />;
     if (plan) {
       return (
         <PlayerScreen
@@ -292,19 +292,24 @@ function forget(mine: Store, onMine: (s: Store) => void, p: Plan) {
 }
 
 /** A count on the coach's phone, and what comes after it. */
-function CoachCount({ plan, kind, other, store, onStore }: { plan: Plan; kind: Kind; other: boolean; store: Store; onStore: (s: Store) => void }) {
+function CoachCount({ plan, kind, other, add = false, now, store, onStore }: { plan: Plan; kind: Kind; other: boolean; /** Another set of the count before it. */ add?: boolean; now: number; store: Store; onStore: (s: Store) => void }) {
   const link = useLink();
   const here = `/p/${plan.id}`;
   const leave = useCallback(() => go(here), [here]);
-  const compare = plan.other && kind !== "practice" && !other;
-  // There is one first count. Coming back to its address, with the phone's own back button, doesn't start another.
-  const [before] = useState(() => (kind === "first" ? plan.counts.find((c) => c.kind === "first" && !c.other === !other) : undefined));
+  const compare = plan.other && kind !== "practice" && !other && !add;
+  // There is one first count. Coming back to its address, with the phone's own back button, doesn't start another, and
+  // the address of an added set starts none once it isn't the day for one.
+  const [before] = useState(() => (kind === "first" && !add ? plan.counts.find((c) => c.kind === "first" && !c.other === !other) : undefined));
+  const [shut] = useState(() => add && adding(plan, now) !== kind);
   if (before) return <AlreadyCounted plan={plan} count={before} />;
+  if (shut) return <NoMoreSets plan={plan} />;
+  const early = wantsSecond(plan); // the fix waits for the second set
   return (
     <CountScreen
       id={plan.id}
       kind={kind}
       other={other}
+      add={add}
       store={store}
       onStore={onStore}
       onLeave={leave}
@@ -315,18 +320,19 @@ function CoachCount({ plan, kind, other, store, onStore }: { plan: Plan; kind: K
               Now {TEST_BALLS} {plan.other}
             </LinkButton>
           )}
-          {!compare && kind === "first" && <SendBox text={planMessage(plan, link("plan", encode(plan)))} label={`Send ${who(plan)} the plan`} />}
+          {!compare && early && <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">The second set is for another day. Hold the fix back until it&apos;s in.</p>}
+          {!compare && !early && kind === "first" && <SendBox text={planMessage(plan, link("plan", encode(plan)))} label={`Send ${who(plan)} the plan`} />}
           {!compare && kind === "retest" && (
             <LinkButton href={`#${here}/report`} className="h-14">
               Write the lesson report
             </LinkButton>
           )}
-          {!compare && kind === "first" && (
+          {!compare && !early && kind === "first" && (
             <LinkButton variant="outline" href={`#${here}/report`} className="h-14">
               Write the lesson report
             </LinkButton>
           )}
-          <LinkButton variant="outline" href={`#${here}`} className={cn(kind === "practice" && "h-14")}>
+          <LinkButton variant={early && !compare ? "default" : "outline"} href={`#${here}`} className={cn((kind === "practice" || early) && "h-14")}>
             Back to {who(plan)}
           </LinkButton>
         </>
@@ -349,10 +355,23 @@ function AlreadyCounted({ plan, count }: { plan: Plan; count: Count }) {
   );
 }
 
+/** The address of an added set that was counted already, or isn't wanted any more. */
+function NoMoreSets({ plan }: { plan: Plan }) {
+  return (
+    <div className="mx-auto flex w-full max-w-[640px] flex-1 flex-col justify-center gap-5 px-(--ghost-gutter) py-16">
+      <h1 className={cn(DISPLAY, "text-[clamp(36px,10vw,56px)] leading-[1.02]")}>No more sets today.</h1>
+      <p className="text-[16px] leading-relaxed text-(--soft)">Each set has a day of its own, so that one good or bad day doesn&apos;t decide it. {who(plan)}&apos;s page says what comes next.</p>
+      <LinkButton href={`#/p/${plan.id}`} className="h-14 self-start px-7!">
+        Back to {who(plan)}
+      </LinkButton>
+    </div>
+  );
+}
+
 /** A player's side of a plan link: their own copy, with the counts they have made on this phone. On their own, that is
  *  the first count and the re-test too, with the shot that isn't coached after each. */
 function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; onMine: (s: Store) => void; now: number; /** The team's list, when this phone is its captain's too. */ list: Store | null }) {
-  const [counting, setCounting] = useState<{ kind: Kind; other: boolean; made?: Made } | null>(null);
+  const [counting, setCounting] = useState<{ kind: Kind; other: boolean; /** Another set of the count before it. */ add?: boolean; made?: Made } | null>(null);
   const [filming, setFilming] = useState<Kind | null>(null);
   const link = useLink();
   const kept = planOf(mine, plan.id);
@@ -360,6 +379,7 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
   const all = kept ? refresh(kept, plan) : plan;
   const here = kept ? putPlan(mine, all) : putPlan(mine, plan);
   const leave = useCallback(() => setCounting(null), []);
+  const adds = (kind: Kind) => adding(all, now) === kind;
   // A step the coach has just set is kept as soon as its link is opened, because the player may come back by an older one.
   const news = Boolean(kept && plan.practice && plan.practice.at > (kept.practice?.at ?? 0));
   useEffect(() => {
@@ -367,10 +387,15 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
   }, [news, here, onMine]);
   if (filming) {
     const use = (marks: string) => {
-      const count = countOf(marks, filming, false, practiceNow(all)?.step);
-      onMine(keepOpen(putPlan(here, addCount(all, count)), { id: plan.id, kind: filming, marks: "" }));
+      const add = adds(filming);
       setFilming(null);
-      setCounting({ kind: filming, other: false, made: { marks, count } });
+      if (add && marks.length < TEST_BALLS) { // an added set needs all its balls, so the rest are tapped in
+        onMine(keepOpen(here, { id: plan.id, kind: filming, add, marks }));
+        return setCounting({ kind: filming, other: false, add });
+      }
+      const count = countOf(marks, filming, false, practiceNow(all)?.step, add);
+      onMine(keepOpen(putPlan(here, addCount(all, count)), { id: plan.id, kind: filming, ...(add ? { add } : {}), marks: "" }));
+      setCounting({ kind: filming, other: false, add, made: { marks, count } });
     };
     return (
       <Suspense>
@@ -379,12 +404,12 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
     );
   }
   if (counting) {
-    const { kind, other, made } = counting;
+    const { kind, other, add = false, made } = counting;
     const message = (_: Count, s: Store) => {
       const p = planOf(s, plan.id) ?? all;
       const last = lastOf(p);
       const then = kind === "practice" && last ? nextUp({ ...p, counts: p.counts.filter((c) => c !== last) }, p) : null;
-      if (plan.other && kind !== "practice" && !other) {
+      if (plan.other && kind !== "practice" && !other && !add) {
         return (
           <Button onClick={() => setCounting({ kind, other: true })} className="h-14">
             Now {TEST_BALLS} {plan.other}
@@ -396,15 +421,16 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
           {list ? <OntoTheList plan={p} /> : <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(plan)}`} />}
           {plan.team && !list && <WhereToSend coach={coachName(plan)} />}
           {then && <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">{then}</p>}
-          {kind !== "practice" && filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
+          {wantsSecond(p) && <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">Next, another {TEST_BALLS} on a different day. Open your page again then.</p>}
+          {kind !== "practice" && !add && filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
         </>
       ) : null;
     };
-    return <CountScreen key={String(other)} id={plan.id} kind={kind} other={other} store={here} onStore={onMine} onLeave={leave} after={message} made={made} />;
+    return <CountScreen key={String(other)} id={plan.id} kind={kind} other={other} add={add} store={here} onStore={onMine} onLeave={leave} after={message} made={made} />;
   }
   const drop = () => {
     forget(mine, onMine, all);
     swap("/gone"); // their name is in the address too
   };
-  return <PlayerLink plan={all} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} />;
+  return <PlayerLink plan={all} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind, adds(kind))} now={now} onStart={(kind) => setCounting({ kind, other: false, add: adds(kind) })} onFilm={setFilming} onForget={kept && drop} />;
 }

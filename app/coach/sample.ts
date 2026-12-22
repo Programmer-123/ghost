@@ -1,6 +1,7 @@
 // Made-up players, so a coach can see the page working before they have used it. Every screen they appear on says so
 // (Plan.sample). The five show what the page is for: a video to answer, a re-test to book, a player who has gone quiet,
-// a number that moved, and one that didn't, across three sports. No React, so plan.test.ts can run it.
+// a number that moved, and one too close to call that another set would probably settle, across three sports. No React,
+// so plan.test.ts can run it.
 
 import { fixOf, type FixId } from "./fixes";
 import { DAY_MS, START_GAP, stamp, type Count, type Kind, type Plan } from "./plan";
@@ -16,7 +17,7 @@ const ROWS: Row[] = [
   { id: "sample03", player: "Maya", aim: { on: "court", stroke: "forehand", shot: "straight-drive", size: "standard" }, cue: "Bend your front knee. Get down to it.", drill: "Drop-feed. Front knee bent before you swing, every ball.",
     counts: [[15, "first", 14, 40], [12, "practice", 8, 20], [8, "practice", 9, 20], [5, "practice", 12, 20], [1, "retest", 25, 40]] },
   { id: "sample04", player: "Josh", aim: { on: "words", shot: "first serve", target: "In the outer half of the service box" }, cue: "Toss it further in front.", drill: "Toss and catch ten times before each set of ten serves.",
-    counts: [[16, "first", 18, 40], [13, "practice", 9, 20], [6, "practice", 9, 20], [2, "retest", 20, 40]] },
+    counts: [[16, "first", 18, 40], [13, "practice", 9, 20], [6, "practice", 9, 20], [2, "retest", 27, 40]] },
 ];
 
 export function samplePlans(now: number, coach = ""): Plan[] {
@@ -35,7 +36,7 @@ export function samplePlans(now: number, coach = ""): Plan[] {
 }
 /** Made-up results for the page that adds them all up: more fall short here than a coach would like, as they do. */
 const PAIRS: [player: string, shot: string, first: number, again: number][] = [
-  ["Maya", "forehand straight drive", 14, 25], ["Josh", "first serve", 18, 20], ["Ben", "backhand", 11, 21], ["Lena", "7-iron", 9, 13], ["Omar", "forehand drop", 16, 14],
+  ["Maya", "forehand straight drive", 14, 25], ["Josh", "first serve", 18, 27], ["Ben", "backhand", 11, 21], ["Lena", "7-iron", 9, 13], ["Omar", "forehand drop", 16, 14],
   ["Ruth", "second serve", 21, 30], ["Kit", "backhand", 12, 17], ["Ana", "lob", 8, 19], ["Will", "forehand", 23, 22],
 ];
 export const SAMPLE_RECORD: Plan[] = PAIRS.map(([player, shot, first, again], i) => {

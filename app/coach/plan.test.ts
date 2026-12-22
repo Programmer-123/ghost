@@ -272,7 +272,7 @@ test("the first real player clears the made-up ones away", () => {
 test("the made-up players show one of each thing the page is for", () => {
   const now = day(40);
   const states = samplePlans(now).map((p) => stateOf(p, now));
-  assert.deepEqual(states, ["fix", "retest", "quiet", "waiting", "waiting"]);
+  assert.deepEqual(states, ["fix", "retest", "quiet", "waiting", "more"]);
   assert.deepEqual(samplePlans(now).map((p) => outcome(p)?.means), [undefined, undefined, undefined, "up", "level"]);
   assert.ok(samplePlans(now).every((p) => p.sample));
 });
@@ -414,7 +414,7 @@ test("a team that only counts leaves nobody waiting for a fix or a video", () =>
   const done = addCount(p, count(0, "first", 14));
   assert.deepEqual([0, 9, 14].map((n) => stateOf(done, day(n))), ["practising", "practising", "retest"], "nobody was asked to practise, so nobody has gone quiet");
   assert.deepEqual([theirNext(p, day(0)), theirNext(done, day(1)), theirNext(done, day(14))], ["first", "practice", "retest"]);
-  const texts = [nudge(p, day(0), "x"), nudge(done, day(14), "x"), planMessage(done, "x"), countMessage(done, done.counts[0], "x"), lineFor(p, day(0)), lineFor(done, day(1)), nextWords(done, "level")];
+  const texts = [nudge(p, day(0), "x"), nudge(done, day(14), "x"), planMessage(done, "x"), countMessage(done, done.counts[0], "x"), lineFor(p, day(0)), lineFor(done, day(1)), nextWords(done, "level", day(14))];
   for (const text of texts) assert.doesNotMatch(text, /film|video|change the fix|work on: /i);
   const twice = addCount(done, count(14, "retest", 24));
   assert.equal(stateOf(twice, day(15)), "waiting");

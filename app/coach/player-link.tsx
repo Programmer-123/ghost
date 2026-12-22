@@ -12,7 +12,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { BRAND } from "./brand";
 import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
+import { PRACTICE_BALLS, TEST_BALLS, adding, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, setsToAdd, theirNext, wantsSecond, type Kind, type Plan } from "./plan";
 import { practiceNow } from "./practice";
 import { NextPractice } from "./practice-view";
 import { countMessage } from "./practice-words";
@@ -40,14 +40,18 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
   const link = useLink();
   const next = theirNext(plan, now);
   const test = next === "first" || next === "retest";
+  const add = test && adding(plan, now) === next; // another set of the count before it
   const latest = plan.remote ? lastOf(plan) : practiceOf(plan).at(-1);
   const due = nextRetest(plan);
   const waiting = plan.counts.length - sent;
   const coach = coachName(plan);
   const only = justCounts(plan);
   const step = next === "practice" ? practiceNow(plan) : null;
+  const tooClose = `Your re-test was too close to call. ${setsToAdd(plan, now) === 2 ? "Two more sets, on two days," : "Another set"} would probably settle it.`;
   // With no cue to put at the top: what to do now, and what it's for.
-  const [title, why] = only
+  const [title, why] = add
+    ? [`Count another ${TEST_BALLS}.`, next === "first" ? "Your second set, before you start on anything. The two together are your first count." : tooClose]
+    : only
     ? next === "first"
       ? [`Count ${TEST_BALLS}.`, `How many go in? ${capital(coach)} gets the number when you send it.`]
       : next === "retest"
@@ -56,8 +60,10 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
     : next === "first"
       ? [`Film ${FILM_SWINGS}. Count ${TEST_BALLS}.`, `${capital(coach)} will watch your video and send you the one thing to work on.`]
       : waiting > 0
-        ? [`Send it to ${coach}.`, "Your count first, then your video. They'll send you back one thing to work on."]
-        : [`Over to ${coach}.`, "They'll watch your video and send you one thing to work on. Open the new link when it comes."];
+        ? [`Send it to ${coach}.`, wantsSecond(plan) ? `Your count first, then your video. Then it's another ${TEST_BALLS} on a different day.` : "Your count first, then your video. They'll send you back one thing to work on."]
+        : wantsSecond(plan)
+          ? ["One set in, one to go.", `Count another ${TEST_BALLS} on a different day, before you start on anything. Open this page again then.`]
+          : [`Over to ${coach}.`, "They'll watch your video and send you one thing to work on. Open the new link when it comes."];
   return (
     <>
       <div className="mx-auto grid w-full max-w-[1240px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-(--ghost-gutter) pt-6 pb-12 lg:grid-cols-2 lg:gap-x-20">
@@ -78,9 +84,9 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
             {!plan.cue && <p className="text-[16px] leading-relaxed text-pretty text-(--soft)">{why}</p>}
           </div>
           {plan.sample && <MadeUp />}
-          {latest && waiting > 0 && next !== "retest" && ( // the re-test's link will hold every count before it
+          {latest && waiting > 0 && (add || next !== "retest") && ( // the re-test's link will hold every count before it
             <section className="flex flex-col gap-4">
-              {(plan.cue || only) && <h2 className={cn(DISPLAY, "text-[30px] leading-tight")}>{captain ? "Put it on the team's list." : `Send it to ${coach}.`}</h2>}
+              {(plan.cue || only || add) && <h2 className={cn(DISPLAY, "text-[30px] leading-tight")}>{captain ? "Put it on the team's list." : `Send it to ${coach}.`}</h2>}
               {captain ? (
                 <OntoTheList plan={plan} />
               ) : (
@@ -89,10 +95,10 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
                   {plan.team && <WhereToSend coach={coach} again />}
                 </>
               )}
-              {plan.cue && filmsToo(plan) && latest.kind !== "practice" && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
+              {plan.cue && filmsToo(plan) && latest.kind !== "practice" && !latest.add && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
             </section>
           )}
-          {test && filmsToo(plan) && <HowToFilm again={next === "retest"} />}
+          {test && !add && filmsToo(plan) && <HowToFilm again={next === "retest"} />}
           {step ? (
             <>
               <NextPractice plan={plan} now={step} />
@@ -112,7 +118,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
           {next && (
             <section className="flex flex-col gap-5">
               <h2 className="text-[21px] leading-tight">
-                {next === "retest" ? `Time to count ${TEST_BALLS} again.` : test ? (filmsToo(plan) ? `Then count ${TEST_BALLS} balls.` : `Count your first ${TEST_BALLS} balls.`) : step ? `Count ${PRACTICE_BALLS} at the end.` : only ? `${PRACTICE_BALLS} balls, whenever you like.` : `${PRACTICE_BALLS} balls, twice a week.`}
+                {add ? `Count another ${TEST_BALLS} balls.` : next === "retest" ? `Time to count ${TEST_BALLS} again.` : test ? (filmsToo(plan) ? `Then count ${TEST_BALLS} balls.` : `Count your first ${TEST_BALLS} balls.`) : step ? `Count ${PRACTICE_BALLS} at the end.` : only ? `${PRACTICE_BALLS} balls, whenever you like.` : `${PRACTICE_BALLS} balls, twice a week.`}
                 {!test && due !== null && (
                   <>
                     {" "}
@@ -120,7 +126,8 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
                   </>
                 )}
               </h2>
-              <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
+              {add && plan.cue && <p className="text-[16px] leading-relaxed text-pretty">{tooClose}</p>}
+              <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && !add && filmsToo(plan) && " That's a second clip."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
               {firstOf(plan) && <CountsChart plan={plan} now={now} />}
             </section>
           )}
@@ -140,7 +147,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
         <div className="sticky bottom-0 z-10 border-t bg-black px-(--ghost-gutter) pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
           <div className="flex gap-2.5 sm:max-w-md">
             <Button onClick={() => onStart(next)} className={STICKY}>
-              {countWords(next, tapped(next))}
+              {countWords(next, tapped(next), add)}
             </Button>
             <Button variant="outline" onClick={() => onFilm(next)} className={STICKY}>
               Count from video

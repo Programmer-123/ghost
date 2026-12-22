@@ -11,7 +11,8 @@ import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
-import { GAPS, LIMITS, PRACTICE_BALLS, START_GAP, TEST_BALLS, carryOver, clean, clock, newId, type Plan } from "./plan";
+import { GAPS, LIMITS, PRACTICE_BALLS, START_GAP, TEST_BALLS, canTwice, carryOver, clean, clock, firstOf, newId, type Plan } from "./plan";
+import { FirstSets } from "./sets";
 import { ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
 import { FILM_SWINGS, capital } from "./words";
 
@@ -21,7 +22,7 @@ function draftOf(p: Plan | undefined, coach: string, next: boolean): Draft {
   return {
     coach: p?.coach || coach, player: p?.player ?? "", hand: p?.hand ?? "right",
     ...shotDraftOf(p),
-    fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? START_GAP, other: p?.other ?? "", changes: !p || next || Boolean(p.practice), remote: p?.remote ?? false,
+    fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? START_GAP, twice: !next && p?.twice, other: p?.other ?? "", changes: !p || next || Boolean(p.practice), remote: p?.remote ?? false,
   };
 }
 
@@ -38,7 +39,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
   const locked = Boolean(from && !next && from.counts.length > 0);
   const noVideo = Boolean(d.remote && from && !next && from.noVideo);
   const aim = aimOf(d);
-  const carried = from && next ? carryOver(from, aim)[0] : undefined;
+  const carried = from && next ? firstOf({ ...from, counts: carryOver(from, aim) }) : undefined;
 
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -62,6 +63,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
       gap: d.gap,
       other: clean(d.other, LIMITS.shot),
       counts: reword ? from.counts : from ? carryOver(from, aim) : [],
+      ...(d.twice && canTwice({ ...d, cue, noVideo, team: from?.team }) ? { twice: true } : {}),
       ...(d.remote ? { remote: true } : {}),
       ...(from?.sample ? { sample: true } : {}),
       ...(from?.team ? { team: from.team } : {}),
@@ -113,6 +115,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
             <p className="text-[14px] leading-relaxed text-(--soft)">
               {carried ? `${carried.hit} out of ${carried.of}, from their last re-test, is where this fix starts. ${d.remote ? `They count the next ${TEST_BALLS} on their own, and can film for you.` : `You count the next ${TEST_BALLS} together, on court.`}` : noVideo ? `They count ${TEST_BALLS} on their own and send you the number.` : d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court. Fewer can't tell progress from luck.`}
             </p>
+            {!locked && <FirstSets plan={{ ...d, noVideo, team: from?.team }} carried={carried?.sets ?? []} onTwice={(twice) => set({ twice })} />}
           </Part>
 
           <Part title="The one fix">

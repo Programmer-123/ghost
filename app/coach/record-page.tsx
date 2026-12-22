@@ -16,7 +16,7 @@ import { ENOUGH, LINE_WORDS, clearWords, headline, months, range, totalOf, whoWo
 import { drawRecord } from "./record-picture";
 import { urlOf } from "./stage";
 import { usePicture } from "./use-stills";
-import { shotWords, who } from "./words";
+import { overWords, shotWords, who } from "./words";
 
 /** A line for every player from their first count to their re-test, and a heavy one for all of them together. */
 export function Slopes({ total, on = null, className }: { total: Total; /** The player to pick out, by their place in the list. */ on?: number | null; className?: string }) {
@@ -84,6 +84,7 @@ export function Record({ store, now }: { store: Store; now: number }) {
                   <span className="flex min-w-0 flex-col gap-0.5">
                     <span className="truncate text-[17px]">{who(r.plan)}</span>
                     <span className="truncate text-[13.5px] text-(--soft)">{shotWords(r.plan)}</span>
+                    {overWords(r.after) && <span className="text-[13.5px] text-(--soft)">{`${r.after.hit} of ${r.after.of}, ${overWords(r.after)}`}</span>}
                   </span>
                   <span className={cn(mono.value, "shrink-0 text-[17px]")}>
                     <span className="text-muted-foreground">{rate(r.before)} → </span>

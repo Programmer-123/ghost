@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { Big, ByHand, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
 import { TEST_BALLS, encode, lastOf, teamFrom, type Plan } from "./plan";
 import { countedAt, countedHow } from "./practice-words";
-import { KIND_WORDS, capital, coachName, day, shotWords, targetWords, who } from "./words";
+import { capital, coachName, countName, day, shotWords, targetWords, who } from "./words";
 
 export function CountLink({ plan, own, removed = false, onAdd }: { plan: Plan; /** This phone's own copy, when it is the player's. */ own?: Plan; /** Its coach took this player off this phone. */ removed?: boolean; onAdd: () => void }) {
   const last = lastOf(plan);
@@ -28,7 +28,7 @@ export function CountLink({ plan, own, removed = false, onAdd }: { plan: Plan; /
         {plan.sample && <MadeUp />}
         {last && (
           <>
-            <Big count={last} label={how ? `${KIND_WORDS[last.kind]}, ${how}` : KIND_WORDS[last.kind]} when={day(last.at)} />
+            <Big count={last} label={how ? `${countName(plan, last)}, ${how}` : countName(plan, last)} when={day(last.at)} />
             <span>
               <ByHand />
             </span>

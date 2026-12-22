@@ -8,8 +8,9 @@ import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, stateOf, tapped, type Count, type Kind, type Lesson, type Plan, type Store } from "./plan";
+import { PRACTICE_BALLS, TEST_BALLS, adding, encode, filmsToo, firstOf, justCounts, stateOf, tapped, type Count, type Kind, type Lesson, type Plan, type Store } from "./plan";
 import { PracticeSteps } from "./practice-view";
+import { AnotherSet } from "./sets";
 import { useLink } from "./use-page";
 import { STATE_WORDS, VERDICT_WORDS, countWords, day, lineFor, nextWords, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
 
@@ -18,12 +19,14 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
   const link = useLink();
   const state = stateOf(plan, now);
   const o = outcome(plan);
+  const add = adding(plan, now);
   const here = `#/p/${plan.id}`;
   const url = link("plan", encode(plan));
-  const begin = (kind: Kind, words: string) => {
-    const n = tapped(store, plan.id, kind);
+  const begin = (kind: Kind, words: string, more = false) => {
+    const n = tapped(store, plan.id, kind, more);
     return n ? countWords(kind, n) : words;
   };
+  const another = <AnotherSet plan={plan} now={now} url={url} words={add ? begin(add, countWords(add, 0, true), true) : ""} />;
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-10 px-(--ghost-gutter) pt-2 pb-12">
       <header className="flex flex-col gap-3">
@@ -98,12 +101,28 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
                 )}
               </>
             )}
-            {o && (state === "waiting" || state === "done") && (
+            {state === "second" && (
+              <>
+                <Next title="One set in, one to go.">You wanted two sets, so that a smaller jump shows. Hold the fix back until both are in.</Next>
+                {another}
+                {plan.remote ? (
+                  <LinkButton variant="outline" href={`${here}/reply`} className="self-start">
+                    Open their video now
+                  </LinkButton>
+                ) : (
+                  <Button variant="outline" onClick={() => onPlan({ ...plan, twice: undefined })} className="self-start">
+                    Start now with one set
+                  </Button>
+                )}
+              </>
+            )}
+            {o && (state === "waiting" || state === "done" || state === "more") && (
               <>
                 <BeforeAfter plan={plan} />
-                <Next title={VERDICT_WORDS[o.means]}>{state === "waiting" ? `${nextWords(plan, o.means)} ${lineFor(plan, now)}.` : nextWords(plan, o.means)}</Next>
+                <Next title={VERDICT_WORDS[o.means]}>{state === "waiting" ? `${nextWords(plan, o.means, now)} ${lineFor(plan, now)}.` : nextWords(plan, o.means, now)}</Next>
+                {state === "more" && another}
                 <div className="flex flex-col gap-2.5 sm:flex-row">
-                  <LinkButton href={`${here}/report`} className="h-14 sm:px-7!">
+                  <LinkButton variant={state === "more" ? "outline" : "default"} href={`${here}/report`} className="h-14 sm:px-7!">
                     Write the lesson report
                   </LinkButton>
                   <LinkButton variant="outline" href={`#/new/${plan.id}`} className="h-14 sm:px-7!">
@@ -114,7 +133,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
             )}
           </section>
 
-          {plan.cue && firstOf(plan) && !plan.ended && state !== "done" && <PracticeSteps plan={plan} onPlan={onPlan} />}
+          {plan.cue && firstOf(plan) && !plan.ended && state !== "done" && state !== "second" && <PracticeSteps plan={plan} onPlan={onPlan} />}
 
           {plan.counts.length > 0 && (
             <section className="flex flex-col gap-5">
@@ -145,7 +164,12 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
             {begin(state === "start" ? "first" : "retest", `Count ${TEST_BALLS} with them`)}
           </LinkButton>
         )}
-        {(state === "practising" || state === "look" || state === "quiet" || state === "waiting") && (
+        {plan.remote && add && (
+          <LinkButton variant="ghost" href={`${here}/count/${add}/more`} className="px-0!">
+            {begin(add, `${countWords(add, 0, true)} with them`, true)}
+          </LinkButton>
+        )}
+        {(state === "practising" || state === "look" || state === "quiet" || state === "waiting" || state === "more") && (
           <>
             <LinkButton variant="ghost" href={`${here}/count/practice`} className="px-0!">
               {begin("practice", `Count ${PRACTICE_BALLS} with them`)}
@@ -155,7 +179,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
             </LinkButton>
           </>
         )}
-        {!(o && (state === "waiting" || state === "done")) && (
+        {!(o && (state === "waiting" || state === "done" || state === "more")) && (
           <LinkButton variant="ghost" href={`${here}/report`} className="px-0!">
             <FileText aria-hidden /> Lesson report
           </LinkButton>

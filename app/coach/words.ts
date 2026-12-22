@@ -1,12 +1,14 @@
 // Every sentence the coach page builds from a plan: the shot and the target in plain words, what a count means, and
-// the messages the coach and the player send each other. No numbers here but the counts themselves and the dates.
+// the messages the coach and the player send each other. No numbers here but the counts themselves, the dates, and what
+// settle.ts works out from them.
 // No React, so plan.test.ts can run it.
 
 import { BRAND } from "./brand";
 import { shotOf } from "../ghost/target/shots";
 import { floorSize } from "../ghost/target/words";
 import type { Ink } from "./frame";
-import { FEWEST, PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
+import { FEWEST, PRACTICE_BALLS, RETESTS, TEST_BALLS, adding, boxOf, daysBetween, ballsFor, filmsToo, firstOf, floorFor, justCounts, lastOf, nextRetest, retestOf, retestsOf, sameAim, setsToAdd, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict, type Whole } from "./plan";
+import { SET, canAdd, moreSets, wouldShow } from "./settle";
 
 export const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -81,7 +83,32 @@ export const KIND_WORDS: Record<Kind, string> = { first: "First count", practice
 /** "Re-test", then "Second check". */
 export const retestName = (p: Plan, nth = retestsOf(p).length) => (nth >= RETESTS - 1 ? "Second check" : "Re-test");
 
-export const STATE_WORDS: Record<State, string> = { fix: "Needs your fix", retest: "Re-test due", look: "Your call", quiet: "Gone quiet", start: "Needs a first count", practising: "Practising", waiting: "Re-tested", done: "Finished" };
+/** A count by its name in the list, with which set it is when it was added to the one before it. */
+export function countName(p: Plan, c: Count): string {
+  if (c.other || c.kind === "practice") return KIND_WORDS[c.kind];
+  const wholes = c.kind === "first" ? [firstOf(p)] : retestsOf(p);
+  const setIn = (w?: Whole) => w?.sets.findIndex((s) => s.at === c.at) ?? -1;
+  const nth = wholes.findIndex((w) => setIn(w) >= 0);
+  if (nth < 0) return c.add ? "Extra set, left out" : KIND_WORDS[c.kind]; // it came in after its re-test was settled
+  const set = setIn(wholes[nth]);
+  return `${c.kind === "retest" ? retestName(p, nth) : KIND_WORDS.first}${set ? `, set ${set + 1}` : ""}`;
+}
+
+const NUMBERS: Record<number, string> = { 2: "two", 3: "three" };
+/** How a count was made, when it took more than one set: "over two days". "" for one set. */
+export function overWords(c: Count & { sets?: readonly Count[] }): string {
+  if (!c.sets || c.sets.length < 2) return "";
+  const days = new Set(c.sets.map((s) => new Date(s.at).toDateString())).size;
+  return days > 1 ? `over ${NUMBERS[days]} days` : `in ${NUMBERS[c.sets.length]} sets`;
+}
+/** The day it was made, or its first and last: "3 Jan", "3 to 5 Jan". */
+export function whenMade(c: Count & { sets?: readonly Count[] }): string {
+  const [from, to] = [day(c.at), day(c.sets?.at(-1)?.at ?? c.at)];
+  if (from === to) return from;
+  return `${from.split(" ")[1] === to.split(" ")[1] ? from.split(" ")[0] : from} to ${to}`;
+}
+
+export const STATE_WORDS: Record<State, string> = { fix: "Needs your fix", retest: "Re-test due", look: "Your call", quiet: "Gone quiet", more: "One more set", second: "One set in", start: "Needs a first count", practising: "Practising", waiting: "Re-tested", done: "Finished" };
 
 /** One line under a player's name: what happened last and what is next. */
 export function lineFor(p: Plan, now: number): string {
@@ -91,6 +118,8 @@ export function lineFor(p: Plan, now: number): string {
   if (s === "start") return p.remote ? `Waiting for their first ${TEST_BALLS}${filmsToo(p) ? " and a video" : ""}` : `Count the first ${TEST_BALLS} together`;
   if (s === "fix") return `Their first count came ${last ? ago(last.at, now) : "in"}`;
   if (s === "retest" && due !== null) return `${retestName(p)} ${daysBetween(due, now) <= 0 ? "is due today" : `was due ${day(due)}`}`;
+  if (s === "second") return p.remote ? "Waiting for their second set, on another day" : `Count the second ${TEST_BALLS} ${adding(p, now) ? "together" : "on another day"}`;
+  if (s === "more") return `Too close to call. ${setsToAdd(p, now) === 1 ? `Another ${TEST_BALLS}` : `Two more ${TEST_BALLS}s`} would probably settle it`;
   if (s === "look") return "Their practice needs you to pick what's next";
   if (s === "quiet") return `Last count ${last ? ago(last.at, now) : "never"}`;
   if (s === "practising") return `Last count ${last ? ago(last.at, now) : ""}, re-test ${due === null ? "" : until(due, now)}`;
@@ -105,28 +134,41 @@ export const VERDICT_WORDS: Record<Verdict, string> = {
   down: "Clearly lower than the first count. A gap this big rarely happens by chance.",
   short: `Too few balls to compare. It takes ${FEWEST} or more each time.`,
 };
+/** What would settle a re-test that's too close to call, or why it can't be settled now. `you` = said to the player. */
+export function settleWords(p: Plan, now: number, you = false): string {
+  const [first, again] = [firstOf(p), retestOf(p)];
+  if (!first || !again) return "";
+  const n = setsToAdd(p, now);
+  if (n) return `If ${you ? "you" : "they"} keep hitting like this, ${n === 1 ? `another ${SET} on a different day` : `two more ${SET}s, on two more days,`} would probably settle it.`;
+  if (you) return "";
+  const next = first.of <= SET && !p.team && !p.noVideo ? ` Next time, count two sets of ${SET} before you start, on two days.` : "";
+  if (!canAdd(first) || again.of % SET) return `Count all ${SET} each time. Then another set can be added when it's this close.`;
+  if (moreSets(first, again)) return `It's too long ago to add another set to.${next}`;
+  if (!wouldShow(first, again)) return `More balls now probably won't settle it, because the two are so alike.${next}`;
+  return first.of <= SET ? `More balls now probably won't settle it, because the first count was only ${first.of}.${next}` : "More balls now probably won't settle it. If something has changed, it's by a little.";
+}
 /** What the coach might do about it. */
-export function nextWords(p: Plan, means: Verdict): string {
+export function nextWords(p: Plan, means: Verdict, now: number): string {
   if (means === "up") return "Send them the report, then pick the next shot.";
   if (means === "short") return `Count a full ${TEST_BALLS} to find out.`;
+  if (means === "level" && (setsToAdd(p, now) || !justCounts(p))) return settleWords(p, now);
   if (justCounts(p)) return "Give them one thing to work on, then count again.";
-  if (means === "level") return `Give it longer. Out of ${TEST_BALLS}, it takes about 10 more in to rule out luck.`;
   return "Check it was the same feed and target. If it was, change the fix.";
 }
 
 /** The first count beside the newest re-test, with what it means. */
-export function outcome(p: Plan): { before: Count; after: Count; means: Verdict } | null {
+export function outcome(p: Plan): { before: Whole; after: Whole; means: Verdict } | null {
   const [before, after] = [firstOf(p), retestOf(p)];
   return before && after ? { before, after, means: verdict(before, after) } : null;
 }
 
 // ---- messages -----------------------------------------------------------------------------------------------------
 
-const of = (c: Count) => `${c.hit} of ${c.of}`;
+const of = (c: Count) => `${c.hit} of ${c.of}${overWords(c) ? ` ${overWords(c)}` : ""}`;
 const hi = (p: Plan) => (p.player ? `Hi ${p.player}, ` : "Hi, ");
 
 /** Coach to player, before the first count: what to film and count on their own. */
-export const filmMessage = (p: Plan, url: string) => `${hi(p)}film yourself hitting your ${shotWords(p)} ${FILM_SWINGS} times, then count ${TEST_BALLS} at the target, and send me both. This shows you how: ${url}`;
+export const filmMessage = (p: Plan, url: string) => `${hi(p)}film yourself hitting your ${shotWords(p)} ${FILM_SWINGS} times, then count ${TEST_BALLS} at the target, and send me both.${p.twice ? ` Then count another ${TEST_BALLS} on a different day.` : ""} This shows you how: ${url}`;
 
 /** Coach to player: the plan. */
 export const planMessage = (p: Plan, url: string) =>
@@ -138,6 +180,12 @@ export function nudge(p: Plan, now: number, url: string): string {
   const first = firstOf(p);
   if (s === "start" && filmsToo(p)) return filmMessage(p, url);
   if (s === "start" && p.remote) return `${hi(p)}count ${TEST_BALLS} of your ${shotWords(p)} at the target and send me the number. ${url}`;
+  if (s === "second" && first) return `${hi(p)}your first set is in, ${of(first)}. Before we start on anything, ${p.remote ? `count another ${TEST_BALLS} on a different day and send me the number. ${url}` : `we'll count another ${TEST_BALLS} on a different day. When are you next free?`}`;
+  const again = retestOf(p);
+  if (s === "more" && first && again) {
+    const ask = p.remote ? `Count another ${TEST_BALLS} on a different day and send me the number. ${url}` : `Another ${TEST_BALLS} on a different day would help. When are you next free?`;
+    return `${hi(p)}your ${shotWords(p)} went from ${of(first)} to ${of(again)}, which is too close to call. ${ask}`;
+  }
   if (s === "retest" && first && p.remote) {
     return `${hi(p)}your first ${shotWords(p)} count was ${of(first)}. Time to count ${TEST_BALLS} again${filmsToo(p) ? `. Film ${FILM_SWINGS} from the same spot first, and send me both.` : " and send me the number."} ${url}`;
   }
@@ -155,7 +203,7 @@ export function resultMessage(p: Plan, url: string): string {
 }
 
 /** On the button that starts a count, or goes back to one left half done. */
-export const countWords = (kind: Kind, tapped: number) => (tapped > 0 ? `Carry on, ${tapped} of ${ballsFor(kind)}` : `Count ${ballsFor(kind)} balls`);
+export const countWords = (kind: Kind, tapped: number, add = false) => (tapped > 0 ? `Carry on, ${tapped} of ${ballsFor(kind)}` : add ? `Count another ${ballsFor(kind)}` : `Count ${ballsFor(kind)} balls`);
 
 /** Captain to a whole team, whatever the team needs next: join, count again, or catch the others up. */
 export function teamMessage(t: Team, members: readonly Plan[], now: number, url: string): string {

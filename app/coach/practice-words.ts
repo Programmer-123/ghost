@@ -2,9 +2,9 @@
 // called failing. No React, so practice.test.ts can run it.
 
 import { floorSize } from "../ghost/target/words";
-import { SIZE_IDS, filmsToo, floorFor, type Count, type Plan, type Size } from "./plan";
+import { SIZE_IDS, filmsToo, firstOf, floorFor, retestsOf, type Count, type Plan, type Size } from "./plan";
 import { AS_SET, asSet, practiceNow, stepOf, type Now, type Step, type Why } from "./practice";
-import { capital, coachName, shotWords, sportOf, targetWords } from "./words";
+import { capital, coachName, overWords, shotWords, sportOf, targetWords } from "./words";
 
 /** `did` follows a count, so a number made on this step is never read as one at the coach's target. */
 type Told = { name: string; how: string; did: string };
@@ -111,7 +111,9 @@ export function countedAt(p: Pick<Plan, "aim">, c: Count): string {
 /** Player to coach: a count. */
 export function countMessage(p: Plan, c: Count, url: string): string {
   const how = countedHow(p, c);
-  return `${p.player ? `${p.player}: ` : ""}${c.hit} of ${c.of} in${how ? ` ${how}` : ""}, ${shotWords(p)}.${filmsToo(p) && c.kind !== "practice" ? " My video is on its way." : ""} ${url}`;
+  const whole = c.add && [firstOf(p), ...retestsOf(p)].find((w) => w?.sets.some((s) => s.at === c.at && s.kind === c.kind));
+  const more = whole ? ` That makes ${whole.hit} of ${whole.of} ${overWords(whole)}.` : filmsToo(p) && c.kind !== "practice" && !c.add ? " My video is on its way." : "";
+  return `${p.player ? `${p.player}: ` : ""}${c.hit} of ${c.of} in${how ? ` ${how}` : ""}, ${shotWords(p)}.${more} ${url}`;
 }
 
 /** The list the coach picks from. */

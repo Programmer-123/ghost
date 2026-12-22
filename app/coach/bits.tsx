@@ -12,11 +12,11 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "../ghost/colours";
 import { CourtView } from "../ghost/target/court-view";
-import { courtSide, firstOf, nextRetest, rate, retestsOf, targetOf, whole, type Count, type Plan } from "./plan";
+import { TEST_BALLS, courtSide, firstOf, nextRetest, rate, retestsOf, targetOf, whole, type Count, type Plan } from "./plan";
 import { asSet, stepOf } from "./practice";
 import { stepWords } from "./practice-words";
 import { useCanShare } from "./use-page";
-import { KIND_WORDS, capital, day, outcome, retestName, shotWords, tapeWords, targetWords } from "./words";
+import { capital, countName, day, outcome, overWords, retestName, shotWords, tapeWords, targetWords, whenMade } from "./words";
 
 export const DISPLAY = "ghost-swing-display";
 
@@ -33,10 +33,11 @@ export const MadeUp = ({ className }: { className?: string }) => <MockNote class
 
 // ---- counts -------------------------------------------------------------------------------------------------------
 
-/** A square for each ball, the ones that went in filled. The order they were hit in isn't kept. */
+/** A square for each ball, the ones that went in filled. The order they were hit in isn't kept. More than one set is
+ *  drawn half the size, so it fits beside a count of one. */
 function Balls({ count, dim }: { count: Count; dim?: boolean }) {
   return (
-    <span aria-hidden className="grid w-full max-w-60 grid-cols-10 gap-[3px] sm:gap-1">
+    <span aria-hidden className={cn("grid w-full max-w-60", count.of > TEST_BALLS ? "grid-cols-20 gap-0.5" : "grid-cols-10 gap-[3px] sm:gap-1")}>
       {Array.from({ length: count.of }, (_, i) => (
         <span key={i} className="aspect-square border" style={{ borderColor: YOU_COLOUR, background: i < count.hit ? YOU_COLOUR : "none", opacity: (i < count.hit ? 1 : 0.4) * (dim ? 0.5 : 1) }} />
       ))}
@@ -44,8 +45,8 @@ function Balls({ count, dim }: { count: Count; dim?: boolean }) {
   );
 }
 
-/** One count, big. */
-export function Big({ count, label, when, dim = false }: { count: Count; label: string; when?: string; dim?: boolean }) {
+/** One count, big, with every set that was added to it. */
+export function Big({ count, label, when, dim = false }: { count: Parameters<typeof overWords>[0]; label: string; when?: string; dim?: boolean }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Label>{label}</Label>
@@ -60,7 +61,7 @@ export function Big({ count, label, when, dim = false }: { count: Count; label: 
         </span>
       </span>
       <span className={cn(mono.value, "text-[14px] text-(--soft)")}>
-        {count.hit} of {count.of} in
+        {count.hit} of {count.of} in{overWords(count) && <span className="block">{overWords(count)}</span>}
       </span>
       <Balls count={count} dim={dim} />
       {when && <Label className="pt-1">{when}</Label>}
@@ -74,8 +75,8 @@ export function BeforeAfter({ plan, dates = true }: { plan: Plan; dates?: boolea
   if (!o) return null;
   return (
     <div className="grid grid-cols-2 gap-6 sm:gap-10">
-      <Big count={o.before} label="First count" when={dates ? day(o.before.at) : undefined} dim />
-      <Big count={o.after} label={dates ? retestName(plan, retestsOf(plan).length - 1) : "2 weeks later"} when={dates ? day(o.after.at) : undefined} />
+      <Big count={o.before} label="First count" when={dates ? whenMade(o.before) : undefined} dim />
+      <Big count={o.after} label={dates ? retestName(plan, retestsOf(plan).length - 1) : "2 weeks later"} when={dates ? whenMade(o.after) : undefined} />
     </div>
   );
 }
@@ -100,7 +101,7 @@ export function CountsChart({ plan, now }: { plan: Plan; now: number }) {
       <figcaption className="flex min-h-5 items-baseline justify-between gap-3">
         <Label>Balls in, %</Label>
         <span aria-live="polite" className={cn(mono.value, "text-[12.5px] text-(--soft)")}>
-          {seen && `${KIND_WORDS[seen.kind]}, ${day(seen.at)}: ${seen.hit} of ${seen.of}`}
+          {seen && `${countName(plan, seen)}, ${day(seen.at)}: ${seen.hit} of ${seen.of}`}
         </span>
       </figcaption>
       <svg viewBox={`0 0 ${CHART.w} ${CHART.h}`} className="block h-auto w-full" role="img" aria-label={`Counts over time: ${counts.map((c) => `${day(c.at)} ${rate(c)}%`).join(", ")}.`} onPointerLeave={() => setOn(null)}>
@@ -151,11 +152,10 @@ export function CountRows({ plan, onDrop }: { plan: Plan; /** The coach can take
   const [sure, setSure] = useState<Count | null>(null);
   const rows = [...plan.counts].reverse();
   if (rows.length === 0) return null;
-  let tests = retestsOf(plan).length;
   const list = (
     <ul className="flex flex-col">
       {rows.map((c, i) => {
-        const name = c.kind === "retest" && !c.other ? retestName(plan, --tests) : KIND_WORDS[c.kind];
+        const name = countName(plan, c);
         return (
           <li key={i} className={cn("flex justify-between gap-3 border-t text-[14px] last:border-b", picking ? "items-center py-1.5" : "items-baseline py-2.5")}>
             <span className="min-w-0">

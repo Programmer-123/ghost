@@ -6,9 +6,9 @@
 import { YOU_COLOUR } from "../ghost/colours";
 import { BRAND } from "./brand";
 import { INKS, INK_COLOUR, WINDOW, drawMarks, place } from "./frame";
-import { rate, retestsOf, type Count, type Plan } from "./plan";
+import { TEST_BALLS, rate, retestsOf, type Count, type Plan, type Whole } from "./plan";
 import type { Still } from "./stills";
-import { INK_WORDS, VERDICT_WORDS, capital, day, outcome, retestName, shotWords } from "./words";
+import { INK_WORDS, VERDICT_WORDS, capital, day, outcome, overWords, retestName, shotWords, whenMade } from "./words";
 
 export const W = 1080;
 export const H = 1350;
@@ -204,15 +204,18 @@ export async function drawResult(plan: Plan, swings: { before: Still; after: Sti
     g.font = `200 ${big * 0.45}px ${f.body}`;
     g.fillText("%", x - big * 0.01 + wide, y);
   };
-  const tally = (c: Count) => `${c.hit} of ${c.of} in · ${day(c.at)}`;
-  const column = async (x: number, c: Count, said: string, now: boolean) => {
+  // A count of more than one set says so where the date goes, and its dates take the line below.
+  const tally = (c: Whole) => `${c.hit} of ${c.of} ${overWords(c) || `in · ${day(c.at)}`}`;
+  const down = o.before.sets.length > 1 || o.after.sets.length > 1 ? 34 : 0;
+  const column = async (x: number, c: Whole, said: string, now: boolean) => {
     if (swings) {
       const y = 320;
       await drawStill(g, now ? swings.after : swings.before, x, y, half, false);
       g.strokeStyle = RULE;
       g.lineWidth = 1.5;
       g.strokeRect(x, y, half, (half * WINDOW[1]) / WINDOW[0]);
-      label(said, x, 924);
+      if (c.sets.length > 1) label(`${said} · ${whenMade(c)}`, x, 924, { space: 0.04, size: 22 });
+      else label(said, x, 924);
       number(c, x, 1040, 124, now);
       label(tally(c), x, 1086, { colour: SOFT, space: 0.04, size: 22 });
       return;
@@ -220,16 +223,19 @@ export async function drawResult(plan: Plan, swings: { before: Still; after: Sti
     label(said, x, 462);
     number(c, x, 660, c.hit === c.of ? 176 : 214, now); // three figures have to fit the column too
     label(tally(c), x, 726, { colour: SOFT, space: 0.08 });
-    const cell = half / 10;
+    if (c.sets.length > 1) label(whenMade(c), x, 760, { colour: SOFT, space: 0.08 });
+    const across = c.of > TEST_BALLS ? 20 : 10;
+    const cell = half / across;
+    const gap = across > 10 ? 5 : 9;
     for (let i = 0; i < c.of; i++) {
-      const [cx, cy] = [x + (i % 10) * cell, 762 + Math.floor(i / 10) * cell];
+      const [cx, cy] = [x + (i % across) * cell, 762 + down + Math.floor(i / across) * cell];
       const hit = i < c.hit;
       g.globalAlpha = (hit ? 1 : 0.45) * (now ? 1 : 0.5);
       g.strokeStyle = YOU_COLOUR;
       g.fillStyle = YOU_COLOUR;
       g.lineWidth = 2;
-      if (hit) g.fillRect(cx, cy, cell - 9, cell - 9);
-      else g.strokeRect(cx + 1, cy + 1, cell - 11, cell - 11);
+      if (hit) g.fillRect(cx, cy, cell - gap, cell - gap);
+      else g.strokeRect(cx + 1, cy + 1, cell - gap - 2, cell - gap - 2);
     }
     g.globalAlpha = 1;
   };

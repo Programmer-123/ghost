@@ -76,14 +76,15 @@ const points = ({ hit, of }: { hit: number; of: number }): 1 | 0 | -1 => (hit >=
 export function practiceNow(p: Plan): Now | null {
   const set = p.practice;
   const counts = p.counts.filter((c) => !c.other).sort((a, b) => a.at - b.at);
-  const first = counts.find((c) => c.kind === "first");
+  const [one, ...rest] = counts.filter((c) => c.kind === "first");
+  const first = one && sum([one, ...rest.filter((c) => c.add)]); // every set of it
   if (!set || !p.cue || p.ended || !first) return null;
   if (set.hold && set.step !== null) return { step: set.step, why: "held", on: null };
 
   const start = points(first);
   let now: Now = set.step !== null
     ? { step: set.step, why: "coach", on: null }
-    : start > 0 ? { step: 2, why: "first-high", on: sum([first]) } : start < 0 ? { step: 0, why: "first-low", on: sum([first]) } : { step: AS_SET, why: "first-mid", on: sum([first]) };
+    : start > 0 ? { step: 2, why: "first-high", on: first } : start < 0 ? { step: 0, why: "first-low", on: first } : { step: AS_SET, why: "first-mid", on: first };
   let here: Count[] = [];
   let backs = 0;
   for (const c of counts) {

@@ -11,16 +11,18 @@ import { cn } from "@/lib/utils";
 import { useWakeLock } from "../ghost/target/on-court";
 import { TallyBar } from "../ghost/target/tally-view";
 import { Aim, Big, ByHand, DISPLAY, Label } from "./bits";
-import { addCount, ballsFor, countOf, keepOpen, marksIn, planOf, putPlan, retestsOf, type Count, type Kind, type Store } from "./plan";
+import { addCount, ballsFor, countOf, firstOf, keepOpen, marksIn, planOf, putPlan, retestsOf, type Count, type Kind, type Store } from "./plan";
 import { NotKept } from "./not-kept";
 import { AS_SET, practiceNow } from "./practice";
 import { countedHow, stepAim, toldNow } from "./practice-words";
-import { KIND_WORDS, askWords, capital, retestName, shotWords, who } from "./words";
+import { KIND_WORDS, askWords, capital, overWords, retestName, shotWords, who } from "./words";
 
 type Props = {
   id: string;
   kind: Kind;
   other: boolean;
+  /** Another set of the count before it. It has to be a full one. */
+  add?: boolean;
   store: Store;
   onStore: (s: Store) => void;
   onLeave: () => void;
@@ -32,7 +34,7 @@ type Props = {
 /** A finished count, with a letter for each ball so the last one can be undone. */
 export type Made = { marks: string; count: Count };
 
-export function CountScreen({ id, kind, other, store, onStore, onLeave, after, made }: Props) {
+export function CountScreen({ id, kind, other, add = false, store, onStore, onLeave, after, made }: Props) {
   const titleId = useId();
   const wake = useWakeLock(true);
   const [ended, setEnded] = useState<Made | null>(made ?? null);
@@ -58,13 +60,13 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
   const step = plan && kind === "practice" ? practiceNow(plan) : null;
   if (!plan) return null;
   const goal = ballsFor(kind);
-  const set = { id, kind, ...(other ? { other: true as const } : {}) };
+  const set = { id, kind, ...(other ? { other: true as const } : {}), ...(add ? { add: true as const } : {}) };
   const marks = marksIn(store, set);
   const keep = (next: string, s: Store = store): Store => keepOpen(s, { ...set, marks: next });
 
   const finish = (all: string) => {
     if (!all) return;
-    const count = countOf(all, kind, other, step?.step);
+    const count = countOf(all, kind, other, step?.step, add);
     onStore(keep("", putPlan(store, addCount(plan, count))));
     setEnded({ marks: all, count });
     setStopping(false);
@@ -82,9 +84,11 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
   };
 
   const how = ended && countedHow(plan, ended.count);
-  const tests = retestsOf(plan).length;
+  const tests = retestsOf(plan);
   // The re-test's own count is already in the plan once it has ended, and when the other shot is counted after it.
-  const name = kind === "retest" ? retestName(plan, ended || other ? tests - 1 : tests) : KIND_WORDS[kind];
+  const which = kind === "retest" ? retestName(plan, ended || other || add ? tests.length - 1 : tests.length) : KIND_WORDS[kind];
+  const whole = add ? (kind === "first" ? firstOf(plan) : tests.at(-1)) : undefined;
+  const name = whole ? `${which}, set ${whole.sets.length + (ended ? 0 : 1)}` : which;
   return (
     <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="fixed inset-0 z-50 overflow-auto bg-black">
       <div className="mx-auto flex min-h-full w-full max-w-[640px] flex-col gap-4 p-[max(16px,env(safe-area-inset-top))_max(20px,env(safe-area-inset-right))_max(16px,env(safe-area-inset-bottom))_max(20px,env(safe-area-inset-left))]">
@@ -108,6 +112,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
           <div className="flex flex-1 flex-col justify-between gap-8 pt-4">
             <div role="status" className="flex flex-col gap-5">
               <Big count={ended.count} label={`${who(plan)}, just now`} />
+              {whole && <p className="text-[16.5px] leading-relaxed">That makes {whole.hit} of {whole.of} {overWords(whole)}.</p>}
               {how && <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">Counted {how}. The first count was at the coach&apos;s own target, so don&apos;t compare the two.</p>}
               <ByHand />
             </div>
@@ -134,10 +139,10 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
                 <div className="flex flex-col gap-2.5">
                   <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3">
                     <p className="text-[15px]">
-                      Stop at {marks.length} of {goal}?
+                      {add ? `An added set needs all ${goal}.` : `Stop at ${marks.length} of ${goal}?`}
                     </p>
-                    <Button variant="ghost" onClick={() => finish(marks)} className="-mr-2.5 px-2.5! text-[12px]! text-foreground!">
-                      Yes, finish
+                    <Button variant="ghost" onClick={() => (add ? onLeave() : finish(marks))} className="-mr-2.5 px-2.5! text-[12px]! text-foreground!">
+                      {add ? "Leave it for now" : "Yes, finish"}
                     </Button>
                   </div>
                   {/* Where In and Out were, so a tap for the next ball only carries on. */}
