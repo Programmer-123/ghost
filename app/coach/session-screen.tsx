@@ -23,6 +23,8 @@ import { bringIn, countIn, courtsOf, goLater, isHere, isLive, kindNow, leave, na
 import { SessionEnd } from "./session-end";
 import { NAME, SessionSetup } from "./session-setup";
 import { TwinAsk } from "./twin-ask";
+import { questions } from "./twins";
+import { useJoined } from "./use-joined";
 import { go, swap, useLink } from "./use-page";
 import { capital, countWords, shotWords, targetWords, who } from "./words";
 
@@ -51,13 +53,16 @@ function Courts({ team, store, book, now, session, onSave, just }: Running & { /
   const tally = tallyOf(store, session);
   const all = tally.left.length === 0;
   const [said, setSaid] = useState("");
+  const joined = useJoined();
+  // What there is to say or ask about whoever has just come in is at the top, so then the page stays there.
+  const [stay] = useState(() => Boolean(joined?.steps.some((x) => x.keep === just)) || questions(store, book, team.id).some((q) => q.some((p) => p.id === just)));
   const theirs = courts.find((c) => c.all.some((p) => p.id === just))?.n;
   // After the page has gone to its top, as every new screen does.
   useEffect(() => {
-    if (!theirs || theirs === 1) return;
+    if (!theirs || theirs === 1 || stay) return;
     const frame = requestAnimationFrame(() => document.getElementById(`court-${theirs}`)?.scrollIntoView({ block: "start", behavior: "instant" }));
     return () => cancelAnimationFrame(frame);
-  }, [theirs, just]);
+  }, [theirs, just, stay]);
 
   const keep = (next: Session, st = store) => onSave(st, putSession(book, next));
   const put = (plan: Plan, hit: number, of: number) => {
