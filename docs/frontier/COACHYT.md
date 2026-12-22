@@ -161,7 +161,7 @@ tell in 734 of 1,697 clips. There it agreed with 465 of 504 fixes (92%) but only
 often talks about the mistake while showing the right way. On the wrong clip's stills it agreed 45% of the time,
 which is chance. For learners it was 13 of 13 fixes and 7 of 16 faults, too few to lean on.
 
-## 7. The second test, frozen 22 Dec 2026, 19:15 London
+## 7. The second test, frozen 22 Dec 2026, 18:56 London
 
 Frozen before any method was tried with the new label. Three simple methods had been tried on the open channels with
 the old one. No method had been scored on the locked channels by themselves.

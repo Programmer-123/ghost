@@ -20,8 +20,11 @@ import argparse
 import dataclasses
 import hashlib
 import json
+import os
 import sys
 import time
+import warnings
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -76,6 +79,8 @@ class Side:
     said: np.ndarray  # (rows, 2) seconds into the clip between which the coach says the cue
     lines: np.ndarray  # object array: [[column, moment, direction], ...] of the fault, from its text
     lines2: np.ndarray  # the same with the columns and moments of signals.py
+    lines3: np.ndarray  # [[column, moment, value with the fault, value when right, 1 to 3 how sure], ...]
+    ask: np.ndarray  # a code for the question: rows with the same one were asked the same thing about other clips
     group: np.ndarray
     video: np.ndarray
     screen: np.ndarray  # coach_demo, student, pro_player or multiple
@@ -83,6 +88,8 @@ class Side:
     clear: np.ndarray | None  # only the answer from stills without the caption: 1, 0, or -1 when not clear or not asked
     marked: np.ndarray  # the coach had drawn on the stills
     own: np.ndarray  # False: another coach's question, put to this clip's stills. No bar is judged on those
+    view: np.ndarray  # how far the player stands side on: 0 facing the camera or away, 1 side on, NaN not known
+    seen: np.ndarray  # (rows, 21) how sure the pose model was of each joint, 0 to 1, NaN not known
     stills: np.ndarray  # (rows, 4, 2) for up to four stills: seconds into the clip, and 1 fault, 0 fix, NaN can't tell
     w: np.ndarray
 
@@ -119,17 +126,16 @@ def load(root: Path, work: Path) -> tuple[Side, Spare, np.ndarray]:
     rows, d, extra = run.prepare(root, work)
     said = np.array([r["advice_in_clip"][:2] for r in rows], np.float32)
     code = b"".join((Path(m.__file__).read_bytes() for m in (features, measures, signals)))
-    stamp = hashlib.sha256(d["x"].tobytes() + said.tobytes() + code).hexdigest()
+    hands, look = _hands(rows, work), _look(rows, work, d["mask"])
+    stamp = hashlib.sha256(d["x"].tobytes() + said.tobytes() + code + repr(hands).encode()
+                           + look["sure"].tobytes()).hexdigest()
     cache, got = work / "lab" / "cache.npz", None
     if cache.exists():
         with np.load(cache) as z:
             if str(z["stamp"]) == stamp:
                 got = {k: z[k] for k in ("feats", "table", "read", "time")}
     if got is None:
-        over = signals.all_over_time(d["x"], d["mask"])
-        got = {"feats": features.table(d["x"], d["mask"]), "time": over,
-               "table": np.stack([measures.clip_table(a, m, tuple(s)) for a, m, s in zip(d["x"], d["mask"], said)]),
-               "read": np.stack([signals.readings(a.astype(np.float32), tuple(s)) for a, s in zip(over, said)])}
+        got = _in_parts(_measure, (d["x"], d["mask"], said, hands, look["sure"]), len(rows))
         cache.parent.mkdir(parents=True, exist_ok=True)
         np.savez(cache, stamp=stamp, **got)
 
@@ -161,13 +167,58 @@ def load(root: Path, work: Path) -> tuple[Side, Spare, np.ndarray]:
             w[i] *= UNCHECKED[r["frames_show"]]
     side = Side(d["x"], d["mask"], **got, sport=d["sport"], family=d["family"], body=d["body"], phase=d["phase"],
                 said=said, lines=lines("measured.jsonl", "measures"), lines2=lines("lines2.jsonl", "lines"),
+                lines3=lines("lines3.jsonl", "lines"), ask=np.array([r["key"] for r in rows]),
                 group=np.array([r["group"] for r in rows]), video=d["video"],
                 screen=np.array([str(r["on_screen"]) for r in rows]), fault=shown, clear=clear, marked=marked, w=w,
-                own=np.ones(len(rows), bool), stills=stills)
+                own=np.ones(len(rows), bool), stills=stills, view=look["view"], seen=look["seen"])
     if other:
-        side = _with_others(side, other, at, {r["key"]: r["lines"] for r in files.read_jsonl(work / "lines2.jsonl")})
+        side = _with_others(side, other, at, *({r["key"]: r["lines"] for r in files.read_jsonl(work / f)}
+                                               for f in ("lines2.jsonl", "lines3.jsonl")))
     return side, Spare(extra["x"], extra["mask"], extra["group"]), np.array(
         [*(locked(r) for r in rows), *(locked(rows[at[r["key"]]]) for r in other)], bool)
+
+
+def _measure(x: np.ndarray, mask: np.ndarray, said: np.ndarray, hands: list, sure: np.ndarray) -> dict:
+    """Everything that is read off the skeletons, for some of the clips."""
+    over = signals.all_over_time(x, mask, hands, sure)
+    return {"feats": features.table(x, mask), "time": over,
+            "table": np.stack([measures.clip_table(a, m, tuple(s)) for a, m, s in zip(x, mask, said)]),
+            "read": np.stack([signals.readings(a.astype(np.float32), tuple(s)) for a, s in zip(over, said)])}
+
+
+def _in_parts(f, data: tuple, n: int, size: int = 250) -> dict:
+    """f over slices of the data, on every processor, joined again in order."""
+    cut = range(0, n, size)
+    if n <= size:
+        parts = [f(*data)]
+    else:
+        with ProcessPoolExecutor(os.cpu_count()) as pool:
+            parts = list(pool.map(f, *([v[a:a + size] for a in cut] for v in data)))
+    return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+
+
+def _hands(rows: list[dict], work: Path) -> list[bool | None]:
+    """Does the player hit with the left hand? Read from the stills, or told by the player. None when nobody said."""
+    if not (work / "hands.jsonl").exists():
+        return [None] * len(rows)
+    left = {r["skeleton"]: r["hand"] == "left" for r in files.read_jsonl(work / "hands.jsonl")}
+    return [left.get(r["skeleton"]) for r in rows]
+
+
+def _look(rows: list[dict], work: Path, mask: np.ndarray) -> dict[str, np.ndarray]:
+    """How the camera saw each clip. sure: (rows, frames, 21), 0 to 1. Without look.npz every joint counts as seen."""
+    view, sure = np.full(len(rows), np.nan, np.float32), np.ones((*mask.shape, 21), np.float16)
+    if (work / "look.npz").exists():
+        with np.load(work / "clips.npz") as z:
+            at = {str(n): i for i, n in enumerate(z["names"])}
+        with np.load(work / "look.npz") as z:
+            facing, seen, have = z["facing"], z["seen"], z["have"]
+        for i, r in enumerate(rows):
+            k = at[r["skeleton"]]
+            if have[k] and mask[i].any():
+                view[i], sure[i] = np.abs(np.sin(facing[k][mask[i]].astype(float))).mean(), seen[k] / 15
+    mean = np.stack([a[m].astype(np.float32).mean(0) if m.any() else np.full(21, np.nan) for a, m in zip(sure, mask)])
+    return {"view": view, "seen": mean.astype(np.float32), "sure": sure}
 
 
 def whole(say: list[str]) -> int:
@@ -183,7 +234,8 @@ def _stills(r: dict) -> np.ndarray:
     return out
 
 
-def _with_others(s: Side, other: list[dict], at: dict[str, int], lines2: dict[str, list]) -> Side:
+def _with_others(s: Side, other: list[dict], at: dict[str, int], lines2: dict[str, list],
+                 lines3: dict[str, list]) -> Side:
     """Add one row for each clear answer to another coach's question. When the cue was said means nothing for them."""
     more = s.take(np.array([at[r["key"]] for r in other]))
     more.body = np.array([vocab.BODY_GROUPS.index(vocab.body_group(r["body_part"])) for r in other])
@@ -191,8 +243,9 @@ def _with_others(s: Side, other: list[dict], at: dict[str, int], lines2: dict[st
     more.said = np.full_like(more.said, np.nan)
     more.read[:, :, signals.READ.index("spoken")] = np.nan
     more.table[:, :, measures.STATS.index("spoken")] = np.nan
-    more.lines, more.lines2 = np.empty(len(other), object), np.empty(len(other), object)
+    more.lines, more.lines2, more.lines3 = (np.empty(len(other), object) for _ in range(3))
     more.lines[:], more.lines2[:] = [[] for _ in other], [lines2.get(r["asked"], []) for r in other]
+    more.lines3[:], more.ask = [lines3.get(r["asked"], []) for r in other], np.array([r["asked"] for r in other])
     more.fault = np.array([whole(r["say"]) for r in other])
     more.clear, more.marked = more.fault.copy(), np.array([r["marked"] for r in other], bool)
     more.w = np.where(np.isin(more.screen, folds.SINGLE), 1.0, 0.5).astype(np.float32) * np.array(
@@ -202,8 +255,25 @@ def _with_others(s: Side, other: list[dict], at: dict[str, int], lines2: dict[st
                    for f in dataclasses.fields(Side)})
 
 
-def told(s: Side, knows: tuple[str, ...]) -> np.ndarray:
-    """What is known without looking at the movement, as columns."""
+def usual_over_time(s: Side, least: int = 40) -> dict[int, tuple[np.ndarray, np.ndarray]]:
+    """(middle, spread) of every measurement for each place, from every sixth frame of these clips."""
+    out, t = {}, s.time[s.own][:, ::6].astype(np.float32)
+    place, sport = s.place[s.own], s.sport[s.own]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        for p in range(len(run.SPORTS) * len(run.FAMILIES)):
+            use = place == p
+            if use.sum() < least:
+                use = sport == p // len(run.FAMILIES)
+            if use.sum() < least:
+                use = np.ones(len(place), bool)
+            lo, mid, hi = np.nanpercentile(t[use].reshape(-1, t.shape[2]), (25, 50, 75), axis=0)
+            out[p] = mid, np.maximum((hi - lo) / 1.35, 1e-3)
+    return out
+
+
+def told(s: Side, knows: tuple[str, ...], usual: dict | None = None) -> np.ndarray:
+    """What is known without looking at the movement, as columns. `usual` is what is usual in the training clips."""
     cols = [simple.onehot(s.sport, len(run.SPORTS)), simple.onehot(s.family, len(run.FAMILIES))]
     if "part" in knows:
         cols += [simple.onehot(s.body, len(vocab.BODY_GROUPS)), simple.onehot(s.phase, len(run.PHASES))]
@@ -211,6 +281,8 @@ def told(s: Side, knows: tuple[str, ...]) -> np.ndarray:
         cols.append(measures.asked(list(s.lines)))
     if "lines2" in knows:
         cols.append(signals.asked(list(s.lines2)))
+    if "lines3" in knows:
+        cols.append(signals.asked3(list(s.lines3), [usual[p] for p in s.place]))
     return np.concatenate(cols, 1)
 
 
@@ -228,8 +300,9 @@ def no_movement(train: Side, test: Side, knows: tuple[str, ...], seed: int = 0,
     """The method every other one has to beat: told the same, never shown the movement."""
     out = {}
     if "fault" in asked:
-        out["fault"] = fit_simple("linear", told(train, knows), train.fault, train.w, train.group, told(test, knows),
-                                  2, seed)
+        usual = usual_over_time(train) if "lines3" in knows else None
+        out["fault"] = fit_simple("linear", told(train, knows, usual), train.fault, train.w, train.group,
+                                  told(test, knows, usual), 2, seed)
     where, mine = tuple(k for k in knows if k == "place"), train.take(np.flatnonzero(train.own))
     for q in (q for q in ("body", "phase") if q in asked):
         out[q] = fit_simple("linear", told(mine, where), getattr(mine, q), mine.w, mine.group, told(test, where),
@@ -245,7 +318,8 @@ def scored(s: Side, got: dict[str, np.ndarray], ref: dict[str, np.ndarray], fold
     rows = [{"video": v, "group": g} for v, g in zip(s.video, s.group)]
     if "fault" in got:
         p = {"pick": got["fault"], "blind": ref["fault"]}
-        named = np.array([bool(v) or bool(u) for v, u in zip(s.lines, s.lines2)])
+        named = np.array([any(map(bool, v)) for v in zip(s.lines, s.lines2, s.lines3)])
+        out["fault_same_question"] = _same_question(p, s.clear, single & (s.clear >= 0), s.ask, times)
         # clear is the truth the bars are judged on; other is other coaches' questions, told beside it
         for name, y, of in (("clear", s.clear, one), ("shown", s.fault, one), ("other", s.clear, single & ~s.own)):
             has = of & (y >= 0)
@@ -271,6 +345,31 @@ def scored(s: Side, got: dict[str, np.ndarray], ref: dict[str, np.ndarray], fold
             out["ten_cues"] = {"rows": int(ok.sum()), "hit": round(float(hit[ok].mean()), 4), "range": score.Resample(
                 s.group[ok], times).range(lambda i: hit[ok][i].mean())}
     return out
+
+
+def _same_question(p: dict, y: np.ndarray, use: np.ndarray, ask: np.ndarray, times: int) -> dict:
+    """The same question asked about two clips, one showing the fault and one the fix: how often is the clip with the
+    fault higher? Knowing the question is worth nothing here. Each question counts by its smaller side, and the range
+    is over whole questions."""
+    lean = {k: v[:, 1] - v[:, 0] for k, v in p.items()}
+    got, weight = {k: [] for k in p}, []
+    for q in np.unique(ask[use]):
+        i = np.flatnonzero(use & (ask == q))
+        a, b = i[y[i] == 1], i[y[i] == 0]
+        if len(a) and len(b):
+            weight.append(min(len(a), len(b)))
+            for k, v in lean.items():
+                d = v[a][:, None] - v[b][None]
+                got[k].append(float(((d > 0) + 0.5 * (d == 0)).mean()))
+    w = np.array(weight, float)
+    if len(w) < 10:
+        return {"questions": len(w), "right": None}
+    v = {k: np.array(x) for k, x in got.items()}
+    draw = np.random.default_rng(0).integers(0, len(w), (times, len(w)))
+    spread = (v["pick"][draw] * w[draw]).sum(1) / w[draw].sum(1)
+    return {"questions": len(w), "clips": int(use.sum()), "right": round(float((v["pick"] * w).sum() / w.sum()), 4),
+            "range": [round(float(x), 4) for x in np.percentile(spread, (2.5, 97.5))],
+            "ref": round(float((v["blind"] * w).sum() / w.sum()), 4)}
 
 
 def _short(f: dict) -> dict:
@@ -346,16 +445,18 @@ def table(work: Path) -> str:
     lines = []
     for r in files.read_jsonl(work / "lab" / "log.jsonl"):
         s = r["scores"]
-        if "fault_clear_all" not in s and "fault_shown_all" not in s and "body" not in s:
-            continue  # tried with the older label
+        if "fault_same_question" not in s and "body" not in s:
+            continue  # tried before this score was kept; still counted as a try
         v = [s.get(f"fault_{k}", {}) for k in ("clear_all", "clear_named", "other_all", "shown_all")]
-        pairs = s.get("fault_shown_same_video", {}).get("right", {})
+        pairs, same = s.get("fault_shown_same_video", {}).get("right", {}), s.get("fault_same_question", {})
         lines.append((v[0].get("auc") or 0, f"{r['method'][:30]:30} {r['seed']:2} "
                       + " ".join(f"{q.get('auc') or 0:.3f} ({q.get('gain') or 0:+.3f})" for q in v)
-                      + f"  {pairs.get('right', 0):.3f}  {v[0].get('surest_tenth_right') or 0:.2f}"
+                      + f"  {same.get('right') or 0:.3f}  {pairs.get('right', 0):.3f}"
+                      + f"  {v[0].get('surest_tenth_right') or 0:.2f}"
                       + f"  {s.get('body', {}).get('gain', 0):+.3f}"
                       + f"  {s.get('ten_cues', {}).get('hit', 0):.3f}  {r['seconds']:5} s"))
-    head = (f"{'method':30} sd clear          named          others' cues   all shown       pairs  top   body    ten")
+    head = (f"{'method':30} sd clear          named          others' cues   all shown       same q pairs"
+            "  top   body    ten")
     return "\n".join([head, *(t for _, t in sorted(lines, reverse=True))])
 
 

@@ -71,6 +71,32 @@ COLUMNS = tuple(f"{m}:{s}" for m in SIDED for s in SIDES) + tuple(PLAIN)
 AT_COL = {c: i for i, c in enumerate(COLUMNS)}
 READ = ("ready", "back", "contact", "finish", "whole", "moves", "low", "high", "spoken")  # columns of `readings`
 
+_SIDE = {"hitting": (12, 14, 16, 24, 26, 28, 30, 32), "other": (11, 13, 15, 23, 25, 27, 29, 31)}
+SURE = 0.3  # under this the pose model says it cannot see the joint
+
+
+def _needs(column: str) -> list[int]:
+    """Which joints a measurement is made of, as places in the packed skeleton."""
+    name, _, side = column.partition(":")
+    if side:
+        sh, el, wr, hi, kn, an, he, to = _SIDE[side]
+        j = {"elbow": (sh, el, wr), "wrist_bend": (el, wr), "arm_lift": (sh, el, hi), "elbow_gap": (sh, el, hi),
+             "elbow_height": (sh, el), "hand_height": (sh, wr), "hand_over_elbow": (el, wr),
+             "hand_forward": (11, 12, wr), "hand_out": (11, 12, wr), "hand_to_face": (0, wr), "hand_speed": (wr,),
+             "knee": (hi, kn, an), "knee_out": (hi, kn, an), "hip_bend": (sh, hi, kn), "heel_lift": (he, to),
+             "foot_lift": (29, 30, 31, 32), "foot_forward": (23, 24, an), "foot_out": (he, to)}[name]
+    else:
+        both, hips, feet = (11, 12), (23, 24), (27, 28)
+        j = {"hands_apart": (15, 16), "head_height": (0, *both), "head_forward": (0, *both), "head_speed": (0,),
+             "head_off_centre": (0, *hips), "head_down": (0, 7, 8), "head_turn": (0, *both), "hip_turn": hips,
+             "shoulder_turn": both, "shoulder_tilt": both, "shoulder_speed": both, "hip_tilt": hips,
+             "hip_speed": hips, "stance_width": feet, "foot_speed": feet, "hip_height": (*hips, *feet),
+             "weight_other_foot": (*hips, *feet)}.get(name, (*both, *hips))
+    return [AT[k] for k in j]
+
+
+NEEDS = [_needs(c) for c in COLUMNS]
+
 SYSTEM = """You turn a coach's fault into body measurements that code can check on a skeleton.
 Each item gives the sport, the stroke, the part of the stroke and the body part, then what a player WITH THE FAULT
 looks like and what a player doing it RIGHT looks like. For each item list the one to three measurements that differ
@@ -115,23 +141,43 @@ def save(out: Path, got: dict[str, list]) -> None:
             f.write(json.dumps({"key": k, "lines": v, **files.PROVENANCE}) + "\n")
 
 
-def over_time(x: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    """(FRAMES, columns) with the hitting hand on the right, NaN in frames without a skeleton."""
+def left_faster(x: np.ndarray, mask: np.ndarray) -> bool:
+    """True when the left hand is the faster one. That is NOT the hitting hand: in clips where a coach mostly talks and
+    shows positions it is a coin toss. Use it only where nobody said which hand the player hits with."""
+    v = np.linalg.norm(velocity(x.astype(np.float32), mask)[:, [AT[15], AT[16]]], axis=2)[mask]
+    return bool(len(v) and np.percentile(v[:, 0], 95) > np.percentile(v[:, 1], 95))
+
+
+def over_time(x: np.ndarray, mask: np.ndarray, left: bool | None = None, seen: np.ndarray | None = None) -> np.ndarray:
+    """(FRAMES, columns) with the hitting hand on the right, NaN in frames without a skeleton.
+
+    left: does the player hit with the left hand? None when nobody said. seen: (FRAMES, 21), how sure the pose model
+    was of each joint, 0 to 1. A measurement whose joints are out of the picture is a guess, so it becomes NaN too.
+    """
     out = np.full((len(mask), len(COLUMNS)), np.nan, np.float32)
     if mask.sum() < 8:
         return out
     x = x.astype(np.float32)
     speed = np.linalg.norm(velocity(x, mask), axis=2)
-    if np.percentile(speed[mask, AT[15]], 95) > np.percentile(speed[mask, AT[16]], 95):
+    if left_faster(x, mask) if left is None else left:
         x, speed = features.mirrored(x), speed[:, MIRROR]
+        seen = None if seen is None else seen[:, MIRROR]
+    out[mask] = measured(x, speed)[mask]
+    if seen is not None:
+        for k, at in enumerate(NEEDS):
+            out[seen[:, at].min(1) < SURE, k] = np.nan
+    return out
+
+
+def measured(x: np.ndarray, speed: np.ndarray) -> np.ndarray:
+    """(bodies, columns) from bodies whose hitting hand is the right one, and the speed of every joint."""
     s, g = features.series(x), {j: x[:, k] for j, k in AT.items()}
     chest, hips = (g[11] + g[12]) / 2, (g[23] + g[24]) / 2
     ears = (g[7] + g[8]) / 2
     ground = np.minimum.reduce([g[j][:, 1] for j in (29, 30, 31, 32)])
     cols: dict[str, np.ndarray] = {}
-    for side, end, out_way, (sh, el, wr, hi, kn, an, he, to) in (
-            ("hitting", "busy", -1, (12, 14, 16, 24, 26, 28, 30, 32)),
-            ("other", "other", 1, (11, 13, 15, 23, 25, 27, 29, 31))):
+    for side, end, out_way in (("hitting", "busy", -1), ("other", "other", 1)):
+        sh, el, wr, hi, kn, an, he, to = _SIDE[side]
         for m in ("elbow", "wrist_bend", "arm_lift", "elbow_gap", "hand_height", "hand_forward", "knee", "hip_bend",
                   "heel_lift", "foot_forward"):
             cols[f"{m}:{side}"] = s[f"{m}_{end}"]
@@ -157,8 +203,7 @@ def over_time(x: np.ndarray, mask: np.ndarray) -> np.ndarray:
              "weight_other_foot": np.clip(along, -0.5, 1.5), "head_speed": speed[:, AT[0]],
              "hip_speed": speed[:, [AT[23], AT[24]]].mean(1), "shoulder_speed": speed[:, [AT[11], AT[12]]].mean(1),
              "foot_speed": speed[:, [AT[j] for j in (27, 28, 31, 32)]].mean(1)}
-    out[mask] = np.stack([cols[c] for c in COLUMNS], 1)[mask]
-    return out
+    return np.stack([cols[c] for c in COLUMNS], 1)
 
 
 def strokes(hand: np.ndarray, most: int = 4) -> list[dict[str, tuple[int, int]]]:
@@ -187,7 +232,7 @@ def strokes(hand: np.ndarray, most: int = 4) -> list[dict[str, tuple[int, int]]]
 def readings(s: np.ndarray, said: tuple[float, float] | None = None) -> np.ndarray:
     """(columns, READ): the middle value over the clip's strokes at each moment. NaN where the clip cannot say."""
     out = np.full((s.shape[1], len(READ)), np.nan, np.float32)
-    ok = np.isfinite(s[:, 0])
+    ok = np.isfinite(s).any(1)
     if ok.sum() < 8:
         return out
     found = strokes(s[:, AT_COL["hand_speed:hitting"]])
@@ -209,12 +254,19 @@ def readings(s: np.ndarray, said: tuple[float, float] | None = None) -> np.ndarr
     return out
 
 
-def all_over_time(x: np.ndarray, mask: np.ndarray) -> np.ndarray:
+def all_over_time(x: np.ndarray, mask: np.ndarray, left: list[bool | None], seen: np.ndarray | None = None
+                  ) -> np.ndarray:
     """Every clip, as half floats: about 17 KB a clip."""
     out = np.zeros((len(x), FRAMES, len(COLUMNS)), np.float16)
-    for i, (a, m) in enumerate(zip(x, mask)):
-        out[i] = over_time(a, m)
+    for i in range(len(x)):
+        out[i] = over_time(x[i], mask[i], left[i], None if seen is None else seen[i])
     return out
+
+
+def other_side(lines: list[list]) -> list[list]:
+    """The same lines with the hitting and the other side swapped."""
+    swap = {f"{m}:{a}": f"{m}:{b}" for m in SIDED for a, b in (SIDES, SIDES[::-1])}
+    return [[swap.get(c, c), *rest] for c, *rest in lines]
 
 
 DIRECTED = ("named", "ready", "back", "contact", "finish", "whole", "extreme", "spoken")
@@ -244,4 +296,19 @@ def asked(lines: list[list]) -> np.ndarray:
         out[i, -2:] = len(ms), not ms
         for c, _, d in ms:
             out[i, AT_COL[c]] = d
+    return out
+
+
+def asked3(lines: list[list], usual: list[tuple[np.ndarray, np.ndarray]]) -> np.ndarray:
+    """What the two numbers of `lines3` say before any clip is looked at: which measurement, which way, how far apart
+    the two numbers are, and whether the usual body is nearer to the fault or to the fix."""
+    n = len(COLUMNS)
+    out = np.zeros((len(lines), 3 * n + 4), np.float32)
+    for i, (ms, (mid, wide)) in enumerate(zip(lines, usual)):
+        out[i, -2:] = len(ms), not ms
+        for c, m, fault, right, sure in ms:
+            k, way = AT_COL[c], np.sign(fault - right)
+            near = 0.0 if m == "moves" else float(np.clip((mid[k] - (fault + right) / 2) / wide[k], -4, 4)) * way
+            out[i, [k, n + k, 2 * n + k]] = way, min(abs(fault - right) / wide[k], 4), near
+            out[i, 3 * n:3 * n + 2] += near / len(ms), near * sure / sum(v[4] for v in ms)
     return out

@@ -15,8 +15,8 @@ import warnings
 
 import numpy as np
 
-from coachyt import folds, run, score, signals
-from coachyt.lab import Side, Spare, method
+from coachyt import folds, score, signals
+from coachyt.lab import Side, Spare, method, usual_over_time
 from coachyt.methods_odd import balanced, fit_odd
 from coachyt.methods_signals import KNOWS
 from coachyt.pack import FPS
@@ -25,23 +25,6 @@ KINDS = (*signals.SIDED, *signals.PLAIN)
 KIND_AT = {k: i for i, k in enumerate(KINDS)}
 HALF = 5  # frames either side of a still
 AT_MOVES = signals.READ.index("moves")
-
-
-def usual_over_time(s: Side, least: int = 40) -> dict[int, tuple[np.ndarray, np.ndarray]]:
-    """(middle, spread) of every measurement for each place, from every third frame of these clips."""
-    out, t = {}, s.time[s.own][:, ::3].astype(np.float32)
-    place, sport = s.place[s.own], s.sport[s.own]
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        for p in range(len(run.SPORTS) * len(run.FAMILIES)):
-            use = place == p
-            if use.sum() < least:
-                use = sport == p // len(run.FAMILIES)
-            if use.sum() < least:
-                use = np.ones(len(place), bool)
-            lo, mid, hi = np.nanpercentile(t[use].reshape(-1, t.shape[2]), (25, 50, 75), axis=0)
-            out[p] = mid, np.maximum((hi - lo) / 1.35, 1e-3)
-    return out
 
 
 def away_over_time(s: Side, usual: dict) -> np.ndarray:
@@ -66,11 +49,6 @@ def cross(q: np.ndarray, z: np.ndarray) -> np.ndarray:
     return (q[:, :, None] * np.nan_to_num(z)[:, None, :]).reshape(len(q), -1)
 
 
-def windows(s: Side) -> dict[str, np.ndarray]:
-    """Which frames to read, one weight per frame: around each clear still, and the moments of the strokes."""
-    return {}
-
-
 def _at_stills(s: Side, z: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(row, readings around the still, 1 fault or 0 fix) for every clear still."""
     row, got, y = [], [], []
@@ -79,14 +57,14 @@ def _at_stills(s: Side, z: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarr
         for i, k in zip(*np.nonzero(np.isfinite(s.stills[:, :, 1]))):
             at = int(round(float(s.stills[i, k, 0]) * FPS))
             part = z[i, max(0, at - HALF):at + HALF + 1]
-            if len(part) and np.isfinite(part[:, 0]).any():
+            if len(part) and np.isfinite(part).any():
                 row.append(i)
                 got.append(np.nanmean(part, 0))
                 y.append(int(s.stills[i, k, 1]))
     return np.array(row, int), np.array(got, np.float32).reshape(-1, z.shape[2]), np.array(y, int)
 
 
-def _reader(size: int, only_stills: bool, pulls=(10.0, 30.0, 100.0, 300.0)):
+def _reader(pulls=(10.0, 30.0, 100.0, 300.0)):
     def f(train: Side, test: Side, spare: Spare, seed: int) -> dict[str, np.ndarray]:
         usual = usual_over_time(train)
         za, zb = away_over_time(train, usual), away_over_time(test, usual)
@@ -153,4 +131,4 @@ def over_clip(speak: np.ndarray, s: Side) -> np.ndarray:
     return out
 
 
-method("reader", knows=KNOWS)(_reader(0, True))
+method("reader", knows=KNOWS)(_reader())

@@ -61,3 +61,11 @@ def body_group(text: str | None) -> str | None:
 def stroke_family(text: str | None) -> str:
     s = str(text or "").lower()
     return next((name for name, rx in _STROKES if rx.search(s)), "other")
+
+
+def front_hand(stroke: str | None) -> bool:
+    """In boxing: is this punch thrown with the front hand? Jabs are, and hooks unless the text says otherwise."""
+    s = str(stroke or "").lower()
+    if re.search(r"cross|right|rear|back ?hand|one-two|defen[cs]e|parry|block|combination|slip", s):
+        return False
+    return bool(re.search(r"jab|lead|left|hook", s))
