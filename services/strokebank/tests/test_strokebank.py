@@ -1206,6 +1206,8 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
     assert set(doc["cards"][0]) == {"id", "fault", "shots", "words", "side", "cue", "when", "drill", "drill_id", "body",
                                     "coaches", "checked"}
     assert [c["body"] for c in doc["cards"]] == [[{"number": "knee", "way": "more"}], []]
+    assert json.loads((tmp_path / rg.BACKING).read_text()) == {"sq-racket-up-1": ["1", "2", "8"],
+                                                               "sq-racket-up-2": ["4", "5"]}
 
     # the drill: the first linked one that fits the page, for entries whose card has one
     drill = {"sport": "squash", "short": "Drive ten into the box.", "dose_said": [{"dose": "ten", "channels": 1}]}

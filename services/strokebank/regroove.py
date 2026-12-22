@@ -43,6 +43,7 @@ from strokebank.planclaude import OPUS, PlanLimit
 from strokebank.rows import REPO
 
 IDS = "regroove_ids.json"
+BACKING = "regroove_backing.json"
 FROM = "regroove_from.json"  # entry id -> the library card it was made from
 CHECKED = REPO / "docs" / "strokebank" / "regroove_checked.json"
 SAID = ("fault", "shots", "side", "cue", "when")  # what a person reads and stands behind
@@ -280,8 +281,9 @@ def count_coaches(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
             + "\n".join(f"  {n}: [{c['applies_to']}] {c['cue']} (fault: {c['fault'] or '-'})"
                         for n, c in enumerate(looked[i])) for i, e in ((i, entries[i]) for i in part))
         got = {b.entry: set(b.same) for b in ask(BACKING_SYSTEM, text, Backings).entries}
-        return [{**entries[i], "coaches": len({c["channel"] or c["video"] for n, c in enumerate(looked[i])
-                                               if n in got.get(i, ())})} for i in part]
+        same = {i: [c for n, c in enumerate(looked[i]) if n in got.get(i, ())] for i in part}
+        return [{**entries[i], "coaches": len({c["channel"] or c["video"] for c in same[i]}),
+                 "backing": [c["key"] for c in same[i]]} for i in part]
 
     parts = cl.chunks(list(range(len(entries))), 8)
     return sorted((e for part in cl.together(ask, count, parts) for e in part), key=lambda e: -e["coaches"])
@@ -408,6 +410,10 @@ def make(sports: list[str], per_stroke: int, out: Path, ask: Callable) -> int:
         came = {i: c for i, c in came.items() if known.get(i, {}).get("sport") != sport} | {
             r["id"]: r["from"] for r in rows if r["from"]}
         from_file.write_text(json.dumps(came, indent=0))
+        file = cl.WORK / BACKING  # whose cues each entry's coaches were counted from
+        before = json.loads(file.read_text()) if file.exists() else {}
+        file.write_text(json.dumps({i: k for i, k in before.items() if known.get(i, {}).get("sport") != sport} | {
+            r["id"]: r["backing"] for r in rows}, indent=0))
         ids_file.write_text(json.dumps(known, indent=0))
         (out / f"{sport}.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
         few = sum(r["coaches"] < 2 for r in seen if r["id"] in out_too)
