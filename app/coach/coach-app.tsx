@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { BRAND } from "./brand";
 import { CountLink } from "./count-link";
 import { Home } from "./home";
+import { Mended } from "./mended";
 import { JoinScreen } from "./join";
 import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
@@ -21,7 +22,7 @@ import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, dropPlayer, FILM_KEY, firstOf, filmsToo, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, sameAim, stateOf, takeIn, tapped, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, refresh, sameAim, stateOf, takeIn, tapped, teamsOf, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
@@ -93,7 +94,7 @@ export function CoachApp() {
   const screen = () => {
     if (hash === null) return null;
     if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} onAdd={add} />;
-    if (route.to === "plan") return opened ? <Practice plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
+    if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
     if (route.to === "swing" && !route.id) {
       return (
@@ -215,7 +216,7 @@ export function CoachApp() {
         )}
       </header>
       <main ref={main} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
-        {screen()}
+        <Mended key={hash}>{screen()}</Mended>
       </main>
     </div>
   );
@@ -275,13 +276,13 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
   const link = useLink();
   const kept = planOf(mine, plan.id);
   // The link has the coach's latest words; this phone has the latest counts.
-  const all = kept ? merge(plan, kept) : plan;
+  const all = kept ? refresh(kept, plan) : plan;
   const here = kept ? putPlan(mine, all) : putPlan(mine, plan);
   const leave = useCallback(() => setCounting(null), []);
   if (filming) {
     const use = (marks: string) => {
       const count = countOf(marks, filming);
-      onMine({ ...putPlan(here, addCount(all, count)), open: null });
+      onMine(keepOpen(putPlan(here, addCount(all, count)), { id: plan.id, kind: filming, marks: "" }));
       setFilming(null);
       setCounting({ kind: filming, other: false, made: { marks, count } });
     };
