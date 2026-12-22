@@ -116,13 +116,23 @@ export const countOf = (marks: string, kind: Kind, other = false): Count => ({ a
 const same = (a: Count, b: Count) => a.at === b.at && a.kind === b.kind && !a.other === !b.other;
 /** A count added, or put back when it is already there (same time). */
 export function addCount(p: Plan, c: Count): Plan {
-  return { ...p, counts: [...p.counts.filter((o) => !same(o, c)), c].sort(byTime).slice(-LIMITS.counts) };
+  return { ...p, counts: fit([...p.counts.filter((o) => !same(o, c)), c].sort(byTime)) };
+}
+/** No more counts than a plan holds. The oldest practice goes first: a first count or a re-test is what the rest is
+ *  measured against, so nothing that comes in later can push one out. */
+function fit(counts: Count[]): Count[] {
+  let over = counts.length - LIMITS.counts;
+  return over <= 0 ? counts : counts.filter((c) => c.kind !== "practice" || over-- <= 0).slice(0, LIMITS.counts);
 }
 
-/** The same player's plan from another phone: this phone's plan with the counts of both. */
+/** The same player's plan from another phone: this phone's plan with the counts of both. A count this phone already has
+ *  stays as it is, whatever the other one says it was. */
 export function merge(mine: Plan, theirs: Plan): Plan {
-  return theirs.counts.reduce(addCount, mine);
+  return theirs.counts.filter((c) => !mine.counts.some((o) => same(o, c))).reduce(addCount, mine);
 }
+
+/** A player's own copy when a newer link is opened: the coach's latest words, with this phone's counts. */
+export const refresh = (kept: Plan, link: Plan): Plan => ({ ...link, counts: merge(kept, link).counts });
 
 /** How many counts `next` has that `was` didn't. */
 export const gained = (was: Plan, next: Plan) => next.counts.filter((c) => !was.counts.some((o) => same(o, c))).length;
@@ -399,16 +409,23 @@ export const putTeam = (s: Store, t: Team): Store => ({
 /** A team gone, and everyone in it. */
 export const dropTeam = (s: Store, id: string): Store => ({ ...s, teams: (s.teams ?? []).filter((t) => t.id !== id), plans: s.plans.filter((p) => p.team?.id !== id), open: membersOf(s, id).some((p) => p.id === s.open?.id) ? null : s.open });
 
-/** What a result page is allowed to say about who it is: a player's name only goes on it when the coach keeps it. */
-export const nameless = (p: Plan): Plan => ({ ...p, player: "" });
+/** What a result page is allowed to say about who it is: a player's name only goes on it when the coach keeps it.
+ *  Without it the team, the player's own code and the time of day come out of the link too, since any of them could be
+ *  matched to somebody. The days stay right: every time becomes noon, a minute apart so no two counts are one. */
+export function nameless(p: Plan): Plan {
+  const noon = (at: number, i = 0) => new Date(at).setHours(12, i, 0, 0);
+  return { ...p, id: "nameless", player: "", team: undefined, made: noon(p.made), counts: p.counts.map((c, i) => ({ ...c, at: noon(c.at, i) })) };
+}
 
 // ---- reading anything untrusted -----------------------------------------------------------------------------------
 
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : NaN);
+/** Half an emoji, left by a cut or put there on purpose, is taken out: no address can be made from text with one in. */
+export const whole = (text: string) => text.replace(/\p{Cs}/gu, "");
 /** One line of plain text: no control characters, no more than `max` long. */
 export const clean = (v: unknown, max: number): string =>
   typeof v === "string"
-    ? v.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, max)
+    ? whole(v.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, max))
     : "";
 
 const YEAR_2020 = 1_577_836_800_000;

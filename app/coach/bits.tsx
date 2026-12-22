@@ -12,7 +12,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "../ghost/colours";
 import { CourtView } from "../ghost/target/court-view";
-import { courtSide, firstOf, nextRetest, rate, retestsOf, targetOf, type Count, type Plan } from "./plan";
+import { courtSide, firstOf, nextRetest, rate, retestsOf, targetOf, whole, type Count, type Plan } from "./plan";
 import { useCanShare } from "./use-page";
 import { KIND_WORDS, capital, day, outcome, retestName, shotWords, tapeWords, targetWords } from "./words";
 
@@ -245,7 +245,7 @@ export function SendBox({ text, label, quiet = false }: { text: string; label: s
             <Send aria-hidden /> {label}
           </Button>
         ) : (
-          <LinkButton variant={quiet ? "outline" : "default"} href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className="max-sm:flex-1">
+          <LinkButton variant={quiet ? "outline" : "default"} href={`https://wa.me/?text=${encodeURIComponent(whole(text))}`} target="_blank" rel="noreferrer" className="max-sm:flex-1">
             <Send aria-hidden /> WhatsApp
           </LinkButton>
         )}
