@@ -284,11 +284,11 @@ def say_cue(c: dict) -> str:
     return f"{c['fix']} (fault: {c['fault'] or 'not said'}; for: {c['applies_to']}; {c['conditions'] or 'any time'})"
 
 
-def choices(ask: Callable) -> list[tuple[str, str, list[dict], list[dict]]]:
+def choices(ask: Callable, sports: tuple | list = SPORT_ORDER) -> list[tuple[str, str, list[dict], list[dict]]]:
     """(sport, stroke, cue cards, drill cards that could train them). Both libraries' stroke names are sorted together,
     because each was built with its own; a drill for 'drive' or for every stroke can also serve a forehand drive."""
     cues, drills, out = cl.load_cards(for_player=False), _load(), []
-    for sport in SPORT_ORDER:
+    for sport in sports:
         mine, theirs = ([c for c in cs if c["sport"] == sport] for cs in (cues, drills))
         if not mine or not theirs:
             continue
@@ -301,7 +301,8 @@ def choices(ask: Callable) -> list[tuple[str, str, list[dict], list[dict]]]:
     return out
 
 
-def link(ask: Callable) -> int:
+def link(ask: Callable, sports: tuple | list = SPORT_ORDER) -> int:
+    """Which drills train each cue card. Links of sports not asked for stay as they are."""
     def one(q: tuple) -> dict[str, list[str]]:
         sport, stroke, cues, drills = q
         text = "\n".join([f"Sport: {sport}. Stroke: {stroke}.", "Drills:"]
@@ -311,9 +312,12 @@ def link(ask: Callable) -> int:
         return {c["id"]: [drills[k]["id"] for k in dict.fromkeys(got.get(i, [])) if 0 <= k < len(drills)][:5]
                 for i, c in enumerate(cues)}
 
-    qs = [(s, st, part, ds) for s, st, cues, ds in choices(ask) for part in cl.chunks(cues, 40)]
+    qs = [(s, st, part, ds) for s, st, cues, ds in choices(ask, sports) for part in cl.chunks(cues, 40)]
     links = {k: v for part in cl.together(ask, one, qs) for k, v in part.items()}
-    put(WORK / "cue_drills.json", json.dumps(links, indent=1))
+    path = WORK / "cue_drills.json"
+    other = {c["id"] for c in cl.load_cards(for_player=False) if c["sport"] not in sports}
+    kept = {k: v for k, v in json.loads(path.read_text()).items() if k in other} if path.exists() else {}
+    put(path, json.dumps(kept | links, indent=1))
     print(f"{len(links)} cue cards, {sum(bool(v) for v in links.values())} with a drill that trains that fix")
     return 0
 
@@ -437,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
         return approve(a.ids, a.by) if a.ids and a.by else ap.error("approve needs drill ids and --by NAME")
     ask = cl.Asker(a.model, a.effort or "xhigh", a.workers, "drills_cache.jsonl")
     try:
-        return build(a.sports, ask) if a.step == "build" else link(ask) if a.step == "link" else audit(
+        return build(a.sports, ask) if a.step == "build" else link(ask, a.sports) if a.step == "link" else audit(
             a.n, ask, a.sports)
     except PlanLimit as exc:
         print(f"STOPPED on the plan's limit or login: {exc}. Every answer so far is kept; run it again to go on.")

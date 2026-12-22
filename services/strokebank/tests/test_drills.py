@@ -280,6 +280,10 @@ def test_links_name_only_drills_that_exist_and_the_audit_is_blind(bank, monkeypa
     drills.link(ask)
     assert stroke == "straight forehand drive"
     assert json.loads((bank / "cue_drills.json").read_text()) == {"c1": [fit[2]["id"], fit[0]["id"]]}
+    cards.append({**cards[0], "id": "t1", "sport": "tennis"})
+    (bank / "cue_drills.json").write_text(json.dumps({"c1": ["old"], "gone": ["old"], "t1": ["kept"]}))
+    drills.link(ask, ["squash"])  # one sport's links are replaced, another's stay, a card that is gone goes
+    assert json.loads((bank / "cue_drills.json").read_text()) == {"t1": ["kept"], "c1": [fit[2]["id"], fit[0]["id"]]}
     drills.audit(4, ask, ["squash"])
     res = json.loads((bank / "drills_audit.json").read_text())
     assert res["drill"] == {"from this video": {"taught": 2}, "from another video": {"taught": 2}}
