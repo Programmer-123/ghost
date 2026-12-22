@@ -134,6 +134,20 @@ async function start(onStep: (s: Step) => void, stop?: AbortSignal): Promise<Tra
       { wasmLoaderPath: LOADER.url, wasmBinaryPath: urls[0] },
       { baseOptions: { modelAssetPath: urls[1], delegate }, canvas, runningMode: "IMAGE", numPoses: 2, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5 },
     );
+    // Some phones' graphics start the tracker and then can't run it, which only a picture shows. So it's given a small
+    // empty one. That costs next to nothing: the first picture is when it gets ready to work, whatever is in it.
+    const trial = document.createElement("canvas");
+    trial.width = trial.height = 64;
+    trial.getContext("2d")!.fillRect(0, 0, 64, 64);
+    try {
+      landmarker.detect(trial);
+    } catch (e) {
+      landmarker.close();
+      letGo(canvas);
+      throw e;
+    } finally {
+      empty(trial);
+    }
     return { landmarker, canvas, lost: () => gone || !!canvas.getContext("webgl2")?.isContextLost() };
   };
   try {
