@@ -6,15 +6,16 @@
 // the coach's own words. The same form sets a player's next fix, and rewords one that is already being practised (its
 // shot and target are then fixed, because the counts so far were taken at them).
 
-import { useId, useState, type FormEvent } from "react";
+import { useId, useMemo, useState, type FormEvent } from "react";
 import { Segment, Segments, Summary } from "@/components/ghost/blocks";
 import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
 import { Back } from "./menu";
-import { GAPS, LIMITS, PRACTICE_BALLS, START_GAP, TEST_BALLS, applied, carryOver, clean, clock, newId, type Plan } from "./plan";
-import { ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
+import { GAPS, LIMITS, PRACTICE_BALLS, START_GAP, TEST_BALLS, applied, carryOver, clean, clock, firstOf, newId, type Plan } from "./plan";
+import { saidBefore } from "./said";
+import { Hands, ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
 import { FILM_SWINGS, capital, sportOf, who } from "./words";
 
 type Draft = Omit<Plan, "id" | "made" | "counts" | "aim" | "practice"> & ShotDraft & { changes: boolean };
@@ -48,9 +49,9 @@ function planFrom(d: Draft, old: Plan | undefined, at: number): Plan {
   };
 }
 
-type Props = { coach: string; /** The player's last plan (`next`), or the one being reworded. */ from?: Plan; next?: boolean; /** The last player they set up: a new one starts in the same sport, with the same weeks between counts. */ like?: Plan; onSave: (p: Plan) => void };
+type Props = { coach: string; /** The player's last plan (`next`), or the one being reworded. */ from?: Plan; next?: boolean; /** The last player they set up: a new one starts in the same sport, with the same weeks between counts. */ like?: Plan; /** Everybody on this phone, for what the coach has said before. */ plans: readonly Plan[]; onSave: (p: Plan) => void };
 
-export function PlanForm({ coach, from, next = false, like, onSave }: Props) {
+export function PlanForm({ coach, from, next = false, like, plans, onSave }: Props) {
   const [d, setD] = useState(() => draftOf(from, coach, next, like));
   const [opened] = useState(from); // as it was when the form was filled in: another device may change it meanwhile
   const [unfolded] = useState(Boolean(d.other)); // as it starts: emptying the field mustn't shut it under their thumb
@@ -64,6 +65,10 @@ export function PlanForm({ coach, from, next = false, like, onSave }: Props) {
   const noVideo = Boolean(d.remote && from && !next && from.noVideo);
   const aim = aimOf(d);
   const carried = from && next ? carryOver(from, aim)[0] : undefined;
+  // Their first count is in. With no fix yet, that is what the coach has come to write, so it goes first.
+  const counted = Boolean(from && !next && firstOf(from));
+  const answering = Boolean(counted && opened && firstOf(opened) && !opened.cue); // as it opened: a count that comes in now mustn't move what they're typing in
+  const said = useMemo(() => (answering && from ? saidBefore(plans, from) : []), [answering, plans, from]);
 
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -90,34 +95,44 @@ export function PlanForm({ coach, from, next = false, like, onSave }: Props) {
       <Input id={ids.coach} value={d.coach} maxLength={LIMITS.coach} autoComplete="name" autoCapitalize="words" className={FIELD} onChange={(e) => set({ coach: e.target.value })} />
     </Field>
   );
+  const whoIt = !next && (
+    <Part title="Who">
+      <Field id={ids.player} label="First name">
+        <Input id={ids.player} value={d.player} maxLength={LIMITS.name} autoComplete="off" autoCapitalize="words" className={FIELD} onChange={(e) => set({ player: e.target.value })} {...gone(ids.player)} />
+        {need(ids.player, "Give them a name.")}
+      </Field>
+      {/* On a squash court the hand decides which box they aim at, so it stays with the counts taken there. */}
+      {!(locked && aim.on === "court") && <Hands hand={d.hand} onHand={(hand) => set({ hand })} />}
+    </Part>
+  );
+  const theFix = (
+    <Part title="The one fix">
+      <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote && !noVideo && !counted} said={said} />
+    </Part>
+  );
   return (
     <form onSubmit={save} noValidate className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-9 px-(--ghost-gutter) pt-2">
       <div className="flex flex-col gap-3">
         <Back href={from ? `#/p/${from.id}` : "#/players"}>{from ? who(from) : "Players"}</Back>
-        <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none text-balance")}>{next && from ? `${from.player}'s next fix.` : from ? "Change the words." : "Set up a player."}</h1>
+        <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none text-balance")}>{next && from ? `${from.player}'s next fix.` : answering && from ? `${from.player}'s fix.` : from ? "Change the words." : "Set up a player."}</h1>
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-2 lg:gap-x-20">
         <div className="flex min-w-0 flex-col gap-9">
-          {!next && (
-            <Part title="Who">
-              <Field id={ids.player} label="First name">
-                <Input id={ids.player} value={d.player} maxLength={LIMITS.name} autoComplete="off" autoCapitalize="words" className={FIELD} onChange={(e) => set({ player: e.target.value })} {...gone(ids.player)} />
-                {need(ids.player, "Give them a name.")}
-              </Field>
-            </Part>
-          )}
+          {answering ? theFix : whoIt}
 
           {!locked && (
             <Part title="Shot and target">
-              <ShotFields d={d} onShot={set} onSport={(sport) => set({ sport, fix: null, ...(d.fix ? { cue: "", drill: "" } : {}) })} hand={d.hand} onHand={(hand) => set({ hand })} ids={ids} missing={missing} />
+              <ShotFields d={d} onShot={set} onSport={(sport) => set({ sport, fix: null, ...(d.fix ? { cue: "", drill: "" } : {}) })} hand={d.hand} onHand={next ? (hand) => set({ hand }) : undefined} ids={ids} missing={missing} />
             </Part>
           )}
         </div>
 
         <div className="flex min-w-0 flex-col gap-9">
-          <Part title={carried ? "How they count" : "Their first count"}>
-            <Segments aria-label={carried ? "How they count" : "How the first count is done"} className="[&>*]:flex-1">
+          {answering && whoIt}
+
+          <Part title={carried || counted ? "How they count" : "Their first count"}>
+            <Segments aria-label={carried || counted ? "How they count" : "How the first count is done"} className="[&>*]:flex-1">
               <Segment pressed={!d.remote} onClick={() => set({ remote: false })}>
                 With you
               </Segment>
@@ -126,13 +141,11 @@ export function PlanForm({ coach, from, next = false, like, onSave }: Props) {
               </Segment>
             </Segments>
             <p className="text-[14px] leading-relaxed text-(--soft)">
-              {carried ? `${carried.hit} out of ${carried.of}, from their last re-test, is where this fix starts. ${d.remote ? `They count the next ${TEST_BALLS} on their own, and can film for you.` : `You count the next ${TEST_BALLS} together, on court.`}` : noVideo ? `They count ${TEST_BALLS} on their own and send you the number.` : d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court. Fewer can't tell progress from luck.`}
+              {carried || counted ? `${carried ? `${carried.hit} out of ${carried.of}, from their last re-test, is where this fix starts. ` : ""}${d.remote ? `They count the next ${TEST_BALLS} on their own${noVideo ? "" : ", and can film for you"}.` : `You count the next ${TEST_BALLS} together, on court.`}` : noVideo ? `They count ${TEST_BALLS} on their own and send you the number.` : d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court. Fewer can't tell progress from luck.`}
             </p>
           </Part>
 
-          <Part title="The one fix">
-            <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote && !noVideo} />
-          </Part>
+          {!answering && theFix}
 
           {!coach && yourName}
 

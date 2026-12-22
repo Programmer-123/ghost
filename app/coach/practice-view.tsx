@@ -134,16 +134,17 @@ export function PracticeSteps({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) 
 function useDrills(plan: Plan): { now: Drill | undefined; others: readonly Drill[] } {
   const cards = useCards(plan.aim);
   const library = libraryOf(plan.aim);
-  const [read, setRead] = useState<{ library: string; all: readonly Drill[] } | null>(null);
+  const { hand } = plan;
+  const [read, setRead] = useState<{ library: string; hand: Plan["hand"]; all: readonly Drill[] } | null>(null);
   useEffect(() => {
     if (!library) return;
     let here = true;
-    drillsIn(library).catch(() => []).then((all) => here && setRead({ library, all }));
+    drillsIn(library, hand).catch(() => []).then((all) => here && setRead({ library, hand, all }));
     return () => {
       here = false;
     };
-  }, [library]);
-  const all = read?.library === library ? read.all : [];
+  }, [library, hand]);
+  const all = read?.library === library && read.hand === hand ? read.all : [];
   return { now: drillNow(all, plan), others: cards ? others(all, plan, cards) : [] };
 }
 

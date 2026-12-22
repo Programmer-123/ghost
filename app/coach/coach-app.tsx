@@ -274,6 +274,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
           from={from}
           next={next}
           like={store.plans.filter((p) => !p.sample && !p.team).sort((a, b) => b.made - a.made)[0]}
+          plans={store.plans}
           onSave={(p) => {
             // A new fix on the same shot takes over from the last one. On another shot, both keep going: the last one
             // still has its second check to come.
