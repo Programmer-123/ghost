@@ -5,7 +5,7 @@
 // Rather than repeat measure.ts's rules here, this asks measure.ts itself. The pictures that would be read if reading
 // were free are laid out round each hit, and the ones not read yet are filled in with made-up bodies as unlike each
 // other as possible: nobody there, a body nobody could see, a big one with its hands up, a small one with its hands
-// down, one facing the other way. While those give different numbers, the nearest picture that makes a difference is
+// down, one facing the other way, hands sweeping across one way and then the other. While those give different numbers, the nearest picture that makes a difference is
 // read. When they all give the same numbers, nothing left to read could change them, and the hit is done. So the
 // numbers are the ones reading every picture would give, and a new measurement gets the pictures it needs by itself.
 //
@@ -63,10 +63,10 @@ export function planFor({ hits, fps, seconds, aspect, hand }: Clip): Plan {
     if (!left.length) return null;
     const kinds = standIns([...seen].filter(([, look]) => look).sort(([a], [b]) => Math.abs(timeOf(a) - at) - Math.abs(timeOf(b) - at))[0]?.[1] ?? null);
     /** The swing's numbers if every picture not read yet looked like `rest`, but `one` like `that`. */
-    const read = (rest: Look, one?: number, that: Look = null) => {
+    const read = (rest: StandIn, one?: number, that = rest) => {
       const poses: Pose[] = [];
       for (const k of near[i]) {
-        const look = seen.has(k) ? seen.get(k)! : k === one ? that : rest;
+        const look = seen.has(k) ? seen.get(k)! : (k === one ? that : rest)(timeOf(k) - at);
         if (look) poses.push({ t: timeOf(k), ...look });
       }
       return written(readSwing(poses, at, hand, aspect));
@@ -91,7 +91,8 @@ export function planFor({ hits, fps, seconds, aspect, hand }: Clip): Plan {
   };
 }
 
-const written = (s: SwingRead | null) => JSON.stringify(s && [s.t, s.forward, Object.entries(s.values).sort(), Object.entries(s.why).sort()]);
+/** Everything readSwing says, so whatever it says next is covered too. */
+const written = (s: SwingRead | null) => JSON.stringify(s);
 
 /** Somebody standing side on, for when nobody has been seen yet. Every point not named sits at the hips. */
 function somebody(): NonNullable<Look> {
@@ -102,15 +103,24 @@ function somebody(): NonNullable<Look> {
   return { p, w: p.map((s) => [s.x - 0.5, s.y - 0.5, 0]) };
 }
 
-/** Bodies as unlike each other as possible, made from one that was seen, so no rule in measure.ts takes them alike. */
-function standIns(like: Look): Look[] {
+/** What an unread picture might show, `ms` after the hit (before it is negative). */
+type StandIn = (ms: number) => Look;
+
+/**
+ * Bodies as unlike each other as possible, made from one that was seen, so no rule in measure.ts takes them alike. The
+ * last two move: when every unread picture held the same body nothing ever moved, and which way the swing goes, which
+ * is how the hand moves from one picture to another, looked settled when it wasn't.
+ */
+function standIns(like: Look): StandIn[] {
   const { p } = like ?? somebody();
   const mid = (a: number, b: number) => ({ x: (p[a].x + p[b].x) / 2, y: (p[a].y + p[b].y) / 2 });
   const hip = mid(LM.lHip, LM.rHip), torso = Math.max(0.05, Math.abs(hip.y - mid(LM.lShoulder, LM.rShoulder).y));
-  const made = (size: number, hands: number, v: number, depth: number, flip = 1): NonNullable<Look> => {
+  /** `up` and `across` are where the hands go, in torso lengths from the hips and from where they were. */
+  const made = (size: number, up: number, across: number, v: number, depth: number, flip = 1): NonNullable<Look> => {
     const q = p.map((s): Spot => ({ x: hip.x + (s.x - hip.x) * size * flip, y: hip.y + (s.y - hip.y) * size, v }));
-    for (const i of [LM.lWrist, LM.rWrist]) q[i] = { ...q[i], y: hip.y - hands * torso * size };
+    for (const i of [LM.lWrist, LM.rWrist]) q[i] = { x: q[i].x + across * torso * size, y: hip.y - up * torso * size, v };
     return { p: q, w: q.map((s, i): Spot3 => [s.x - hip.x, s.y - hip.y, i % 2 ? depth : -depth]) };
   };
-  return [null, made(1, 0.5, 0, 0), made(2, 2, 1, 0), made(0.5, 0, 1, 1), made(1.3, 1, 1, 0, -1)];
+  const still = [null, made(1, 0.5, 0, 0, 0), made(2, 2, 3, 1, 0), made(0.5, 0, -6, 1, 1), made(1.3, 1, 0, 1, 0, -1)];
+  return [...still.map((look) => () => look), ...[1, -1].map((way): StandIn => (ms) => made(1, 0.3, (way * ms) / 50, 1, 0))];
 }
