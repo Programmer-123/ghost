@@ -45,25 +45,32 @@ function readMark(v: unknown): Mark[] {
 }
 
 /** Every kept picture is a JPEG, and nothing else is let in as one. */
+export const jpegOf = (bytes: Uint8Array<ArrayBuffer>): Blob | null => (bytes[0] === 0xff && bytes[1] === 0xd8 ? new Blob([bytes], { type: "image/jpeg" }) : null);
 function readJpeg(v: unknown): Blob | null {
   if (typeof v !== "string") return null;
   try {
-    const bytes = Uint8Array.from(atob(v), (c) => c.charCodeAt(0));
-    return bytes[0] === 0xff && bytes[1] === 0xd8 ? new Blob([bytes], { type: "image/jpeg" }) : null;
+    return jpegOf(Uint8Array.from(atob(v), (c) => c.charCodeAt(0)));
   } catch {
     return null;
   }
 }
 
-function readPicture(v: unknown): Owned[] {
+/** Everything about a swing picture but the picture itself, always written the same way round. */
+export function readDrawn(v: unknown): Omit<Still, "image"> | null {
   const o = (v ?? {}) as Record<string, unknown>;
-  const slot = SLOTS.find((s) => s === o.slot);
   const [w, h] = [number(o.w), number(o.h)];
   const view = (o.view ?? {}) as Record<string, unknown>;
   const [zoom, x, y] = [number(view.zoom), number(view.x), number(view.y)];
-  if (typeof o.id !== "string" || !slot || !(w >= 1 && w <= MOST_SIDE && h >= 1 && h <= MOST_SIDE) || Number.isNaN(zoom + x + y)) return [];
+  if (!(w >= 1 && w <= MOST_SIDE && h >= 1 && h <= MOST_SIDE) || Number.isNaN(zoom + x + y)) return null;
+  return { w, h, view: keepIn({ zoom, x, y }, { w, h }), marks: list(o.marks).flatMap(readMark) };
+}
+
+function readPicture(v: unknown): Owned[] {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const slot = SLOTS.find((s) => s === o.slot);
+  const drawn = readDrawn(o);
   const image = readJpeg(o.image);
-  return image ? [{ id: o.id, slot, still: { image, w, h, view: keepIn({ zoom, x, y }, { w, h }), marks: list(o.marks).flatMap(readMark) } }] : [];
+  return typeof o.id === "string" && slot && drawn && image ? [{ id: o.id, slot, still: { image, ...drawn } }] : [];
 }
 
 function readCheck(v: unknown): OwnedBody[] {

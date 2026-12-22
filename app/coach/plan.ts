@@ -287,6 +287,10 @@ export type Route =
   | { to: "count"; id: string; kind: Kind; other: boolean }
   /** Two videos measured on this phone: a player's (`id`), or any two. */
   | { to: "swing"; id?: string }
+  /** Saving the players to the coach's other devices (../keep). */
+  | { to: "account" }
+  /** A link that signs this device in: a spare key, or one made for another device a moment ago. */
+  | { to: "key" | "add"; secret: string }
   | { to: "plan" | "counts" | "result" | "join"; code: string };
 
 export function parseRoute(hash: string): Route {
@@ -295,9 +299,12 @@ export function parseRoute(hash: string): Route {
   if (link) return { to: link[1] as "plan" | "counts" | "result", code: link[2] };
   const join = /^team=([\w-]+)$/.exec(h);
   if (join) return { to: "join", code: join[1] };
+  const way = /^(key|add)=([\w-]*)$/.exec(h);
+  if (way) return { to: way[1] as "key" | "add", secret: way[2] };
   const [a, b, c, d, e] = h.replace(/^\//, "").split("/");
   if (a === "players") return { to: "players" };
   if (a === "record") return { to: "record" };
+  if (a === "account") return { to: "account" };
   if (a === "film") return { to: "film" };
   if (a === "swing") return { to: "swing" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };

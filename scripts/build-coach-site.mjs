@@ -20,6 +20,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "out");
 const SITE = path.join(OUT, "coach");
 const single = process.argv.includes("--single");
+// Signing in and saving to a coach's other devices (app/keep), for a site that has the store behind it. Left out of the
+// page altogether otherwise.
+const keep = process.env.COACH_KEEP === "on" && !single;
 const FONTS = [
   ["ghost-body", "sora-latin.woff2", "100 800", "normal"],
   ["ghost-mono", "dm-mono-latin-400.woff2", "400", "normal"],
@@ -69,7 +72,7 @@ async function scripts(tag) {
       loader: "tsx",
     },
     bundle: true, minify: true, write: false, ...(single ? { format: "iife" } : { format: "esm", splitting: true }), outdir: SITE, entryNames: `coach-${tag}`, chunkNames: "part-[hash]", target: ["es2020", "safari15"], jsx: "automatic",
-    define: { "process.env.NODE_ENV": '"production"' }, legalComments: "none", logLevel: "warning",
+    define: { "process.env.NODE_ENV": '"production"', "process.env.COACH_KEEP": keep ? '"on"' : '"off"' }, legalComments: "none", logLevel: "warning",
     metafile: true,
   });
   const next = Object.keys(made.metafile.inputs).filter((f) => f.includes("node_modules/next/"));
@@ -82,7 +85,7 @@ async function scripts(tag) {
 async function styles() {
   const css = await read("app/coach/coach.css");
   const scanner = new Scanner({
-    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"]].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
+    sources: [["app/coach", "**/*.{ts,tsx}"], ["app/film", "*.tsx"], ["app/swing", "*.tsx"], ["app/ghost/target", "{court-view,on-court,tally-view}.tsx"], ["components/ghost", "{blocks,controls}.tsx"], ["components/ghost", "mono.ts"], ...(keep ? [["app/keep", "*.tsx"]] : [])].map(([dir, pattern]) => ({ base: path.join(ROOT, dir), pattern, negated: false })),
   });
   const tailwind = await compile(css, { base: path.join(ROOT, "app"), onDependency: () => {} });
   const faces = await Promise.all(FONTS.map(async ([family, file, weight, style]) => {

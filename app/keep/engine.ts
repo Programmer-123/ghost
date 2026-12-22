@@ -121,10 +121,12 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
       const how = { wrote: disk.wrote() ?? undefined, touched: Object.keys(done) };
       // Something to save, and as far as this device knows the last version is still the newest: try that first.
       const ahead = base && tries === 0 ? together(base, here(), base, how) : null;
+      const owed = !base || (ahead ? !(sameBook(ahead, base) && samePics(ahead.pics, base.pics)) : status.owed);
+      tell({ owed });
       let theirs: Book = s.base ?? EMPTY_BOOK;
       let version: number | null = s.version;
       missing = [];
-      if (!s.making && !(ahead && !(sameBook(ahead, base!) && samePics(ahead.pics, base!.pics)))) {
+      if (!s.making && !(ahead && owed)) {
         if (last) return;
         const got = await ask.read(base ? s.version : null);
         if (s.version !== null && got.version < s.version) base = null; // the server went back to an earlier day
@@ -167,13 +169,15 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
     if (!last) await pictures(s, next, missing, keys, ask);
   }
 
+  /** Pictures that came and couldn't be opened or shown, so they aren't fetched again each round. */
+  const spoilt = new Set<string>();
   /** The pictures the others haven't been given, then the ones this device doesn't have. */
   async function pictures(s: Saved, book: Book, missing: string[], keys: Keys, ask: Api): Promise<void> {
     const have = { ...s.have };
     const keep = () => disk.save({ ...s, have: { ...have } });
     const wanted = new Set(missing);
     const out = Object.entries(book.pics).filter(([k, id]) => have[k] === id && wanted.delete(id)); // one of each
-    const come = Object.entries(book.pics).filter(([k, id]) => have[k] !== id);
+    const come = Object.entries(book.pics).filter(([k, id]) => have[k] !== id && !spoilt.has(id));
     const drop = Object.keys(have).filter((k) => !book.pics[k]);
     let left = out.length + come.length;
     let trouble: EngineTrouble | null = null;
@@ -202,8 +206,9 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
           await keep();
         }
       } catch (e) {
-        // Not there yet: the device that has it is still sending it. One that doesn't open is left where it is.
+        // Not there yet: the device that has it is still sending it.
         if (e instanceof Trouble && e.why !== "gone") throw e;
+        if (!(e instanceof Trouble)) spoilt.add(id);
       }
       tell({ pictures: (left -= 1) });
     }

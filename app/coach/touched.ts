@@ -2,6 +2,7 @@
 // (../keep/engine.ts). Only written down in a browser that is signed in, so a page without sign-in keeps no list. The
 // two picture stores say what they changed here, and know nothing else about it. No React.
 
+import { FIELDS } from "../keep/fields";
 import { KEEPING } from "../keep/on";
 
 /** There in a browser that is signed in, with the plan fields known to the page that last wrote the players. Also how
@@ -27,6 +28,25 @@ const write = (t: Touched) => {
     else localStorage.removeItem(TOUCHED);
   } catch {}
 };
+
+/** The plan fields known to every page that has stored the players since they were last saved, or null when this browser
+ *  isn't signed in, or has been cleared since. */
+export function wrote(): readonly string[] | null {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(SIGNED_IN) ?? "null");
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : null;
+  } catch {
+    return null;
+  }
+}
+/** This page has just stored the players, so any field it has never heard of may be missing from them. */
+export function wroteHere() {
+  const was = wrote();
+  if (!was) return;
+  try {
+    localStorage.setItem(SIGNED_IN, JSON.stringify(was.filter((k) => FIELDS.includes(k))));
+  } catch {}
+}
 
 let last = 0;
 export function touched(...keys: string[]) {

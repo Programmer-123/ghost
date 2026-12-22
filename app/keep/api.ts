@@ -27,7 +27,7 @@ export function api(fetch: Fetch, token: string) {
         cache: "no-store",
         credentials: "omit",
         // A page being closed can't wait for an answer, and the browser only lets a small message outlive it.
-        ...(last ? { keepalive: true } : { signal: AbortSignal.timeout(LONGEST_MS) }),
+        ...(last ? { keepalive: true } : { signal: AbortSignal.timeout?.(LONGEST_MS) }),
       });
     } catch {
       throw new Trouble("offline");

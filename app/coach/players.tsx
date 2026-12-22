@@ -8,6 +8,8 @@ import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
+import { SaveThem } from "../keep/links";
+import { KEEPING } from "../keep/on";
 import { CopyDue, KeepCopy } from "./keep-copy";
 import { firstOf, lastOf, membersOf, needsYou, rate, sortPlans, stateOf, teamsOf, type Plan, type State, type Store } from "./plan";
 import { headline, totalOf } from "./record";
@@ -45,7 +47,7 @@ export function PlayerRow({ plan, now, href, fresh = false }: { plan: Plan; now:
   return href ? <RowLink href={href}>{inside}</RowLink> : <div className="border-t py-4 last:border-b">{inside}</div>;
 }
 
-export function Players({ store, now, onStore, onClearSamples }: { store: Store; now: number; onStore: (s: Store) => void; onClearSamples: () => void }) {
+export function Players({ store, now, onStore, onClearSamples }: { store: Store; now: number; onStore: (s: Store | ((was: Store) => Store)) => void; onClearSamples: () => void }) {
   const teams = teamsOf(store);
   const plans = sortPlans(store.plans.filter((p) => !p.team), now); // a team's players are listed in it
   const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
@@ -124,6 +126,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
             </Button>
           </div>
         )}
+        {KEEPING && !made && store.plans.length + teams.length > 0 && <SaveThem />}
         {!made && store.plans.length + teams.length > 0 && <KeepCopy store={store} onStore={onStore} />}
       </div>
     </div>

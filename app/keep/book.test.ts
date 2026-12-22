@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseStore, stamp, type Plan } from "../coach/plan";
 import { samplePlans } from "../coach/sample";
-import { EMPTY_BOOK, FIELDS, broughtBack, readBoxed, readLocal, sameBook, stable, together, writeLocal, type Book, type Raw } from "./book";
+import { EMPTY_BOOK, broughtBack, readBoxed, readLocal, sameBook, stable, together, writeLocal, type Book, type Raw } from "./book";
+import { FIELDS } from "./fields";
 
 const NOW = stamp(1_797_000_000_000);
 const [maya, theo, priya] = samplePlans(NOW, "Sam").map((p, i) => ({ ...p, sample: undefined, player: ["Maya", "Theo", "Priya"][i] ?? p.player })) as Plan[];

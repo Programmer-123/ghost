@@ -9,7 +9,8 @@
 // It works on plans as they were stored, not as this page reads them, so a tab left open from before a new kind of field
 // existed can't lose it for everybody. No React and no browser, so book.test.ts can run it.
 
-import { LIMITS, readPlan, type Plan } from "../coach/plan";
+import { LIMITS, readPlan } from "../coach/plan";
+import { FIELDS } from "./fields";
 
 export type Raw = Record<string, unknown>;
 /** `pics` has a picture's name for every one that is kept: "s:<plan>:<slot>" a swing picture, "b:<plan>:<side>" a body check. */
@@ -21,9 +22,6 @@ export const EMPTY_BOOK: Book = { coach: "", plans: [], teams: [], gone: [], pic
 export const BOOK_VERSION = 1;
 export type Boxed = Book & { v: number; /** The version it was saved as, so an old one can't be passed off as new. */ n: number };
 
-/** Every field a plan has in this page. A new field added to Plan has to be added here, which TypeScript insists on. */
-const ALL: Record<keyof Plan, true> = { id: true, made: true, coach: true, player: true, hand: true, aim: true, fix: true, cue: true, drill: true, gap: true, other: true, counts: true, remote: true, noVideo: true, ended: true, sample: true, team: true };
-export const FIELDS: readonly string[] = Object.keys(ALL);
 /** These say one thing between them, so they change together. */
 const TOGETHER = ["fix", "cue", "drill"];
 

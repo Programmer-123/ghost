@@ -5,8 +5,9 @@ import { samplePlans } from "../coach/sample";
 import type { Touched } from "../coach/touched";
 import { fakeStore } from "../../site/keep/fake.mjs";
 import { keep } from "../../site/keep/keep.mjs";
-import { FIELDS } from "./book";
+
 import { engine, type Disk, type Saved } from "./engine";
+import { FIELDS } from "./fields";
 import { random, readSecret, toText } from "./lock";
 
 const NOW = stamp(1_797_000_000_000);

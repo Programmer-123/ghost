@@ -42,8 +42,9 @@ const mover = (title, up, js) => shell({ title, up, css, script: js, index: fals
 async function newSite() {
   const site = path.join(ROOT, "out/coach");
   const seller = sellerFrom(process.env);
-  if (address.new && !(await readFile(path.join(ROOT, "wrangler.jsonc"), "utf8")).includes(`"${new URL(address.new).host}"`)) throw new Error("wrangler.jsonc doesn't have the new address in its routes");
-  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW } });
+  const server = await readFile(path.join(ROOT, "wrangler.jsonc"), "utf8");
+  if (address.new && !server.includes(`"${new URL(address.new).host}"`)) throw new Error("wrangler.jsonc doesn't have the new address in its routes");
+  const coach = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-coach-site.mjs")], { stdio: "inherit", env: { ...process.env, COACH_SITE_URL: NEW, COACH_KEEP: server.includes('"durable_objects"') ? "on" : "off" } });
   if (coach.status !== 0) throw new Error("the coach page didn't build");
   await writeFile(path.join(site, css), styles);
 

@@ -22,7 +22,7 @@ import { usePicture } from "./use-stills";
 import { capital, coachName, shotWords, targetWords, teamMessage } from "./words";
 
 /** A code to scan, black on white with the white border a camera needs. */
-function Code({ squares, label }: { squares: boolean[][]; label: string }) {
+export function Code({ squares, label }: { squares: boolean[][]; label: string }) {
   const n = squares.length + 8;
   return (
     <svg viewBox={`-4 -4 ${n} ${n}`} role="img" aria-label={label} shapeRendering="crispEdges" className="block h-auto w-full max-w-[280px]">

@@ -27,6 +27,9 @@ import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
 import { dropStills, getStill, putStill } from "./stills";
 import { LOOSE, dropBodies } from "../swing/store";
+import { useKeeping } from "../keep/client";
+import { AccountLink } from "../keep/links";
+import { KEEPING } from "../keep/on";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
 import { askWords, coachName, countMessage, planMessage, shotWords, sportOf, who } from "./words";
 
@@ -34,6 +37,11 @@ import { askWords, coachName, countMessage, planMessage, shotWords, sportOf, who
 const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: NotLoaded })));
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
+
+// Signing in and saving to the coach's other devices, where the site has somewhere to save to. Written out in full, not
+// with KEEPING, or the build that has none would still carry the whole of it.
+const Account = lazy(() => (process.env.COACH_KEEP === "on" ? import("../keep/account").then((m) => ({ default: m.Account })) : Promise.reject(new Error("switched off"))).catch(() => ({ default: NotLoaded })));
+const OpenKey = lazy(() => (process.env.COACH_KEEP === "on" ? import("../keep/account").then((m) => ({ default: m.OpenKey })) : Promise.reject(new Error("switched off"))).catch(() => ({ default: NotLoaded })));
 
 /** The page has been replaced since this phone opened it, or the signal went. */
 function NotLoaded() {
@@ -57,6 +65,10 @@ export function CoachApp() {
   const read = useRef<string | null>(null); // the counts link already added, so its own save doesn't add it twice
   const route = useMemo(() => parseRoute(hash ?? ""), [hash]);
   const opened = useMemo(() => ("code" in route ? decode(route.code) : null), [route]);
+
+  /** The coach's side of the page, and not a player's or a parent's. */
+  const coachs = hash !== null && !["plan", "result", "join", "film"].includes(route.to);
+  useKeeping(coachs);
 
   // A new screen starts at its top.
   useEffect(() => {
@@ -91,6 +103,8 @@ export function CoachApp() {
   const screen = () => {
     if (hash === null || route.to === "counts") return "code" in route && !opened ? <BadLink /> : null;
     if (route.to === "plan") return opened ? <Practice plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
+    if (KEEPING && route.to === "account") return <Suspense><Account store={store} now={now} /></Suspense>;
+    if (KEEPING && (route.to === "key" || route.to === "add")) return <Suspense><OpenKey key={hash} what={route.to} code={route.secret} store={store} /></Suspense>;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
     if (route.to === "swing" && !route.id) {
       return (
@@ -188,7 +202,7 @@ export function CoachApp() {
         />
       );
     }
-    if (!any) return <Home onLookRound={lookRound} bringBack={<BringBack store={store} onStore={setStore} />} />;
+    if (!any) return <Home onLookRound={lookRound} bringBack={<BringBack onStore={setStore} />} />;
     if (route.to === "record") return <Record store={store} now={now} />;
     return <Players store={store} now={now} onStore={setStore} onClearSamples={clearSamples} />;
   };
@@ -204,12 +218,15 @@ export function CoachApp() {
         <a href="#" className="site-brand" aria-label={`${BRAND} for coaches`}>
           {BRAND.toUpperCase()}
         </a>
-        {nav && (
-          <a href="#/players" className="ghost-inlineLink">
-            <span className={cn(due && "max-sm:sr-only")}>Players</span>
-            {due && <span className="text-foreground">{waiting} {waiting === 1 ? "needs" : "need"} you</span>}
-          </a>
-        )}
+        <div className="flex items-center gap-6">
+          {KEEPING && coachs && <AccountLink />}
+          {nav && (
+            <a href="#/players" className="ghost-inlineLink">
+              <span className={cn(due && "max-sm:sr-only")}>Players</span>
+              {due && <span className="text-foreground">{waiting} {waiting === 1 ? "needs" : "need"} you</span>}
+            </a>
+          )}
+        </div>
       </header>
       <NotKept className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter)" />
       <main ref={main} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
