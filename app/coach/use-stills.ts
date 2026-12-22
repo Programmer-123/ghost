@@ -53,16 +53,21 @@ export function useKeptAs(id: string, slot: Slot, still: Kept) {
   }, []);
 }
 
-/** A picture drawn from what is on the screen, made ahead of time: a phone only opens its share sheet straight from a tap. */
-export function usePicture(make: () => Promise<File | null>): File | null {
-  const [made, setMade] = useState<{ make: unknown; file: File | null } | null>(null);
+/** What was last made from what is on the screen, and whether it is still what is on it. */
+export function useMade<T>(make: () => Promise<T | null>): { made: T | null; fresh: boolean } {
+  const [last, setLast] = useState<{ make: unknown; made: T | null } | null>(null);
   useEffect(() => {
     let here = true;
-    make().then((file) => here && setMade({ make, file }), () => {});
+    make().then((made) => here && setLast({ make, made }), () => {});
     return () => {
       here = false;
     };
   }, [make]);
-  return made?.make === make ? made.file : null;
+  return { made: last?.made ?? null, fresh: last?.make === make };
 }
 
+/** A picture drawn from what is on the screen, made ahead of time: a phone only opens its share sheet straight from a tap. */
+export function usePicture(make: () => Promise<File | null>): File | null {
+  const { made, fresh } = useMade(make);
+  return fresh ? made : null;
+}

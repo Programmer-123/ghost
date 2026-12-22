@@ -34,6 +34,8 @@ const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: No
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
 
+const ReportScreen = lazy(() => import("./report-page").then((m) => ({ default: m.ReportScreen })).catch(() => ({ default: NotLoaded })));
+
 /** The page has been replaced since this phone opened it, or the signal went. */
 function NotLoaded() {
   return (
@@ -167,6 +169,13 @@ export function CoachApp() {
         </Suspense>
       );
     }
+    if (plan && route.to === "report") {
+      return (
+        <Suspense>
+          <ReportScreen key={plan.id} plan={plan} now={now} onPlan={(p) => setStore(putPlan(store, p))} />
+        </Suspense>
+      );
+    }
     if (plan && route.to === "reply") return <Reply key={plan.id} plan={plan} onPlan={(p) => setStore(putPlan(store, p))} />;
     if (plan && route.to === "count") return <CoachCount key={hash} plan={plan} kind={route.kind} other={route.other} store={store} onStore={setStore} />;
     if (plan) {
@@ -238,8 +247,13 @@ function CoachCount({ plan, kind, other, store, onStore }: { plan: Plan; kind: K
           )}
           {!compare && kind === "first" && <SendBox text={planMessage(plan, link("plan", encode(plan)))} label={`Send ${who(plan)} the plan`} />}
           {!compare && kind === "retest" && (
-            <LinkButton href={`#${here}/result`} className="h-14">
-              See the result
+            <LinkButton href={`#${here}/report`} className="h-14">
+              Write the lesson report
+            </LinkButton>
+          )}
+          {!compare && kind === "first" && (
+            <LinkButton variant="outline" href={`#${here}/report`} className="h-14">
+              Write the lesson report
             </LinkButton>
           )}
           <LinkButton variant="outline" href={`#${here}`} className={cn(kind === "practice" && "h-14")}>

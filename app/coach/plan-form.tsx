@@ -63,6 +63,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
       ...(from?.sample ? { sample: true } : {}),
       ...(from?.team ? { team: from.team } : {}),
       ...(d.remote && reword && from.noVideo ? { noVideo: true } : {}),
+      ...(reword && from.lessons ? { lessons: from.lessons } : {}),
     });
   };
   const gone = (id: string) => (missing === id ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {});

@@ -3,14 +3,14 @@
 // One player, for the coach: what to do next first, then every count, then the plan as the player sees it.
 
 import { useState } from "react";
-import { ArrowLeft, Pencil, PersonStanding, Trash2, Video } from "lucide-react";
+import { ArrowLeft, FileText, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, encode, stateOf, type Plan } from "./plan";
+import { PRACTICE_BALLS, TEST_BALLS, encode, stateOf, type Lesson, type Plan } from "./plan";
 import { useLink } from "./use-page";
-import { NEXT_WORDS, STATE_WORDS, VERDICT_WORDS, lineFor, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
+import { NEXT_WORDS, STATE_WORDS, VERDICT_WORDS, day, lineFor, nudge, outcome, planMessage, retestName, shotWords, who } from "./words";
 
 export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: number; /** Counts that have just come in from their link. */ news: number; onDrop: () => void }) {
   const [sure, setSure] = useState(false);
@@ -91,8 +91,8 @@ export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: num
                 <BeforeAfter plan={plan} />
                 <Next title={VERDICT_WORDS[o.means]}>{state === "waiting" ? `${NEXT_WORDS[o.means]} ${lineFor(plan, now)}.` : NEXT_WORDS[o.means]}</Next>
                 <div className="flex flex-col gap-2.5 sm:flex-row">
-                  <LinkButton href={`${here}/result`} className="h-14 sm:px-7!">
-                    Send the result
+                  <LinkButton href={`${here}/report`} className="h-14 sm:px-7!">
+                    Write the lesson report
                   </LinkButton>
                   <LinkButton variant="outline" href={`#/new/${plan.id}`} className="h-14 sm:px-7!">
                     Set the next fix
@@ -109,6 +109,7 @@ export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: num
               <ByHand />
             </section>
           )}
+          {plan.lessons && <Lessons lessons={plan.lessons} />}
         </div>
 
         <section className="flex min-w-0 flex-col gap-5">
@@ -140,6 +141,16 @@ export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: num
             </LinkButton>
           </>
         )}
+        {!(o && (state === "waiting" || state === "done")) && (
+          <LinkButton variant="ghost" href={`${here}/report`} className="px-0!">
+            <FileText aria-hidden /> Lesson report
+          </LinkButton>
+        )}
+        {o && (
+          <LinkButton variant="ghost" href={`${here}/result`} className="px-0!">
+            <Share2 aria-hidden /> A picture to post
+          </LinkButton>
+        )}
         <LinkButton variant="ghost" href={`${here}/swing`} className="px-0!">
           <PersonStanding aria-hidden /> Body check
         </LinkButton>
@@ -151,6 +162,27 @@ export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: num
         </Button>
       </footer>
     </div>
+  );
+}
+
+/** What the coach wrote after each lesson, the newest first. */
+function Lessons({ lessons }: { lessons: readonly Lesson[] }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <Label>Lessons</Label>
+      <ul className="flex flex-col">
+        {[...lessons].reverse().map((l) => (
+          <li key={l.at} className="flex flex-col gap-1.5 border-t py-3.5 text-[14.5px] leading-relaxed last:border-b">
+            <span className="text-(--soft)">
+              {day(l.at)}
+              {l.when && ` · next: ${l.when}`}
+            </span>
+            {l.note && <span className="text-pretty">{l.note}</span>}
+            {l.next && <span className="text-pretty text-(--soft)">{l.next}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

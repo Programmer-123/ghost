@@ -102,7 +102,7 @@ export const VERDICT_WORDS: Record<Verdict, string> = {
 };
 /** What the coach might do about it. */
 export const NEXT_WORDS: Record<Verdict, string> = {
-  up: "Send them the result, then pick the next shot.",
+  up: "Send them the report, then pick the next shot.",
   level: "Give it longer, or change the fix.",
   down: "Change the fix. This one isn't helping yet.",
 };

@@ -15,8 +15,8 @@ export const H = 1350;
 export const M = 84;
 export const INK = "#edeff5";
 export const SOFT = "#a9b0be";
-const QUIET = "#8a92a3";
-const RULE = "rgb(237 239 245 / 0.22)";
+export const QUIET = "#8a92a3";
+export const RULE = "rgb(237 239 245 / 0.22)";
 export const MOCK = "#ffd236";
 
 export type Faces = { body: string; mono: string; serif: string };
@@ -45,13 +45,14 @@ export function lines(g: CanvasRenderingContext2D, text: string, max: number, mo
 }
 
 type Said = { colour?: string; size?: number; right?: boolean; space?: number };
-/** A black picture, with the two things every one of them draws the same way. */
-export function start(high: number, f: Faces) {
+/** A black picture, with the two things every one of them draws the same way. `sharp` = pixels to each of its units. */
+export function start(high: number, f: Faces, sharp = 1) {
   const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = high;
+  canvas.width = W * sharp;
+  canvas.height = high * sharp;
   const g = canvas.getContext("2d");
   if (!g) return null;
+  g.scale(sharp, sharp);
   g.fillStyle = "#000";
   g.fillRect(0, 0, W, high);
   g.textBaseline = "alphabetic";
@@ -98,7 +99,7 @@ export function start(high: number, f: Faces) {
 }
 
 /** A kept frame, as it was framed, in a window `wide` across. */
-async function drawStill(g: CanvasRenderingContext2D, still: Still, x: number, y: number, wide: number, marks: boolean) {
+export async function drawStill(g: CanvasRenderingContext2D, still: Omit<Still, "marks"> & Partial<Still>, x: number, y: number, wide: number, marks: boolean) {
   const url = URL.createObjectURL(still.image);
   try {
     const image = new Image();
@@ -112,7 +113,7 @@ async function drawStill(g: CanvasRenderingContext2D, still: Still, x: number, y
     g.clip();
     g.imageSmoothingQuality = "high";
     g.drawImage(image, x + b.left, y + b.top, b.width, b.height);
-    if (marks) drawMarks(g, still.marks, { ...b, left: x + b.left, top: y + b.top }, wide / 100);
+    if (marks && still.marks) drawMarks(g, still.marks, { ...b, left: x + b.left, top: y + b.top }, wide / 100);
     g.restore();
   } finally {
     URL.revokeObjectURL(url);
@@ -234,16 +235,18 @@ export async function fileOf(canvas: HTMLCanvasElement | null, name: string, pho
   return blob && new File([blob], `${name}.${photo ? "jpg" : "png"}`, { type });
 }
 
-/** Opens a phone's share sheet with the file. A laptop saves it instead, ready to drop into a chat. */
-export async function sendFile(file: File): Promise<void> {
-  if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
-    await navigator.share({ files: [file] }).catch(() => {}); // closing the share sheet isn't an error
+/** Opens a phone's share sheet with the files. A laptop saves them instead, ready to drop into a chat. */
+export async function sendFile(...files: File[]): Promise<void> {
+  if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files })) {
+    await navigator.share({ files }).catch(() => {}); // closing the share sheet isn't an error
     return;
   }
-  const url = URL.createObjectURL(file);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = file.name;
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  for (const file of files) {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = file.name;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
 }
