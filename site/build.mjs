@@ -1,7 +1,7 @@
 // Builds the public site for its own web address, and the page left behind at the old one. Customers see the name Regroove;
 // Ghost is the project.
 //
-//   node site/build.mjs          # out/coach/: the coach page, the terms and privacy notice, and /move/
+//   node site/build.mjs          # out/coach/: the coach page, /privacy/, the terms once there is a seller, and /move/
 //   node site/build.mjs --old    # out/old/: sends every old link on to the new address, and brings saved players along
 //
 // The two addresses are in site/address.json. The seller's details come from build settings (SELLER_NAME,
@@ -54,7 +54,6 @@ async function newSite() {
   await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
   await writeFile(path.join(site, "_headers"), "/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Strict-Transport-Security: max-age=31536000\n");
 
-  if (!seller) return console.log("wrote out/coach/ without terms or a privacy notice: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't set");
   for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css)) {
     await mkdir(path.join(site, at));
     await writeFile(path.join(site, at, "index.html"), page);
@@ -63,9 +62,9 @@ async function newSite() {
   const front = path.join(site, "index.html");
   const was = await readFile(front, "utf8");
   const now = was.replace("</head>", `<link rel="stylesheet" href="${css}">\n</head>`).replace('<div id="page"></div>', `<div id="page"></div>\n${footer(seller)}`);
-  if (!now.includes('class="foot"') || !now.includes(css)) throw new Error("scripts/build-coach-site.mjs changed, so the terms links have nowhere to go");
+  if (!now.includes('class="foot"') || !now.includes(css)) throw new Error("scripts/build-coach-site.mjs changed, so the links under it have nowhere to go");
   await writeFile(front, now);
-  console.log("wrote out/coach/ with terms and a privacy notice");
+  console.log(seller ? "wrote out/coach/ with terms and a privacy notice" : "wrote out/coach/ with what stays on your phone, and no terms: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't set");
 }
 
 async function oldSite() {

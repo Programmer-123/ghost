@@ -17,7 +17,7 @@ Nothing under `app/coach` is changed by any of this. `build.mjs` runs the coach 
 
 ## The seller's details
 
-UK law wants the seller's name, address and email on the site. They are typed into the host's build settings, never into this public repository: `SELLER_NAME`, `SELLER_ADDRESS`, `SELLER_EMAIL`, and `SELLER_ICO` once there is an ICO number. Without the first three the site builds with no terms pages and no links to them. With only some of them the build stops.
+UK law wants the seller's name, address and email on the site. They are typed into the host's build settings, never into this public repository: `SELLER_NAME`, `SELLER_ADDRESS`, `SELLER_EMAIL`, and `SELLER_ICO` once there is an ICO number. Without the first three the site builds with no terms pages and no links to them, and `/privacy/` is `legal/kept.md`: what stays on the phone, which needs no seller. If the page ever uploads anything, change `kept.md` and `privacy.md` in the same pull request. With only some of them the build stops.
 
 ## Hosting on Cloudflare
 

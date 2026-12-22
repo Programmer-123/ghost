@@ -1,0 +1,41 @@
+# What stays on your phone
+
+Last changed: 22 December 2026
+
+Regroove has no accounts and no database of players. What you type or film stays on the phone you use, until you send it to somebody yourself.
+
+## Names, counts and notes
+
+They are saved in the browser you use Regroove in, and nowhere else. We never receive them, so we can't look at them, pass them on or bring them back.
+
+An iPhone clears a page you haven't tapped for a week, and a private tab forgets everything when it's closed. A coach can save a copy as a file from the players page. That file holds names, counts and swing pictures, and it isn't locked, so keep it where you'd keep a register.
+
+## Videos
+
+A video you open here is never uploaded. The page plays it from your phone. It keeps only the still picture you choose, and the body check's measurements if you use it. The program that finds the body is downloaded from this site and runs on your phone.
+
+If you send a video on WhatsApp or by email, that app handles it, by its own rules. Regroove never sees it.
+
+## Links
+
+When you send a plan, a count or a result, everything in it is written inside the link: the player's first name, the coach's name, the shot, the note and the counts. It never holds a video or a picture. The part that holds them comes after the # sign, which a browser doesn't send to any website.
+
+- **Anyone who has the link can read it.** Send it to the player or their parent, not to a group.
+- A link can't be taken back. Removing a player from your phone doesn't change a link you've already sent.
+- A result can be sent without the player's name.
+
+## Players under 18
+
+- Send the link to a parent or carer, and wait for a yes before anyone films.
+- Your club's rules on filming and messaging juniors come first. Regroove doesn't replace them.
+- Only post a picture of a player when they, or a parent, have said yes to that picture.
+
+## Deleting
+
+On the player's page, choose Remove. Their counts, notes, pictures and body checks go from that browser straight away. Clearing this site's data in your browser settings removes everything at once. Copies you've saved and links you've sent are yours to delete.
+
+## What we do see
+
+There are no cookies, no adverts and no visitor tracking. Cloudflare delivers these pages, so like any web host it handles your internet address and browser type for a short time, to send the page and stop attacks.
+
+If any of this changes, this page will change first.
