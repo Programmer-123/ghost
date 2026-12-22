@@ -3,6 +3,7 @@ Built from strokebank.cuelibrary; YouTube-derived, so no video id, link, channel
 
     python -m strokebank.regroove make --out DIR [--sports squash tennis ...] [--per-stroke 30]   # -> DIR/<sport>.json
     python -m strokebank.regroove drills --out DIR   # fill each entry's drill from strokebank.drills (link it first)
+    python -m strokebank.regroove checked ANSWERS.json --by NAME   # keep a person's answers from the checking page
 
 Only cards taught by two or more channels go in, best supported first. Claude shortens the words and names the shots;
 code counts the coaches, checks every length and list, and asks again for the entries that do not fit. One more question
@@ -10,6 +11,9 @@ looks for two entries that would tell a coach opposite things. Last, two reading
 will, say whether they would tell a player that; what one calls wrong or both object to is left out. The coach who picks an entry, and may edit it, is the
 person who approves its words for a player. `body` names the numbers of the page's swing check that should move if the
 player does the cue, and which way, so the page can say whether the body really changed; only what two readings agree on.
+
+A person can also check the entries (docs/strokebank/regroove_checked.json, kept in git). What they called wrong never
+comes back; what they approved or reworded goes out in exactly those words from then on, marked `checked`.
 
 An id never changes and is never used twice: regroove_ids.json in the strokebank folder remembers which cues stood
 behind each id, and a rebuilt card that rests mostly on the same cues keeps the id it had.
@@ -20,7 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 from typing import Callable, Literal
@@ -30,9 +34,12 @@ from pydantic import BaseModel, Field
 from strokebank import cuelibrary as cl
 from strokebank.cuejudge import SPORT_ORDER
 from strokebank.planclaude import OPUS, PlanLimit
+from strokebank.rows import REPO
 
 IDS = "regroove_ids.json"
 FROM = "regroove_from.json"  # entry id -> the library card it was made from
+CHECKED = REPO / "docs" / "strokebank" / "regroove_checked.json"
+SAID = ("fault", "shots", "side", "cue", "when")  # what a person reads and stands behind
 SQUASH_SHOTS = ("straight-drive", "cross-court-drive", "drop", "boast", "lob", "volley-drive", "volley-drop", "any")
 MAX = {"fault": 48, "cue": 90, "when": 90}
 SHORT = {"squash": "sq", "tennis": "te", "badminton": "ba", "golf": "go", "cricket": "cr", "boxing": "bo",
@@ -304,23 +311,53 @@ def make(sports: list[str], per_stroke: int, out: Path, ask: Callable) -> int:
         if not got or not got[2]:
             continue
         sport, cards, seen = got
-        rows = [r for r in seen if len(r["doubts"]) < 2 and not any(d.startswith("wrong") for d in r["doubts"])]
-        doubted[sport] = [{"cue": r["cue"], "fault": r["fault"], "coaches": r["coaches"], "left_out": r not in rows,
-                           "doubts": r["doubts"]} for r in seen if r["doubts"]]
-        ids = give_ids(sport, [(r["from"], r["tag"], members.get(r["from"], [])) for r in rows], known)
+        ids = give_ids(sport, [(r["from"], r["tag"], members.get(r["from"], [])) for r in seen], known)
+        rows, person = [], checked()
+        for r in seen:
+            was = person.get(ids[r["from"]])
+            if was and was["verdict"] != "wrong":
+                rows.append({**r, **was["entry"], "checked": True})
+            elif not was and len(r["doubts"]) < 2 and not any(d.startswith("wrong") for d in r["doubts"]):
+                rows.append({**r, "checked": False})
+        out_too = {r["from"] for r in seen} - {r["from"] for r in rows}
+        doubted[sport] = [{"cue": r["cue"], "fault": r["fault"], "coaches": r["coaches"], "doubts": r["doubts"],
+                           "left_out": r["from"] in out_too} for r in seen if r["doubts"]]
         doc = {"sport": sport, "made": date.today().isoformat(), "cards": [
             {"id": ids[r["from"]], "fault": r["fault"], "shots": r["shots"], "words": r["words"], "side": r["side"],
              "cue": r["cue"], "when": r["when"], "drill": "", "drill_id": "", "body": r["body"],
-             "coaches": r["coaches"]} for r in rows]}
+             "coaches": r["coaches"], "checked": r["checked"]} for r in rows]}
         came = {i: c for i, c in came.items() if known.get(i, {}).get("sport") != sport} | {
             ids[r["from"]]: r["from"] for r in rows}
         from_file.write_text(json.dumps(came, indent=0))
         ids_file.write_text(json.dumps(known, indent=0))
         (out / f"{sport}.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
-        print(f"{sport}: {len(rows)} entries from {len(cards)} cards; {len(seen) - len(rows)} left out after "
-              f"the second look, {len(doubted[sport]) - len(seen) + len(rows)} kept with a doubt", flush=True)
+        print(f"{sport}: {len(rows)} entries from {len(cards)} cards; {len(out_too)} left out after the second look or "
+              f"by a person, {sum(bool(r['doubts']) for r in rows)} kept with a doubt", flush=True)
     path.write_text(json.dumps(doubted, indent=1, ensure_ascii=False))
     return 0 if all(done) else 3
+
+
+def checked() -> dict[str, dict]:
+    return json.loads(CHECKED.read_text()) if CHECKED.exists() else {}
+
+
+def take_answers(answers: list[dict], by: str) -> int:
+    """answers: [{"id", "verdict": approved | changed | wrong, "words": the cue as approved, "entry": what was on the
+    page}, ...]. A later answer for the same id replaces the earlier one."""
+    kept, sports = checked(), {i: k["sport"] for i, k in json.loads((cl.WORK / IDS).read_text()).items()}
+    for a in answers:
+        if a["id"] not in sports or a["verdict"] not in ("approved", "changed", "wrong"):
+            print(f"not taken, nothing saved: {a['id']} {a['verdict']}")
+            return 1
+        entry = {f: a["entry"][f] for f in SAID}
+        if a["verdict"] == "changed":
+            entry["cue"] = str(a["words"]).strip()
+        kept[a["id"]] = {"verdict": a["verdict"], "by": by, "on": date.today().isoformat(), "sport": sports[a["id"]],
+                         "entry": entry}
+    CHECKED.write_text(json.dumps(kept, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
+    n = Counter(k["verdict"] for k in kept.values())
+    print(f"{len(answers)} answers from {by}; in all {n['approved'] + n['changed']} good and {n['wrong']} wrong")
+    return 0
 
 
 def fill_drills(out: Path) -> int:
@@ -344,14 +381,22 @@ def fill_drills(out: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m strokebank.regroove")
-    ap.add_argument("step", choices=("make", "drills"))
-    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("step", choices=("make", "drills", "checked"))
+    ap.add_argument("answers", nargs="?", type=Path, help="checked: the answers file")
+    ap.add_argument("--by", help="checked: the person who gave the answers")
+    ap.add_argument("--out", type=Path, help="make and drills: the folder of the files")
     ap.add_argument("--sports", nargs="*", default=list(SPORT_ORDER))
     ap.add_argument("--per-stroke", type=int, default=30)
     ap.add_argument("--model", default=OPUS)
     ap.add_argument("--effort", default="xhigh")
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
+    if a.step == "checked":
+        if not (a.answers and a.by):
+            ap.error("checked needs the answers file and --by NAME")
+        return take_answers(json.loads(a.answers.read_text()), a.by)
+    if not a.out:
+        ap.error(f"{a.step} needs --out DIR")
     if a.step == "drills":
         return fill_drills(a.out)
     return make(a.sports, a.per_stroke, a.out, cl.Asker(a.model, a.effort, a.workers))

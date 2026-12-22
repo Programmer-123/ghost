@@ -1110,6 +1110,7 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
 
     monkeypatch.setattr(cl, "WORK", tmp_path)
     monkeypatch.setattr(cl, "APPROVALS", tmp_path / "none.json")
+    monkeypatch.setattr(rg, "CHECKED", tmp_path / "checked.json")
 
     def library(cards):  # (id, fix, coaches, cues)
         doc = {"schema": cl.SCHEMA, "cards": [{
@@ -1158,7 +1159,7 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
     # vague and one-coach cards are out; of two that cannot be told apart the one with fewer coaches goes
     assert got == [("sq-racket-up-1", "early", "near the wall", 5), ("sq-racket-up-2", "long", "mid court", 3)]
     assert set(doc["cards"][0]) == {"id", "fault", "shots", "words", "side", "cue", "when", "drill", "drill_id", "body",
-                                    "coaches"}
+                                    "coaches", "checked"}
     assert [c["body"] for c in doc["cards"]] == [[{"number": "knee", "way": "more"}], []]
 
     # the drill: the first linked one that fits the page, for entries whose card has one
@@ -1190,6 +1191,21 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
     doubts = json.loads((tmp_path / "regroove_doubts.json").read_text())["squash"]
     assert [(d["cue"], d["left_out"], len(d["doubts"])) for d in doubts] == [
         ("new", False, 1), ("longer", True, 2), ("earlier", True, 1)]
+
+    # a person's answer beats both readings, in exactly the words they approved, and lasts through rebuilds
+    entry = {"fault": "Slow start", "shots": ["drop"], "side": "either", "cue": "longer", "when": "", "drill": "x"}
+    answers = tmp_path / "answers.json"
+    answers.write_text(json.dumps([
+        {"id": "sq-racket-up-2", "verdict": "changed", "words": " Racket up sooner ", "entry": entry},
+        {"id": "sq-racket-up-3", "verdict": "wrong", "words": "", "entry": entry}]))
+    assert rg.main(["checked", str(answers), "--by", "A Person"]) == 0
+    looks.clear()
+    rg.make(["squash"], 30, tmp_path / "out", ask)
+    got = json.loads((tmp_path / "out" / "squash.json").read_text())["cards"]
+    assert [(c["id"], c["cue"], c["fault"], c["shots"], c["checked"]) for c in got] == [
+        ("sq-racket-up-2", "Racket up sooner", "Slow start", ["drop"], True)]
+    answers.write_text(json.dumps([{"id": "sq-nobody-1", "verdict": "approved", "words": "", "entry": entry}]))
+    assert rg.main(["checked", str(answers), "--by", "A Person"]) == 1
 
 
 # ---------------------------------------------------------------- searching again without asking twice
