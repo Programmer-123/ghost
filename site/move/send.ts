@@ -4,7 +4,7 @@
 // inside the browser: it never goes to a server.
 
 import { writeCopy, type Owned } from "@/app/coach/copy";
-import { encode, merge, parseRoute, decode, planOf } from "@/app/coach/plan";
+import { encode, parseRoute, decode, planOf, refresh } from "@/app/coach/plan";
 import { SLOTS, getStill } from "@/app/coach/stills";
 import { el, get, show } from "./bits";
 import { MOVED_KEY, anySaved, ownHash, readSaved, type Answer, type HandOver } from "./saved";
@@ -38,7 +38,7 @@ function onward(): string {
   const route = parseRoute(hash());
   const plan = route.to === "plan" ? decode(route.code) : null;
   const kept = plan && planOf(saved.mine, plan.id);
-  return NEW_SITE + (plan && kept ? `#plan=${encode(merge(plan, kept))}` : hash());
+  return NEW_SITE + (plan && kept ? `#plan=${encode(refresh(kept, plan))}` : hash());
 }
 
 const without = () => el("a", { href: onward(), className: "quiet" }, coach ? "Carry on without them" : "Carry on");
