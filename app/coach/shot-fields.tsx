@@ -54,6 +54,17 @@ type Props = {
   missing: string | null;
 };
 
+/** Asked in every sport: it turns a drill round, and says which arm to look at in their video. */
+export const Hands = ({ hand, onHand }: { hand: Hand; onHand: (h: Hand) => void }) => (
+  <Segments aria-label="Which hand they play with" className="[&>*]:flex-1">
+    {(["right", "left"] as const).map((h) => (
+      <Segment key={h} pressed={hand === h} onClick={() => onHand(h)}>
+        {h}-handed
+      </Segment>
+    ))}
+  </Segments>
+);
+
 export function ShotFields({ d, onShot, onSport, hand, onHand, ids, missing }: Props) {
   const aim = aimOf(d);
   const gone = (id: string) => (missing === id ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {});
@@ -67,17 +78,9 @@ export function ShotFields({ d, onShot, onSport, hand, onHand, ids, missing }: P
           </Segment>
         ))}
       </Segments>
+      {onHand && <Hands hand={hand} onHand={onHand} />}
       {d.sport === "squash" ? (
         <>
-          {onHand && (
-            <Segments aria-label="Which hand they play with" className="[&>*]:flex-1">
-              {(["right", "left"] as const).map((h) => (
-                <Segment key={h} pressed={hand === h} onClick={() => onHand(h)}>
-                  {h}-handed
-                </Segment>
-              ))}
-            </Segments>
-          )}
           <Segments aria-label="Side" className="[&>*]:flex-1">
             {(["forehand", "backhand"] as const).map((s) => (
               <Segment key={s} pressed={d.stroke === s} onClick={() => onShot({ stroke: s })}>
