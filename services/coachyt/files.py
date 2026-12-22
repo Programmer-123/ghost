@@ -5,7 +5,8 @@ The dataset lives on aryan's Mac in data/processed/strokebank/youtube_poc/ (git-
   labels.jsonl      one row per caption sentence that sounds like advice (skeleton file name, times, video, channel)
   judged.jsonl      one row per label that a vision model checked (usable, fault or fix, body part, phase, ...)
   judged_opus.jsonl the same check by a second, stronger model (it may be missing or only part done)
-  candidates.jsonl  one row per video found (used only to spot the same video uploaded twice)
+  judged_blind.jsonl  fault, fix, neither or can't tell, from stills and two neutral descriptions, without the caption
+  candidates.jsonl and learner_candidates.jsonl  one row per video found (only to spot a video uploaded twice)
   pose/<name>.npz   fps, t, img, world (T, 33, 3), vis (T, 33), size
 """
 
@@ -21,6 +22,8 @@ import numpy as np
 PROVENANCE = {"derived_from": "youtube_poc", "product_use": "coaching_model_only_no_media"}
 JUDGED_FIELDS = ("sport", "stroke", "body_part", "phase", "frames_show", "on_screen", "scope", "level_hint",
                  "confidence", "caption_matches_frames", "usable", "cue")  # cue: used in memory only, never written
+
+FOUND = ("candidates.jsonl", "learner_candidates.jsonl")
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -83,17 +86,24 @@ def channel_groups(labels: list[dict], candidates: list[dict]) -> dict[str, str]
     return {v: find(c) for v, c in chan.items()}
 
 
-def load_rows(root: Path, usable_only: bool = True) -> list[dict]:
+def load_rows(root: Path, usable_only: bool = True, before: Path | None = None) -> list[dict]:
     """Labels joined to their checks, in a fixed order. Each row gets `group` (see channel_groups).
 
     Where the second, stronger model has looked at the clip too, its answer is the label, and `agreed` says whether
     the two looks gave the same fault-or-fix answer and the same usable answer (None when only one model looked).
+    `blind` is the answer given without the caption (None when nobody asked, or when marks drawn on the picture could
+    have given it away). `before` is an older copy of the dataset: `fresh` is then True for rows of channels that had
+    no clip at all in that copy, so nothing learned from it can have touched them.
     """
     first = {r["key"]: r for r in read_jsonl(root / "judged.jsonl")}
     second = {r["key"]: r for r in read_jsonl(root / "judged_opus.jsonl")}
     judged = {**first, **second}
+    blind = {r["key"]: r["answer"] for r in read_jsonl(root / "judged_blind.jsonl") if not r.get("marked")}
     labels = read_jsonl(root / "labels.jsonl")
-    group = channel_groups(labels, read_jsonl(root / "candidates.jsonl"))
+    old = read_jsonl(before / "labels.jsonl") if before else []
+    found = [c for r in (before, root) if r for f in FOUND for c in read_jsonl(r / f)]
+    group = channel_groups([*old, *labels], found)
+    known = {group[str(r["video"])] for r in old}
     rows = []
     for lab in labels:
         j = judged.get(key_of(lab))
@@ -103,7 +113,9 @@ def load_rows(root: Path, usable_only: bool = True) -> list[dict]:
         same = None if a is None or b is None else all(a.get(f) == b.get(f) for f in ("usable", "frames_show"))
         rows.append({"key": key_of(lab), "agreed": same, "skeleton": lab["skeleton"], "video": str(lab["video"]),
                      "group": group[str(lab["video"])], "advice_t": [float(x) for x in lab["advice_t"]],
-                     "searched_sport": lab.get("sport", ""), **{f: j.get(f) for f in JUDGED_FIELDS}})
+                     "searched_sport": lab.get("sport", ""), "lane": lab.get("lane", ""),
+                     "blind": blind.get(key_of(lab)), "fresh": bool(before) and group[str(lab["video"])] not in known,
+                     **{f: j.get(f) for f in JUDGED_FIELDS}})
     rows.sort(key=lambda r: hashlib.sha1(r["key"].encode()).hexdigest())  # stable, and not grouped by video
     return rows
 

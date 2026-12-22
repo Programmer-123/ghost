@@ -1,6 +1,6 @@
 """Command line for coachyt. Owner: aryan.
 
-    python -m coachyt inventory --data <youtube_poc folder> [--out file.json]
+    python -m coachyt inventory --data <youtube_poc folder> [--out file.json] [--before <older copy>]
     python -m coachyt pack --data <youtube_poc folder> --work <own folder>
     python -m coachyt test --data <youtube_poc folder> --work <own folder> [--no-network] [--shuffle] [--device mps]
     python -m coachyt rescore --data <youtube_poc folder> --work <own folder> [--name results_no_words]
@@ -32,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     inv.add_argument("--data", required=True)
     inv.add_argument("--sample", type=int, default=400)
     inv.add_argument("--out")
+    inv.add_argument("--before", help="an older copy of the dataset; also counts rows from channels new since then")
     for name, text in (("pack", "skeletons to arrays, once"), ("test", "the frozen test on unseen channels")):
         q = sub.add_parser(name, help=text)
         q.add_argument("--data", required=True)
@@ -60,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
             print("refusing to write inside the dataset folder", file=sys.stderr)
             return 2
     if a.cmd == "inventory":
-        emit(inventory(root, a.sample), a.out)
+        emit(inventory(root, a.sample, Path(a.before).expanduser() if a.before else None), a.out)
         return 0
     from coachyt import run
 

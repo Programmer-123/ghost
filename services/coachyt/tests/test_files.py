@@ -88,3 +88,34 @@ def test_the_command_never_writes_into_the_dataset(mock_root, tmp_path):
     assert main(["inventory", "--data", str(mock_root), "--out", str(mock_root / "x.json")]) == 2
     assert not (mock_root / "x.json").exists()
     assert main(["inventory", "--data", str(tmp_path)]) == 2
+
+
+def _write(path, rows):
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+
+def test_blind_answers_join_unless_the_picture_was_marked_and_new_channels_are_fresh(mock_root, tmp_path):
+    new = tmp_path / "new"
+    new.mkdir()
+    labels, judged = files.read_jsonl(mock_root / "labels.jsonl"), files.read_jsonl(mock_root / "judged.jsonl")
+    late = [{**labels[0], "video": v, "skeleton": f"{v}_0.npz", "channel": who, "lane": "learner"}
+            for v, who in (("late1", "Mock Coach 3"), ("late2", "New person"))]
+    _write(new / "labels.jsonl", labels + late)
+    _write(new / "judged.jsonl", judged)
+    _write(new / "judged_opus.jsonl", [{**judged[0], "key": files.key_of(r), "usable": True, "on_screen": "student",
+                                        "frames_show": "fault"} for r in late])
+    ff = [r for r in files.load_rows(new) if r["lane"] == ""][:3]
+    other = {"fault": "fix", "fix": "fault"}
+    _write(new / "judged_blind.jsonl", [{"key": ff[0]["key"], "answer": ff[0]["frames_show"], "marked": False},
+                                        {"key": ff[1]["key"], "answer": other[ff[1]["frames_show"]], "marked": False},
+                                        {"key": ff[2]["key"], "answer": "fix", "marked": True},
+                                        {"key": files.key_of(late[1]), "answer": "neither", "marked": False}])
+    rows = {r["key"]: r for r in files.load_rows(new, before=mock_root)}
+    assert [rows[r["key"]]["blind"] for r in ff] == [ff[0]["frames_show"], other[ff[1]["frames_show"]], None]
+    assert {k for k, r in rows.items() if r["fresh"]} == {files.key_of(late[1])}  # coach 3 was there before
+    assert not any(r["fresh"] for r in files.load_rows(new))
+    out = inventory(new, sample=2, before=mock_root)
+    assert out["blind"]["asked"] == 4 and out["blind"]["marked"] == 1
+    assert out["blind"]["all"]["match"] == 0.5 and out["blind"]["learners"]["clear"] == 0
+    assert out["fresh"]["rows"] == 1 and out["fresh"]["learner_blind"] == {"neither": 1}
+    assert out["blind_wrong_stills"]["asked"] == 0

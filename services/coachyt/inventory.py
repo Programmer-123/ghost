@@ -97,8 +97,25 @@ def _agreement(root: Path, second: str) -> dict:
     return out
 
 
-def inventory(root: Path, sample: int = 400) -> dict:
-    every = files.load_rows(root, usable_only=False)
+def _blind(root: Path, rows: list[dict], name: str) -> dict:
+    """Does the fault-or-fix label survive when the caption is hidden? Counts of label|answer, and the match rate.
+
+    With `name` the control file (another clip's stills), the match rate shows how far good guessing alone gets.
+    """
+    label = {r["key"]: r for r in rows if r["frames_show"] in ("fault", "fix")}
+    got = [(label[a["key"]], a) for a in files.read_jsonl(root / name) if a.get("key") in label]
+    out: dict = {"asked": len(got), "marked": sum(bool(a.get("marked")) for _, a in got)}
+    for who, use in (("all", lambda r: True), ("learners", lambda r: r["on_screen"] == "student"),
+                     ("others", lambda r: r["on_screen"] != "student")):
+        pairs = [(r["frames_show"], a["answer"]) for r, a in got if use(r) and not a.get("marked")]
+        clear = [(x, y) for x, y in pairs if y in ("fault", "fix")]
+        out[who] = {"label_v_blind": _count(f"{x}|{y}" for x, y in pairs), "clear": len(clear),
+                    "match": round(float(np.mean([x == y for x, y in clear])), 3) if clear else None}
+    return out
+
+
+def inventory(root: Path, sample: int = 400, before: Path | None = None) -> dict:
+    every = files.load_rows(root, usable_only=False, before=before)
     rows = [r for r in every if r["usable"]]
     for r in rows:
         r["body_group"], r["family"] = vocab.body_group(r["body_part"]), vocab.stroke_family(r["stroke"])
@@ -142,10 +159,19 @@ def inventory(root: Path, sample: int = 400) -> dict:
         "body_part_no_group_rows": sum(missed.values()), "strokes": strokes,
         "pose": _pose_stats(root, rows, sample),
         "audit": _agreement(root, "judged_audit.jsonl"), "second_look": _agreement(root, "judged_opus.jsonl"),
+        "blind": _blind(root, rows, "judged_blind.jsonl"),
+        "blind_wrong_stills": _blind(root, rows, "judged_blind_control.jsonl"),
         "pro": {"strokes": len(pro), "videos": len({r.get("video") for r in pro}),
                 "players": len({r.get("player") for r in pro}),
                 "channels": len({files.norm(cand_pro.get(str(r.get("video")), {}).get("channel")) for r in pro}),
                 "sport": _count(r.get("sport") for r in pro), "fps_pct": _pct([r.get("fps") for r in pro]),
                 "posed_pct": _pct([r.get("posed_share") for r in pro])},
     }
+    if before:  # channels that had no clip in the older copy: nothing learned from it can have touched them
+        new = [r for r in rows if r["fresh"]]
+        out["fresh"] = {**_concentration(new), "rows": len(new), "on_screen": _count(r["on_screen"] for r in new),
+                        "fault_fix": _count(r["frames_show"] for r in new if r["frames_show"] in ("fault", "fix")),
+                        "learner_fault_fix": _count(r["frames_show"] for r in new if r["on_screen"] == "student"
+                                                    and r["frames_show"] in ("fault", "fix")),
+                        "learner_blind": _count(r["blind"] for r in new if r["on_screen"] == "student")}
     return out
