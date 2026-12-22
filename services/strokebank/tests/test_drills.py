@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from strokebank import cuelibrary as cl, drillcheck, drillread as dr, drills, planclaude
+from strokebank import cuelibrary as cl, drillcheck, drillread as dr, drills, drillwords, planclaude
 
 USE = {"in": 1, "out": 1, "list_price_usd": 0.0}
 
@@ -358,6 +358,52 @@ def test_a_joined_card_is_split_into_what_is_really_the_same(monkeypatch):
     monkeypatch.setattr(drills, "SPLIT_CHUNK", 3)
     drills.split("squash", "drive", [first, second], lambda s, t, out: (asked.append(t), out(cards=[]))[1])
     assert len(asked) == 3  # a card is never cut in two
+
+
+def card(**kw) -> dict:
+    return {**dict(sport="golf", stroke="iron swing", name="Hit the tee", steps="Hit it.", short="Hit it.", feel="",
+                   equipment="", safety="", easier="", harder="", target="", easier_channels=0, harder_channels=0,
+                   target_channels=0, fixes=[], dose_said=[], page_ok=True), **kw}
+
+
+def test_no_text_on_a_card_sounds_as_if_it_came_from_a_video():
+    fine = card(steps="Film yourself with your phone. Hit into the protective screen.")
+    fixed = card(steps="Clip the tee 3 times.", fixes=["Late hit", "Balls miss the channel"],
+                 dose_said=[{"dose": "as in the video", "channels": 1}, {"dose": "10", "channels": 1}])
+    extra = card(target="Seen on video", target_channels=2, easier="Watch the clip", easier_channels=1)
+    stays = card(short="Pause videos of good players.")
+    say = {"Clip the tee 3 times.": "Brush the tee 3 times.", "Balls miss the channel": "Balls miss the lane",
+           "Seen on video": "Seen on your phone 5 times", "Watch the clip": "Watch the clip again"}
+    asked = []
+
+    def ask(system, text, out):
+        lines = text.splitlines()
+        asked.extend(lines)
+        return out(items=[{"item": i, "text": say.get(x.split(" | ")[3], "")} for i, x in enumerate(lines)])
+
+    assert drillwords.plain([fine, fixed, extra, stays], ask) == 2
+    assert len(asked) == 5 and fine == card(steps=fine["steps"])
+    assert fixed["steps"] == "Brush the tee 3 times." and fixed["fixes"] == ["Late hit", "Balls miss the lane"]
+    assert fixed["dose_said"] == [{"dose": "10", "channels": 1}] and fixed["page_ok"]
+    assert (extra["target"], extra["target_channels"]) == ("", 0)  # a number the coach did not give
+    assert (extra["easier"], extra["easier_channels"], extra["page_ok"]) == ("", 0, True)  # it still said it
+    assert stays["short"] == "Pause videos of good players." and not stays["page_ok"]
+
+
+def test_the_book_names_a_card_by_its_plain_words(bank, monkeypatch):
+    read_bank(bank, v0={"steps": "Swing and clip the tee."})
+    fake = library(monkeypatch, bank, join=False)
+
+    def ask(system, text, out):
+        return out(items=[{"item": 0, "text": "Swing and brush the tee."}]) if out is drillwords.Plains else fake(
+            system, text, out)
+
+    drills.build(["squash"], ask)
+    cards = drills.load_drills(for_player=False)
+    [plain] = [c for c in cards if "brush the tee" in c["steps"]]
+    assert plain["id"] == drills.drill_id("squash", plain["stroke"], plain)
+    assert json.loads((bank / "drillbook_members.json").read_text())[plain["id"]] == ["v0@0#0"]
+    assert not any(drillwords.SOURCE.search(json.dumps([c[k] for k in drillwords.MUST])) for c in cards)
 
 
 def test_movement_drills_are_marked_and_reach_advice_on_moving(bank, monkeypatch):

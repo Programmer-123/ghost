@@ -5,7 +5,8 @@ Here Claude (Opus, on the signed-in plan) reads each video's words and writes do
 coach teaches and the technique cues they give. The same drill from several coaches becomes one card. In code:
 
 * support (channels, videos), the doses coaches gave and what a drill needs are counted from the drills behind a card;
-* each drill is checked against the captions it came from: own words, no number the coach never said (drillread).
+* each drill is checked against the captions it came from: own words, no number the coach never said (drillread);
+* no text on a card may sound as if it came from a video (drillwords).
 
 Steps, from services/ (each resumes; exit 3 means the plan's limit, run it again later):
 
@@ -45,6 +46,7 @@ from pydantic import BaseModel, Field
 from strokebank import cuelibrary as cl
 from strokebank.cuejudge import SPORT_ORDER
 from strokebank.drillread import EXTRAS, SHORT, best_reads, cues_out, put, read
+from strokebank.drillwords import plain
 from strokebank.planclaude import OPUS, PlanLimit
 from strokebank.rows import REPO
 from strokebank.youtube import LABEL, PROVENANCE, WORK
@@ -315,7 +317,11 @@ def build(sports: list[str], ask: Callable) -> int:
         made = cl.together(ask, lambda s: cl.join_identical(sport, s[0], split(sport, s[0], cl.merge(
             sport, s[0], cl.group(sport, s[0], s[1], ask, DRILLS), ask, DRILLS), ask), drill_id), strokes)
         done = [[finish(sport, stroke, c) for c in cs] for (stroke, _), cs in zip(strokes, made)]
-        footwork([f for fs in done for f in fs], ask)
+        flat = [f for fs in done for f in fs]
+        footwork(flat, ask)
+        plain(flat, ask)
+        for f in flat:
+            f["id"] = drill_id(sport, f["stroke"], f)
         with saving:  # a sport goes in whole or not at all, so the plan's limit loses no finished sport
             for cs, fs in zip(made, done):
                 cards.extend(fs)
