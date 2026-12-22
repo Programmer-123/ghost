@@ -28,7 +28,7 @@ A bar missed is reported as missed. A link is not a cause: nothing here shows th
 
 First half: 3,083 serves, 80 players. Second half: 2,085 serves, 63 players. Players can be in both halves, in different matches.
 
-**Bar 1, method works: MISSED.** First serves were 34 km/h faster than second serves, for every player with 10 or more of each (39 and 29 players). No body number moved the same way in 75% of them in either half (nearest: front knee 67% in the first half, 45% in the second). The hand's top speed did not go with ball speed either (r = 0.00 and 0.03 on first serves). So this body, from a broadcast camera at 60 pictures a second, does not see what makes a serve fast.
+**Bar 1, method works: MISSED.** First serves were 34 km/h faster than second serves, for every player with 10 or more of each (39 and 29 players). No body number moved the same way in 75% of them in either half (nearest: front knee 67% in the first half, 45% in the second). The hand's top speed did not go with ball speed either (r = 0.00 and 0.03 on first serves), and in the first half it was even lower on the faster first serves for 74% of players. So this body, from a broadcast camera at 60 pictures a second, does not see what makes a serve fast.
 
 **Bar 2, one rule for everyone: MISSED.** On first serves no number reached 0.15 in either half. The nearest, a straighter back knee with a faster serve (r = -0.11, p = 0.005 after Holm), was -0.04 (p = 1) in the second half. On second serves two came close, the same way in both halves: more trunk lean at the trophy (0.20, then 0.16) and less trunk tilt at the hit (-0.24, then -0.15), but neither passed in the second half (p = 0.29 and 0.36 after Holm).
 
