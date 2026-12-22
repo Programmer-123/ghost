@@ -8,8 +8,8 @@ import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
-import { KeepCopy } from "./keep-copy";
-import { firstOf, lastOf, membersOf, needsYou, rate, sortPlans, stateOf, teamsOf, type Plan, type State, type Store } from "./plan";
+import { CopyDue, KeepCopy } from "./keep-copy";
+import { firstOf, lastOf, membersOf, needsYou, rate, sortPlans, stateOf, teamsOf, peopleOf, type Plan, type State, type Store } from "./plan";
 import { headline, totalOf } from "./record";
 import { STATE_WORDS, joinedAt, lineFor, shotWords, who } from "./words";
 
@@ -51,12 +51,13 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
   const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
   const made = plans.some((p) => p.sample);
   const total = totalOf(store.plans, now);
+  const players = peopleOf(store.plans);
   return (
     <div className="mx-auto w-full max-w-[1240px] flex-1 px-(--ghost-gutter) pt-6 pb-10">
       <div className="flex max-w-[860px] flex-col gap-8">
         <header className="flex flex-wrap items-end justify-between gap-5">
           <div className="flex flex-col gap-2">
-            <Label>{store.plans.length === 1 ? "1 player" : `${store.plans.length} players`}</Label>
+            <Label>{players === 1 ? "1 player" : `${players} players`}</Label>
             <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none")}>{store.plans.length === 0 ? "No players yet." : waiting === 0 ? "All on track." : waiting === 1 ? "1 needs you." : `${waiting} need you.`}</h1>
           </div>
           <div className="flex gap-2.5 max-sm:w-full">
@@ -68,10 +69,12 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
             </LinkButton>
           </div>
         </header>
+        <CopyDue store={store} now={now} />
         {teams.length > 0 && (
           <div className="flex flex-col">
             {teams.map((t) => {
               const members = membersOf(store, t.id);
+              const people = peopleOf(members);
               const need = members.filter((p) => needsYou(stateOf(p, now))).length;
               return (
                 <RowLink key={t.id} href={`#/team/${t.id}`}>
@@ -80,7 +83,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
                     <span className="truncate text-[13.5px] text-(--soft)">{shotWords(t)}</span>
                     <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 pt-0.5 text-[13px] text-muted-foreground">
                       <Tag tone={need ? "plain" : "muted"}>Team</Tag>
-                      {members.length === 0 ? "Send them the link" : `${members.length === 1 ? "1 player" : `${members.length} players`}${need ? `, ${need} ${need === 1 ? "needs" : "need"} you` : ""}`}
+                      {members.length === 0 ? "Send them the link" : `${people === 1 ? "1 player" : `${people} players`}${need ? `, ${need} ${need === 1 ? "needs" : "need"} you` : ""}`}
                     </span>
                   </span>
                 </RowLink>

@@ -11,7 +11,7 @@ import { LinkButton, RowLink } from "../coach/bits";
 import { TEST_BALLS, encode, lastOf, nextRetest, type Plan, type Store } from "../coach/plan";
 import { capital, coachName, day, shotWords } from "../coach/words";
 import { HEADING, LEAD, TITLE, WRAP } from "./look";
-import { pageHref, type PageId } from "./pages";
+import { KEPT_HREF, pageHref, type PageId } from "./pages";
 import { Pages, Send } from "./share";
 import { Try } from "./try-it";
 
@@ -21,12 +21,12 @@ const DOORS: [PageId, string, string][] = [
   ["team", "I run a team", "One link, and everyone counts."],
 ];
 
-const ASKED: [string, string][] = [
+const ASKED: [q: string, a: string, more?: string | null][] = [
   ["What is it, exactly?", `A web page that keeps score of one shot. You say what counts as in, count ${TEST_BALLS}, work on one thing, and count ${TEST_BALLS} again.`],
   ["Who decides what went in?", `You do. Tap In or Out as you hit. Or film it: ${BRAND} finds the hits by their sound, and you say In or Out. It doesn't follow the ball, and it never guesses a number.`],
   ["How does it know what's luck?", `Hit ${TEST_BALLS} balls twice and the count moves a little by itself. ${BRAND} only calls it up when a gap that size is rarely luck. That says the shot changed. It can't prove why.`],
   ["Which sports?", "Any shot you can call in or out. Squash targets are drawn on a court. For tennis, golf and the rest, you write the target in your own words."],
-  ["Where do videos and names go?", "A video never leaves the phone you open it on. Names and counts stay in your browser and in the links you send each other."],
+  ["Where do videos and names go?", "A video never leaves the phone you open it on. Names and counts stay in your browser and in the links you send each other.", KEPT_HREF],
   ["What do I need?", "A phone. A second phone or an Apple Watch adds more, but you can start without either."],
 ];
 
@@ -102,13 +102,21 @@ export function Front({ mine }: { mine: Store }) {
       <section className={cn(WRAP, "grid gap-8 pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20 lg:pb-24")}>
         <h2 className={HEADING}>Before you ask.</h2>
         <div className="flex flex-col">
-          {ASKED.map(([q, a]) => (
+          {ASKED.map(([q, a, more]) => (
             <details key={q} className="group border-t last:border-b">
               <summary className="flex min-h-15 cursor-pointer list-none items-center justify-between gap-4 text-[17.5px] [&::-webkit-details-marker]:hidden">
                 {q}
                 <Plus aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-45" />
               </summary>
-              <p className="max-w-[42em] pb-5 text-[15.5px] leading-relaxed text-pretty text-(--soft)">{a}</p>
+              <p className="max-w-[42em] pb-5 text-[15.5px] leading-relaxed text-pretty text-(--soft)">
+                {a}
+                {more && (
+                  <>
+                    {" "}
+                    <a href={more} className="text-foreground underline underline-offset-4">What stays on your phone</a>
+                  </>
+                )}
+              </p>
             </details>
           ))}
         </div>

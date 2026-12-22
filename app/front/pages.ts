@@ -86,6 +86,9 @@ const FOLDERS = process.env.SITE_FOLDERS === "1";
  *  gets them at the plain address. */
 export const pageHref = (id: PageId): string => (id === "front" ? "#/about" : FOLDERS ? PAGES[id].path : `#/${id}`);
 
+/** What stays on your phone, in full. site/build.mjs writes that page, so only the public site has it. */
+export const KEPT_HREF: string | null = FOLDERS ? "privacy/" : null;
+
 /** A page's whole address, to send to someone. `base` is where the site is. */
 export const pageUrl = (id: PageId, base: string): string => (FOLDERS ? new URL(PAGES[id].path, base).href : id === "front" ? base.replace(/#.*$/, "") : new URL(pageHref(id), base).href);
 
