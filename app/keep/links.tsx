@@ -8,20 +8,21 @@ import { LinkButton } from "../coach/bits";
 import { useKeep } from "./client";
 import { shortWords } from "./words";
 
-/** At the top of every coach screen: "Sign in", or whether everything is saved. A phone has room for this or for who
- *  needs the coach (`also`), and "Not saved" comes first. */
-export function AccountLink({ also, children }: { also: boolean; children: ReactNode }) {
+/** At the top of every coach screen, before the players (`children`): "Sign in", or whether everything is saved. A phone
+ *  has room for one of the two. That's the players, and the menu says how the saving is going, but "Not saved" takes
+ *  their place. */
+export function AccountLink({ players, children }: { players: boolean; children: ReactNode }) {
   const words = shortWords(useKeep());
   const loud = words === "Not saved";
   return (
-    <div className="flex items-center gap-6 whitespace-nowrap">
+    <>
       {words && (
-        <a href="#/account" className={cn("ghost-inlineLink", also && !loud && "max-sm:hidden!")}>
+        <a href="#/account" className={cn("ghost-inlineLink whitespace-nowrap", !loud && players && "max-sm:hidden!")}>
           {loud ? <span className="text-foreground">{words}</span> : words}
         </a>
       )}
-      <div className={cn("contents", also && loud && "max-sm:hidden")}>{children}</div>
-    </div>
+      <div className={cn("contents", loud && "max-sm:hidden")}>{children}</div>
+    </>
   );
 }
 

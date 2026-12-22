@@ -4,13 +4,14 @@
 // what is saved. There is no email and no password, so the page says plainly what opens their players and what doesn't.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Check, Copy, Download, Plus, Send, Trash2 } from "lucide-react";
+import { Check, Copy, Download, Plus, Send, Trash2 } from "lucide-react";
 import { Summary } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label, LinkButton } from "../coach/bits";
 import { BRAND, BRAND_FILE } from "../coach/brand";
+import { Back } from "../coach/menu";
 import { sendFile } from "../coach/picture";
 import { DAY_MS, EMPTY_STORE, parseStore, type Store } from "../coach/plan";
 import { qrOf } from "../coach/qr";
@@ -87,11 +88,7 @@ function Frame({ label, title, back = true, children }: { label: string; title: 
     <div className="mx-auto w-full max-w-[1240px] flex-1 px-(--ghost-gutter) pt-2 pb-14">
       <div className="flex max-w-[640px] flex-col gap-8">
         <header className="flex flex-col gap-3">
-          {back && (
-            <a href="#/players" className="ghost-inlineLink self-start">
-              <ArrowLeft aria-hidden className="size-4" /> Players
-            </a>
-          )}
+          {back && <Back href="#/players">Players</Back>}
           <Label>{label}</Label>
           <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,64px)] leading-none text-balance")}>{title}</h1>
         </header>
@@ -472,7 +469,7 @@ async function clearHere() {
   await Promise.all([dropStills(ids), dropBodies([...ids, LOOSE])]);
 }
 
-/** Is this coach paying every month? "No" whenever that can't be known, such as while nothing is sold (site/pay). */
+/** Is this coach paying, by the month or by the year? "No" whenever that can't be known, such as while nothing is sold (site/pay). */
 async function pays(): Promise<boolean> {
   try {
     const authorization = await (await keeper()).bearer();
@@ -535,7 +532,7 @@ function Leaving() {
           </Button>
         </div>
         <div className="flex flex-col gap-2">
-          <p className="max-w-[40em] text-[15px] leading-relaxed text-pretty text-(--soft)">Deleting takes everything off our server at once, the earlier days too, for every device. For up to 30 days the company that runs our server could still bring it back, locked as it was. The players on this device stay here.{paying && " Your monthly payment stops too, at the end of the month you've paid for."}</p>
+          <p className="max-w-[40em] text-[15px] leading-relaxed text-pretty text-(--soft)">Deleting takes everything off our server at once, the earlier days too, for every device. For up to 30 days the company that runs our server could still bring it back, locked as it was. The players on this device stay here.{paying && " Your payment stops too, at the end of the month or year you've paid for."}</p>
           <Button variant="outline" disabled={Boolean(doing)} onBlur={() => setSure(null)} onClick={() => (sure === "all" ? void all() : setSure("all"))} className="self-start max-sm:w-full">
             <Trash2 aria-hidden /> {doing === "all" ? "Deleting" : sure === "all" ? "Tap again to delete it all" : "Delete everything saved"}
           </Button>
