@@ -16,13 +16,13 @@ import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
 import { BringBack } from "./keep-copy";
 import { PlanForm } from "./plan-form";
-import { PlayerLink, BadLink, WhereToSend } from "./player-link";
+import { PlayerLink, BadLink, Gone, WhereToSend } from "./player-link";
 import { PlayerScreen } from "./player";
 import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, sameAim, stateOf, takeIn, tapped, teamsOf, wasRemoved, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, sameAim, stateOf, takeIn, tapped, teamsOf, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
@@ -37,7 +37,7 @@ const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: No
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
 
 /** Everything this browser keeps in pictures for these players goes with them: the swings and the body checks. */
-const forget = (gone: readonly Plan[]) => {
+const dropKept = (gone: readonly Plan[]) => {
   const ids = gone.map((p) => p.id);
   void dropStills(ids);
   void dropBodies(ids);
@@ -94,7 +94,7 @@ export function CoachApp() {
   const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
   const teams = teamsOf(store);
   const any = store.plans.length + teams.length > 0;
-  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && any;
+  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && route.to !== "gone" && any;
   const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
   const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
 
@@ -112,18 +112,19 @@ export function CoachApp() {
         </Suspense>
       );
     }
+    if (route.to === "gone") return <Gone />;
     if (route.to === "result") return opened ? <ResultLink plan={opened} /> : <BadLink />;
     if (route.to === "join") {
       const join = (p: Plan) => {
         setMine(putPlan(mine, p));
         go(`plan=${encode({ ...p, counts: [] })}`); // this phone has the counts, and nothing says the coach has them yet
       };
-      return isTeam(opened) ? <JoinScreen key={opened.id} team={opened} mine={mine} onJoin={join} /> : <BadLink />;
+      return isTeam(opened) ? <JoinScreen key={opened.id} team={opened} mine={mine} onJoin={join} onForget={(p) => forget(mine, setMine, p)} /> : <BadLink />;
     }
     if (route.to === "new-team") {
       const save = (t: Team) => {
         const real = { ...store, plans: store.plans.filter((p) => !p.sample) }; // as the first real player does
-        forget(store.plans.filter((p) => p.sample));
+        dropKept(store.plans.filter((p) => p.sample));
         setStore({ ...putTeam(real, t), coach: t.coach || store.coach });
         go(`/team/${t.id}`);
       };
@@ -132,7 +133,7 @@ export function CoachApp() {
     const team = route.to === "team" ? teams.find((t) => t.id === route.id) : undefined;
     if (team) {
       const drop = () => {
-        forget(membersOf(store, team.id));
+        dropKept(membersOf(store, team.id));
         setStore(dropTeam(store, team.id));
         go("/players");
       };
@@ -154,7 +155,7 @@ export function CoachApp() {
             const closed = same ? putPlan(store, { ...from, ended: true }) : store;
             // The last re-test is this fix's first count, so the swing that went with it is this one's before.
             if (same) void getStill(from.id, "after").then((s) => s && putStill(p.id, "before", s));
-            if (!p.sample) forget(store.plans.filter((o) => o.sample));
+            if (!p.sample) dropKept(store.plans.filter((o) => o.sample));
             setStore({ ...putPlan(closed, p), coach: p.coach || store.coach });
             go(`/p/${p.id}`);
           }}
@@ -192,7 +193,7 @@ export function CoachApp() {
           onDrop={() => {
             const all = plansOf(store, plan);
             setStore(all.reduce<Store>((s, p) => dropPlan(s, p.id), store));
-            forget(all);
+            dropKept(all);
             go(plan.team ? `/team/${plan.team.id}` : "/players");
           }}
         />
@@ -203,7 +204,7 @@ export function CoachApp() {
     return <Players store={store} now={now} onStore={setStore} onClearSamples={clearSamples} />;
   };
   const clearSamples = () => {
-    forget(store.plans.filter((p) => p.sample));
+    dropKept(store.plans.filter((p) => p.sample));
     setStore({ ...store, plans: store.plans.filter((p) => !p.sample) });
   };
   const lookRound = () => setStore({ ...EMPTY_STORE, coach: store.coach, plans: samplePlans(Date.now(), store.coach) });
@@ -226,6 +227,16 @@ export function CoachApp() {
       </main>
     </div>
   );
+}
+
+/** A player taken off this phone: every plan of theirs, and the balls marked in videos, which carry nobody's name. */
+function forget(mine: Store, onMine: (s: Store) => void, p: Plan) {
+  onMine(dropPlayer(mine, p));
+  try {
+    window.localStorage.removeItem(FILM_KEY);
+  } catch {
+    // Nothing is kept in a browser that won't let us look.
+  }
 }
 
 /** A count on the coach's phone, and what comes after it. */
@@ -310,5 +321,9 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
     };
     return <CountScreen key={String(other)} id={plan.id} kind={kind} other={other} store={here} onStore={onMine} onLeave={leave} after={message} made={made} />;
   }
-  return <PlayerLink plan={all} sent={plan.counts.length} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} />;
+  const drop = () => {
+    forget(mine, onMine, all);
+    swap("/gone"); // their name is in the address too
+  };
+  return <PlayerLink plan={all} sent={plan.counts.length} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} />;
 }
