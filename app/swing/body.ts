@@ -2,6 +2,7 @@
 // the one swing that sits closest to the middle, to draw. No React and no browser calls but the types, so
 // measure.test.ts can run it.
 
+import type { Refused } from "./contact";
 import { METRICS, LM, metric, nearest, readSwing, summarise, type Hand, type Pose, type Spot, type Summary, type SwingRead } from "./measure";
 
 export type Body = {
@@ -14,6 +15,11 @@ export type Body = {
   byHand: boolean;
   swings: SwingRead[];
   summary: Summary[];
+  /**
+   * The sounds in the clip that weren't this player's hit, and why (contact.ts). Missing on a body kept before that was
+   * checked: some of its swings may have been measured when the ball reached the wall, so it isn't compared.
+   */
+  refused?: Refused[];
   /** The swing drawn: closest to the clip's middle on every number that could be read. */
   shown: { t: number; points: Spot[]; forward: -1 | 0 | 1 } | null;
 };

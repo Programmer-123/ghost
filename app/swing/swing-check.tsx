@@ -13,6 +13,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { BONES, bodyOf, lineUp, shownOf, type Body } from "./body";
+import { refusedWords } from "./contact";
 import { FEWEST, compare, show, showBy, wordFor, type Change } from "./compare";
 import { useWakeLock } from "../ghost/target/on-court";
 import { DOWNLOAD_MB, isReady } from "./files";
@@ -156,6 +157,7 @@ function stepWords(s: Step | null): string {
   if (s.stage === "listen") return "Finding each hit by its sound";
   if (s.stage === "load") return `Downloading the body tracker: ${mb(s.got)} of ${mb(s.of)} MB`;
   if (s.stage === "start") return "Starting the body tracker";
+  if (s.stage === "check") return `Checking which sounds are their hits: ${s.sound} of ${s.of}`;
   return s.stage === "read" ? `Reading swing ${s.hit} of ${s.of}` : "Nearly done";
 }
 
@@ -167,7 +169,7 @@ function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
   const [trouble, setTrouble] = useState<string | null>(cut ? TROUBLE["cut-short"] : null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
-  const busy = run !== null;
+  const busy = run !== null, refused = refusedWords(kept?.body.refused ?? []);
   useEffect(() => () => run?.abort(), [run]); // leaving the page, or stopping, stops the reading
   useWakeLock(busy); // a phone left to itself locks before the swings are read
   const open = async (file: File | undefined) => {
@@ -177,7 +179,7 @@ function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
     onReading(true);
     setTrouble(null);
     setStep(null);
-    const measure = (c: Clip, poses: Pose[]) => bodyOf(poses, c.hits, hand, c.aspect, c.fps, c.byHand);
+    const measure = (c: Clip, poses: Pose[]): Body => ({ ...bodyOf(poses, c.hits, hand, c.aspect, c.fps, c.byHand), refused: c.refused });
     try {
       const clip = await readClip(file, setStep, { hand, stop: mine.signal, draw: (c) => (c.heldBack ? null : (measure(c, c.poses).shown?.t ?? c.hits[0])) });
       if (clip.heldBack) throw new ClipError("others");
@@ -206,6 +208,7 @@ function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
       </div>
       <input ref={input} id={inputId} type="file" accept="video/*" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => void open(e.target.files?.[0])} />
       {kept && !busy && <Swing kept={kept} side={side} />}
+      {!busy && refused && <p className="text-[15px] leading-relaxed text-(--soft)">{refused}</p>}
       {kept && !busy && !!kept.left && (
         <p className="text-[15px] leading-relaxed text-(--soft)">
           {kept.left === 1 ? "1 swing was" : `${kept.left} swings were`} left out, because the tracker may have followed somebody else. Keep everyone but the player out of the picture.
@@ -294,6 +297,12 @@ function Changes(props: { before: Body; after: Body; counts: Counts | null }) {
     return (
       <section className="ghost-hud p-6 sm:p-10" aria-label="What changed">
         <p className="text-[17px] leading-relaxed text-pretty">One video was read as right-handed and the other as left-handed, so they can&apos;t be compared. Choose the hand they play with, then open both videos again.</p>
+      </section>
+    );
+  if (!props.before.refused || !props.after.refused)
+    return (
+      <section className="ghost-hud p-6 sm:p-10" aria-label="What changed">
+        <p className="text-[17px] leading-relaxed text-pretty">One of these was read before the page could tell the racket&apos;s sound from the ball hitting the wall, so its swings may have been measured too late. Open that video again to compare the two.</p>
       </section>
     );
   return <Compared {...props} />;

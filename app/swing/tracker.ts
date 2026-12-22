@@ -16,9 +16,10 @@ import type { PoseLandmarker, PoseLandmarkerResult } from "@mediapipe/tasks-visi
 import { REACH, momentsOf, shotsIn } from "../film/hits";
 import { listen } from "../film/listen";
 import { heldBack, leftOut, type LeftOut } from "./alone";
+import { contacts, type Film, type Refused, type Sound } from "./contact";
 import { LOADER, trackerFiles } from "./files";
 import type { Hand, Pose } from "./measure";
-import { planFor, spread, type Look } from "./pictures";
+import { AFTER_MS, BEFORE_MS, planFor, spread, type Look } from "./pictures";
 import { ClipError, Stopped, orStop } from "./trouble";
 import { inSight, openFilm, wait } from "./video";
 
@@ -44,9 +45,14 @@ export type Step =
   /** Bytes come and to come. Only when something has to be downloaded. */
   | { stage: "load"; got: number; of: number }
   | { stage: "start" }
+  /** Finding out which sounds were the player's racket (contact.ts). */
+  | { stage: "check"; sound: number; of: number }
   | { stage: "read"; hit: number; of: number }
   | { stage: "draw" };
-/** One picture that was read. `t` is ms on the clip's clock, `hit` its place in the clip's `hits` (0 is the first). */
+/**
+ * One picture that was read. `t` is ms on the clip's clock, `hit` its place in the clip's `hits` (0 is the first), or -1
+ * for one read only to find out that a sound wasn't the player's hit.
+ */
 export type Picture = {
   t: number;
   hit: number;
@@ -59,9 +65,17 @@ export type Clip = {
   aspect: number;
   fps: number;
   seconds: number;
-  /** The hits read, ms, and how many were heard in all before that was cut to `most`. */
+  /**
+   * The hits read, ms, and how many were heard in all before that was cut to `most`. With `hand`, each is the moment
+   * the racket met the ball, settled by contact.ts, and not whichever sound was picked.
+   */
   hits: number[];
   heard: number;
+  /**
+   * The sounds that weren't a hit to measure, and why (contact.ts). Nothing to do with `leftOut`, which is about hits.
+   * Missing without `hand`, when the sounds weren't checked.
+   */
+  refused?: Refused[];
   byHand: boolean;
   /** The pictures the numbers come from, in time order: only as many as the numbers need (pictures.ts). */
   poses: Pose[];
@@ -82,7 +96,8 @@ export type Clip = {
 /**
  * Given each picture as it is read, for anything else worth measuring in it (light, sharpness) without decoding the
  * video twice. The canvas is the one the tracker reads, long side 1280 at most, and it is used again for the next
- * picture: read what you need before returning, and don't keep it, draw on it or wait on anything first.
+ * picture: read what you need before returning, and don't keep it, draw on it or wait on anything first. `hit` is -1
+ * while the sounds are still being checked, because which hits there are isn't known until they have been.
  */
 export type OnPicture = (canvas: HTMLCanvasElement, t: number, hit: number) => void;
 export type ReadOptions = {
@@ -90,7 +105,7 @@ export type ReadOptions = {
   hand?: Hand;
   /** Stops the reading at the next picture. readClip then throws Stopped. */
   stop?: AbortSignal;
-  /** The most hits to read, spread through the clip. MOST_HITS without it. */
+  /** The most hits to read, spread through the clip. MOST_HITS without it. With `hand` a refused sound isn't one of them. */
   most?: number;
   /** A moment the coach chose, ms, used when the clip has no sound to find hits by: then that one swing is all there is. */
   picked?: number;
@@ -188,12 +203,13 @@ function bodyIn(found: PoseLandmarkerResult): { look: Look; people: Picture["peo
 // ---- one clip -------------------------------------------------------------------------------------------------------
 
 /** The hits by sound, ms on the clip's clock, and why when there are none. */
-async function hitsBySound(file: Blob, onShare: (n: number) => void): Promise<{ hits: number[]; fps: number | null; why: ClipError["why"] }> {
+async function hitsBySound(file: Blob, onShare: (n: number) => void): Promise<{ hits: number[]; sounds: Sound[]; fps: number | null; why: ClipError["why"] }> {
   const { heard, movie, why } = await listen(file, onShare, WHOLE_MAX);
   const fps = movie?.video?.fps ?? null;
-  if (!heard) return { hits: [], fps, why: why === "silent" ? "silent" : !movie?.sound && file.size > WHOLE_MAX ? "too-big" : "sound" };
+  if (!heard) return { hits: [], sounds: [], fps, why: why === "silent" ? "silent" : !movie?.sound && file.size > WHOLE_MAX ? "too-big" : "sound" };
   const moments = momentsOf({ clips: [{ clip: 0, shift: 0, rate: 1, by: null }] }, [heard]);
-  return { hits: shotsIn(moments, { apart: 1.5, reach: REACH.usual }).map((m) => m.t * 1000), fps, why: "no-hits" };
+  const sounds = moments.map(({ t, loud, sharp }) => ({ t: t * 1000, loud, sharp }));
+  return { hits: shotsIn(moments, { apart: 1.5, reach: REACH.usual }).map((m) => m.t * 1000), sounds, fps, why: "no-hits" };
 }
 
 const sized = (video: HTMLVideoElement, longest: number) => {
@@ -221,6 +237,12 @@ function isBlack(canvas: HTMLCanvasElement): boolean {
 }
 /** This many black pictures in a row at the start, and the coach is told, rather than blamed for the filming. */
 const BLACK = 6;
+
+/** The hit whose pictures (planFor) one at `t` is among: its place in `hits`, the nearest when there are two, or -1. */
+function hitOf(t: number, hits: readonly number[], frame: number): number {
+  const mine = hits.map((h, i) => ({ i, off: t - h })).filter(({ off }) => off >= -BEFORE_MS - frame && off <= AFTER_MS + frame);
+  return mine.sort((a, b) => Math.abs(a.off) - Math.abs(b.off))[0]?.i ?? -1;
+}
 
 /** One clip at a time: two at once would need two of everything, and a phone has room for one. */
 let last: Promise<unknown> = Promise.resolve();
@@ -255,11 +277,11 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
     // The clip is checked before the tracker is fetched: one that can't be measured shouldn't cost a 35 MB download.
     const found = await orStop(hitsBySound(file, (share) => onStep({ stage: "listen", share })), stop);
     const byHand = found.hits.length === 0;
-    const hits = byHand ? (picked === undefined ? [] : [picked]) : spread(found.hits, most);
+    let hits = byHand ? (picked === undefined ? [] : [picked]) : hand ? found.hits : spread(found.hits, most);
     if (!hits.length) throw new ClipError(found.why);
     const fps = found.fps && found.fps > 5 ? found.fps : 30;
     const clip: Clip = { aspect: video.videoWidth / video.videoHeight, fps, seconds: video.duration, hits, heard: found.hits.length, byHand, poses: [], played: [], pictures: [], leftOut: [], heldBack: false, frame: null };
-    const plan = planFor({ ...clip, hand });
+    let plan = planFor({ ...clip, hand });
     // Each picture is copied to a canvas first and the tracker reads that: every browser can copy a video's picture,
     // and a long side of 1280 is all the tracker uses anyway.
     const ctx = canvas.getContext("2d")!;
@@ -276,8 +298,12 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
       await copy(t);
       return isBlack(canvas);
     };
-    const look = async (k: number, hit: number) => {
-      const t = plan.timeOf(k), started = black < clip.pictures.length;
+    /** What was found in each picture read so far, by its number, so none is read twice. */
+    const seen = new Map<number, ReturnType<typeof bodyIn>>();
+    const see = async (k: number, hit: number) => {
+      const had = seen.get(k);
+      if (had) return had;
+      const t = plan.timeOf(k), started = black < seen.size;
       await copy(t);
       let got: ReturnType<typeof bodyIn> = { look: null, people: 0 };
       // Every picture is checked until there's been a real one. After that, only the ones with nobody in them.
@@ -289,13 +315,18 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
         if (!got.look && started && isBlack(canvas) && !(await staysBlack(t))) got = await detect();
         onPicture?.(canvas, t, hit);
       }
-      plan.saw(k, got.look);
-      clip.pictures.push({ t, hit, body: !!got.look, people: got.people });
+      seen.set(k, got);
+      return got;
+    };
+    const pictureOf = (k: number, hit: number) => ({ t: plan.timeOf(k), hit, body: !!seen.get(k)!.look, people: seen.get(k)!.people });
+    const look = async (k: number, hit: number) => {
+      plan.saw(k, (await see(k, hit)).look);
+      clip.pictures.push(pictureOf(k, hit));
     };
     /** Everything read so far, without the swings that have to be left out. */
     const sift = () => {
       const all = plan.poses();
-      clip.leftOut = leftOut({ ...clip, played: all });
+      clip.leftOut = leftOut({ ...clip, pictures: clip.pictures.filter((p) => p.hit >= 0), played: all });
       clip.heldBack = heldBack(clip.leftOut, hits.length);
       const gone = new Set(clip.leftOut.map((o) => o.hit)), theirs = new Set(clip.pictures.filter((p) => gone.has(p.hit)).map((p) => p.t));
       return all.filter((p) => !theirs.has(p.t));
@@ -322,6 +353,27 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
     };
 
     await orStop(loadTracker(onStep, stop), stop);
+    if (hand) {
+      // Which sound was the racket comes first, because which pictures the numbers need depends on it. What is read for
+      // that is most of what is read near the hit anyway, and is handed on.
+      const player: Film = {
+        hand, aspect: clip.aspect, fps,
+        poseAt: async (ms) => {
+          const k = Math.floor((ms * fps) / 1000), t = plan.timeOf(k);
+          if (k < 0 || (k * 1000) / fps >= clip.seconds * 1000) return null;
+          const { look, people } = await see(k, -1);
+          return people > 1 ? "others" : look && { t, ...look };
+        },
+      };
+      const settled = await contacts(found.sounds, hits, player, most, (sound, of) => onStep({ stage: "check", sound, of }));
+      if (black === seen.size) throw new ClipError("black");
+      clip.refused = settled.refused;
+      clip.hits = hits = settled.hits;
+      if (!hits.length) throw new ClipError(byHand ? "mark" : clip.refused.every((r) => r.why === "still") ? "slow" : "unsure");
+      plan = planFor({ ...clip, hand });
+      clip.pictures = [...seen.keys()].map((k) => pictureOf(k, hitOf(plan.timeOf(k), hits, 1000 / fps)));
+      for (const i of hits.keys()) for (const k of plan.round(i)) if (seen.has(k)) plan.saw(k, seen.get(k)!.look);
+    }
     // Twice through, because reading a hit can show that the one before it needed another picture. It almost never does.
     reading: for (const again of [false, true]) {
       for (let i = 0; i < hits.length; i += 1) {
@@ -335,7 +387,7 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
         if (hand && clip.heldBack) break reading;
       }
     }
-    if (black === clip.pictures.length) throw new ClipError("black");
+    if (black === seen.size) throw new ClipError("black");
     clip.poses = clip.played = sift();
 
     for (let shown = draw?.(clip); shown !== null && shown !== undefined; shown = draw?.(clip)) {

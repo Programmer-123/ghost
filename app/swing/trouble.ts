@@ -1,6 +1,6 @@
 // Everything that can stop a body check, and what the coach is told: what happened, then what to do next.
 
-export type Why = "graphics-off" | "graphics-lost" | "offline" | "outdated" | "tracker" | "file" | "video" | "black" | "stuck" | "stopped" | "cut-short" | "silent" | "sound" | "too-big" | "no-hits" | "others";
+export type Why = "graphics-off" | "graphics-lost" | "offline" | "outdated" | "tracker" | "file" | "video" | "black" | "stuck" | "stopped" | "cut-short" | "silent" | "sound" | "too-big" | "no-hits" | "slow" | "unsure" | "mark" | "others";
 
 export class ClipError extends Error {
   constructor(readonly why: Why, detail: unknown = "") {
@@ -38,5 +38,8 @@ export const TROUBLE: Record<Why, string> = {
   sound: "This browser can't read the sound in this video, so it can't find the hits. Use the original from the phone's camera, not a screen recording or a copy from another app.",
   "too-big": "This video would have to be loaded whole to hear the hits, and it's too big for that. Trim it to about ten swings, or use the original from the phone's camera.",
   "no-hits": "No hits could be heard in this video, so there's nothing to measure. Use a clip of real balls being hit, filmed at normal speed with the sound on: slow motion stretches the sound.",
+  slow: "Sounds were heard, but the player's hand wasn't swinging at any of them, so nothing was measured. The video may be slowed down: slow motion stretches the swing and its sound. Film at normal speed and open that one.",
+  unsure: "Sounds were heard, but none could be matched to this player's swing, so nothing was measured. Film from the side at normal speed, with the player's whole body and racket arm in the picture all the way through.",
+  mark: "The player's hand doesn't come through the ball at the moment you marked, so nothing was measured. Mark the picture where the ball is on the racket.",
   others: "Somebody else was in the picture, and the tracker can mix two people up, so nothing was measured. Film again with only the player in the picture: no partner, no coach, nobody behind the glass.",
 };
