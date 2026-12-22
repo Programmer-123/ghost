@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canMove, heldBack, leftOut, type LeftOut, type SeenIn } from "./alone";
+import { canMove, heldBack, leftOut, twoPeople, type LeftOut, type SeenIn } from "./alone";
 import { LM, type Pose, type Spot } from "./measure";
 
 /** A body with its hips at (x, y), in picture heights, and a torso `torso` long. */
@@ -42,6 +42,34 @@ test("hips that jump to somebody else leave the swing out, however near the came
     assert.deepEqual(leftOut(clip([[0.5, 0.5, other, other]], { torso })), [{ hit: 0, why: "jump" }]);
     assert.deepEqual(leftOut(clip([[0.5, null, null, other]], { torso })), [{ hit: 0, why: "jump" }]);
   }
+});
+
+/** A standing body, its hips at (x, y) in picture heights. `feet` is how far each foot is from the middle, in torsos: 0.5 standing, 1.2 in a lunge. */
+function standing(x: number, y: number, torso: number, aspect: number, feet = 0.5): Spot[] {
+  const p: Spot[] = Array.from({ length: 33 }, () => ({ x: x / aspect, y, v: 1 }));
+  const put = (i: number, dx: number, dy: number) => { p[i] = { x: (x + dx * torso) / aspect, y: y + dy * torso, v: 1 }; };
+  put(LM.nose, 0, -1.5);
+  for (const [i, dx, dy] of [[LM.lShoulder, 0.35, -1], [LM.lHip, 0.2, 0], [LM.lKnee, feet * 0.8, 0.9], [LM.lAnkle, feet, 1.8]]) { put(i, dx, dy); put(i + 1, -dx, dy); }
+  return p;
+}
+
+test("the same player found twice is one person, and somebody beside them is two, near the camera or far", () => {
+  for (const aspect of [16 / 9, 9 / 16]) for (const torso of [0.07, 0.14, 0.3]) {
+    const player = standing(0.3, 0.5, torso, aspect), at = (dx: number, dy = 0, size = 1) => twoPeople(player, standing(0.3 + dx * torso, 0.5 + dy * torso, torso * size, aspect), aspect);
+    assert.equal(at(0), false, "the very same body");
+    assert.equal(at(0.3, 0.1, 1.1), false, "found again, a little moved and bigger");
+    assert.equal(at(1.5), true, "beside them");
+    assert.equal(at(-2, -0.3, 0.8), true, "further back and to the side");
+  }
+});
+
+test("a coach close behind a player in a lunge isn't counted, but hips that jump to them still leave the swing out", () => {
+  const aspect = 16 / 9, torso = 0.14, player = standing(0.8, 0.6, torso, aspect, 1.2), behind = standing(0.8 + 0.7 * torso, 0.6 - 0.15 * torso, torso * 0.9, aspect);
+  assert.equal(twoPeople(player, behind, aspect), false);
+  const poses = [player, player, behind, behind].map((p, i): Pose => ({ t: i * 33, p }));
+  const pictures = poses.map(({ t }, i) => ({ t, hit: 0, people: 1, look: i }));
+  assert.deepEqual(leftOut({ aspect, hits: [33], pictures, played: poses }), [{ hit: 0, why: "jump" }]);
+  assert.deepEqual(leftOut({ aspect, hits: [33], pictures, played: poses.map((q) => ({ ...q, p: player })) }), [], "and one it never jumps to costs nothing");
 });
 
 test("the player walking between one hit and the next is not a jump", () => {

@@ -34,7 +34,7 @@ The rule and the pass mark were written down before the final test: right on at 
 
 Not tried yet: a real iPhone, a real lesson, a squash backhand filmed by us, a left-hander playing. Slow-motion video mostly comes out as "Not sure", because the swing is spread over more time than the rule looks at.
 
-**Pictures that don't change.** Safari's engine can say a video has jumped and still show the old picture (WebKit bug 236604). An early version named nine copies of one picture as a backhand. A hit now needs at least six different pictures out of nine or it isn't named, and when the first two hits both fail the page says the browser can't read the video. The copy of Safari's engine used for testing here can't decode a real practice reliably, so how a real iPhone does is still unknown.
+**Pictures that don't change.** Safari's engine can say a video has jumped and still show the old picture (WebKit bug 236604). An early version named nine copies of one picture as a backhand. The pictures are now found the way the body check finds them (`app/swing/video.ts`), which waits until the picture itself has changed. A hit still needs at least six different pictures out of nine or it isn't named, and when the first two hits both fail the page says the browser can't read the video. The copy of Safari's engine used for testing here can't decode a real practice reliably, so how a real iPhone does is still unknown.
 
 ## Where the test videos came from
 
