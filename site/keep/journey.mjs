@@ -85,7 +85,7 @@ async function device(name, { wide = false, passkeys = true, on = browser } = {}
     tap: (words, opts) => page.getByRole("button", { name: words, ...opts }).first().click(),
     sees: (words) => page.getByText(words).first().waitFor(),
     open: (hash) => page.goto(`${HOME}${hash}`),
-    top: (words) => page.locator("header a[href='#/account']", { hasText: new RegExp(`^${words}$`, "i") }).waitFor({ state: "attached" }), // a phone with somebody waiting has no room to show it
+    top: (words) => page.locator("header a[href='#/account']", { hasText: new RegExp(`^${words}$`, "i") }).waitFor({ state: "attached" }), // a phone with players on it has room for it only when it's "Not saved"
     shot: (file) => SHOTS && page.screenshot({ path: path.join(SHOTS, `${file}.png`), fullPage: true }),
     names: () => page.evaluate(() => JSON.parse(localStorage.getItem("ghost.coach.plans.v1") ?? '{"plans":[]}').plans.map((p) => p.player).sort().join()),
     has: (names) => page.waitForFunction((want) => JSON.parse(localStorage.getItem("ghost.coach.plans.v1") ?? '{"plans":[]}').plans.map((p) => p.player).sort().join() === want, names),

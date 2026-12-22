@@ -32,6 +32,9 @@ const LEAVE = 5;
 
 /** Never answered from the phone: other people's data, money, and the move from the old address. */
 const ONLINE_ONLY = /^(api|pay|order|move)(\/|$)/;
+/** A picture or a PDF opened in a tab of its own. The browser asks for it as it asks for a page, but it isn't one, and
+ *  reading it as one would spoil it. */
+const NOT_A_PAGE = /\.(?!html$)\w+$/;
 
 /** The phone couldn't reach the site at all, as opposed to the site saying something unexpected. */
 class NoSignal extends Error {}
@@ -206,7 +209,7 @@ self.addEventListener("fetch", (e) => {
   if (request.method !== "GET" || url.origin !== self.location.origin || !url.pathname.startsWith(root) || request.headers.has("range")) return;
   const path = url.pathname.slice(root.length);
   if (ONLINE_ONLY.test(path) || path === "sw.js" || path === "release.json") return;
-  if (request.mode === "navigate") return e.respondWith(open(e, path));
+  if (request.mode === "navigate" && !NOT_A_PAGE.test(path)) return e.respondWith(open(e, path));
   e.respondWith(path.startsWith("tracker/") ? trackerFile(request) : file(request, path));
 });
 self.addEventListener("message", (e) => {

@@ -4,7 +4,7 @@
 // here once the captain has opened the link that player sent, or by itself when the captain is signed in (../keep).
 
 import { useCallback, useMemo, useState } from "react";
-import { ArrowLeft, Download, Pencil, Trash2 } from "lucide-react";
+import { Download, Pencil, Trash2 } from "lucide-react";
 import { Summary } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ import { ByHand, DISPLAY, Label, LinkButton, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";
 import { drawPoster } from "./poster";
 import { fileOf, sendFile } from "./picture";
+import { Back } from "./menu";
 import { encode, hasTwin, membersOf, peopleIn, sameAim, sortPlans, type Plan, type Store, type Team } from "./plan";
 import { PlayerRow } from "./players";
 import { qrOf, qrPath } from "./qr";
@@ -51,9 +52,7 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-10 px-(--ghost-gutter) pt-2 pb-12">
       <header className="flex flex-col gap-3">
-        <a href="#/players" className="ghost-inlineLink self-start">
-          <ArrowLeft aria-hidden className="size-4" /> Players
-        </a>
+        <Back href="#/players">Players</Back>
         <h1 className={cn(DISPLAY, "text-[clamp(44px,12.4vw,80px)] leading-[0.98] text-balance wrap-anywhere")}>{name}</h1>
         <p className="text-[15px] leading-relaxed text-(--soft)">
           {capital(shotWords(team))}. {targetWords(team)}.

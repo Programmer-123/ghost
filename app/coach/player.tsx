@@ -3,11 +3,12 @@
 // One player, for the coach: what to do next first, then every count, then the plan as the player sees it.
 
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, CalendarCheck, FileText, Grid3x3, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
+import { ArrowRight, CalendarCheck, FileText, Grid3x3, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
+import { Back } from "./menu";
 import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, stateOf, tapped, type Count, type Kind, type Lesson, type Plan, type Store } from "./plan";
 import { PracticeSteps } from "./practice-view";
 import { useAddress } from "../keep/address";
@@ -37,9 +38,7 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-10 px-(--ghost-gutter) pt-2 pb-12">
       <header className="flex flex-col gap-3">
-        <a href={plan.team ? `#/team/${plan.team.id}` : "#/players"} className="ghost-inlineLink self-start">
-          <ArrowLeft aria-hidden className="size-4" /> {plan.team ? plan.team.name : "Players"}
-        </a>
+        <Back href={plan.team ? `#/team/${plan.team.id}` : "#/players"}>{plan.team ? plan.team.name : "Players"}</Back>
         {fresh > 0 && (
           <p role="status">
             <Tag tone="you">{fresh === 1 ? "1 NEW COUNT" : `${fresh} NEW COUNTS`}</Tag>
