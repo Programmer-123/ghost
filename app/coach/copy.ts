@@ -1,8 +1,9 @@
-// One file with a coach's players, their swing pictures and their body checks in it, for a new phone, a laptop, or a
-// browser that has cleared itself: an iPhone empties a page nobody has tapped for seven days
+// One file with a coach's players in it, their swing pictures, their body checks and their blind checks, for a new
+// phone, a laptop, or a browser that has cleared itself: an iPhone empties a page nobody has tapped for seven days
 // (webkit.org/tracking-prevention). What comes back is checked field by field, as a link is, because a file can come
 // from anyone. No React, so copy.test.ts can run it.
 
+import { readDone, type Done } from "../blind/trial";
 import { readBody } from "../swing/read-kept";
 import type { Kept, Side } from "../swing/store";
 import { INKS, TOOLS, keepIn, type Mark, type Point } from "./frame";
@@ -13,7 +14,9 @@ import { SLOTS, type Slot, type Still } from "./stills";
 export type Owned = { id: string; slot: Slot; still: Still };
 /** One video's body check, and whose it is. */
 export type OwnedBody = { id: string; side: Side; kept: Kept };
-export type Copied = { store: Store; stills: Owned[]; bodies: OwnedBody[] };
+/** A blind check, and whose it is. */
+export type OwnedBlind = { id: string; done: Done };
+export type Copied = { store: Store; stills: Owned[]; bodies: OwnedBody[]; blind: OwnedBlind[] };
 
 const MOST_BYTES = 300_000_000;
 const MOST_SIDE = 4096;
@@ -28,10 +31,10 @@ async function toText(image: Blob): Promise<string> {
 }
 
 /** The file's text. Made-up players are left out. */
-export async function writeCopy(store: Store, stills: readonly Owned[], checks: readonly OwnedBody[] = []): Promise<string> {
+export async function writeCopy(store: Store, stills: readonly Owned[], checks: readonly OwnedBody[] = [], blind: readonly OwnedBlind[] = []): Promise<string> {
   const pictures = await Promise.all(stills.map(async ({ id, slot, still }) => ({ id, slot, ...still, image: await toText(still.image) })));
   const bodies = await Promise.all(checks.map(async ({ id, side, kept }) => ({ id, side, body: kept.body, frame: await toText(kept.frame), left: kept.left })));
-  return JSON.stringify({ ghost: "players", coach: store.coach, plans: store.plans.filter((p) => !p.sample), ...(store.teams ? { teams: store.teams } : {}), pictures, ...(bodies.length ? { bodies } : {}) });
+  return JSON.stringify({ ghost: "players", coach: store.coach, plans: store.plans.filter((p) => !p.sample), ...(store.teams ? { teams: store.teams } : {}), pictures, ...(bodies.length ? { bodies } : {}), ...(blind.length ? { blind } : {}) });
 }
 
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -75,6 +78,12 @@ function readCheck(v: unknown): OwnedBody[] {
   return typeof o.id === "string" && (o.side === "before" || o.side === "after") && body && frame ? [{ id: o.id, side: o.side, kept: { body, frame, ...left } }] : [];
 }
 
+function readBlind(v: unknown): OwnedBlind[] {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const done = readDone(o.done);
+  return typeof o.id === "string" && done ? [{ id: o.id, done }] : [];
+}
+
 /** What is in a copy, or null when the file isn't one. */
 export async function readCopy(file: Blob): Promise<Copied | null> {
   if (file.size > MOST_BYTES) return null;
@@ -88,7 +97,7 @@ export async function readCopy(file: Blob): Promise<Copied | null> {
   if (v?.ghost !== "players") return null;
   const store = parseStore(JSON.stringify({ coach: v.coach, plans: v.plans, teams: v.teams }));
   const known = (o: { id: string }) => Boolean(planOf(store, o.id));
-  return { store, stills: list(v.pictures).flatMap(readPicture).filter(known), bodies: list(v.bodies).flatMap(readCheck).filter(known) };
+  return { store, stills: list(v.pictures).flatMap(readPicture).filter(known), bodies: list(v.bodies).flatMap(readCheck).filter(known), blind: list(v.blind).flatMap(readBlind).filter(known) };
 }
 
 /** Two copies of one player: every count from both, this browser's words where it has some, and ended if either is. */

@@ -232,6 +232,8 @@ test("the address picks the screen", () => {
   assert.deepEqual(to("#/p/abcd1234/result/after"), { to: "card", id: "abcd1234", pick: "after" });
   assert.deepEqual(to("#/p/abcd1234/result/x"), { to: "card", id: "abcd1234" });
   assert.deepEqual(to("#/p/abcd1234/reply"), { to: "reply", id: "abcd1234" });
+  assert.deepEqual(to("#/p/abcd1234/blind"), { to: "blind", id: "abcd1234" });
+  assert.deepEqual(to("#/blind"), { to: "blind" });
   assert.deepEqual(to("#/p/abcd1234/edit"), { to: "new", edit: "abcd1234" });
   assert.deepEqual(to("#/p/abcd1234/count/retest/other"), { to: "count", id: "abcd1234", kind: "retest", other: true });
   assert.deepEqual(to("#/p/abcd1234/count/zz"), { to: "count", id: "abcd1234", kind: "practice", other: false });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bodyOf } from "../swing/body";
 import { LM, METRICS, type Pose, type Spot3 } from "../swing/measure";
+import type { Done } from "../blind/trial";
 import { bring, copyDue, readCopy, writeCopy, type Owned, type OwnedBody } from "./copy";
 import { DAY_MS, EMPTY_STORE, planOf, type Store } from "./plan";
 import { samplePlans } from "./sample";
@@ -123,6 +124,19 @@ test("a copy saved before body checks existed still opens", async () => {
   assert.equal(bodies.length, 1);
   const back = await readCopy(new Blob([JSON.stringify(old)]));
   assert.deepEqual([back?.stills.length, back?.bodies], [1, []]);
+});
+
+test("a blind check comes back as it was, one that was changed doesn't, and an older copy still opens", async () => {
+  const done: Done = { at: NOW, cue: "Racket up early", picks: ["new", "new", null, "old", "new", "new", "new"], told: false, videos: ["1.2", "3.4"] };
+  const text = await writeCopy(store, [], [], [{ id: "sample05", done }]);
+  assert.deepEqual((await readCopy(new Blob([text])))!.blind, [{ id: "sample05", done }]);
+  const file = JSON.parse(text), [good] = file.blind;
+  for (const bad of [null, { ...good, id: "nobody1" }, { ...good, done: null }, { ...good, done: { ...done, picks: ["<b>"] } }]) {
+    assert.deepEqual((await readCopy(new Blob([JSON.stringify({ ...file, blind: [bad] })])))!.blind, []);
+  }
+  const { blind, ...old } = file;
+  assert.equal(blind.length, 1);
+  assert.deepEqual((await readCopy(new Blob([JSON.stringify(old)])))!.blind, []);
 });
 
 test("the page asks for a copy once a week's work is in this browser alone, and not before", () => {

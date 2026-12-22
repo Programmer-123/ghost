@@ -129,7 +129,7 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
 }
 
 /** Said before a download this big, until the phone has it. `reads` is how many clips have been read on this visit. */
-function DownloadNote({ reads }: { reads: number }) {
+export function DownloadNote({ reads }: { reads: number }) {
   const [ready, setReady] = useState(true);
   useEffect(() => {
     let live = true;
@@ -150,7 +150,7 @@ function DownloadNote({ reads }: { reads: number }) {
 // ---- one video ------------------------------------------------------------------------------------------------------
 
 const mb = (bytes: number) => Math.round(bytes / 1e6);
-function stepWords(s: Step | null): string {
+export function stepWords(s: Step | null): string {
   if (!s) return "Starting";
   if (s.stage === "wait") return "Waiting for the other video";
   if (s.stage === "listen") return "Finding each hit by its sound";

@@ -3,10 +3,12 @@
 // One player, for the coach: what to do next first, then every count, then the plan as the player sees it.
 
 import { useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, CalendarCheck, FileText, Grid3x3, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarCheck, EyeOff, FileText, Grid3x3, Pencil, PersonStanding, Share2, Trash2, Video } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
+import { useBlind } from "../blind/kept";
+import { rowWords } from "../blind/words";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, stateOf, tapped, type Count, type Kind, type Lesson, type Plan, type Store } from "./plan";
 import { PracticeSteps } from "./practice-view";
@@ -16,6 +18,7 @@ import { STATE_WORDS, VERDICT_WORDS, countWords, day, lineFor, nextWords, nudge,
 export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCount }: { plan: Plan; /** Where a set left half done is kept. */ store: Store; now: number; /** Counts that have just come in from their link. */ news: number; onPlan: (p: Plan) => void; onDrop: () => void; /** One count taken out. */ onDropCount: (c: Count) => void }) {
   const [sure, setSure] = useState(false);
   const link = useLink();
+  const blind = useBlind(plan.id);
   const state = stateOf(plan, now);
   const o = outcome(plan);
   const result = o && (state === "waiting" || state === "done"); // the result is what the top of the page is about
@@ -155,6 +158,10 @@ export function PlayerScreen({ plan, store, now, news, onPlan, onDrop, onDropCou
           )}
           <Tool href={`${here}/swing`} icon={<PersonStanding />} title="Body check">
             Compare a swing from before with one from after. Being tested
+          </Tool>
+          <Tool href={`${here}/blind`} icon={<EyeOff />} title="Blind check">
+            {rowWords(blind)}
+            {!blind && ". Being tested"}
           </Tool>
           {plan.remote && (state === "start" || state === "retest") && (
             <Tool href={`${here}/count/${state === "start" ? "first" : "retest"}`} icon={<Grid3x3 />} title={begin(state === "start" ? "first" : "retest", `Count ${TEST_BALLS} with them`)}>

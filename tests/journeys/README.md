@@ -22,11 +22,11 @@ It ends with 0 when all of it passed. A journey that fails says which words it w
 |---|---|
 | coach | A player is set up, 40 balls counted (with an undo, and a reload half way), the link sent, practice sent back and added once, the re-test counted two weeks on, and the result opened by a friend |
 | old links | Every kind of link, every saved player and a half-done count from 22 Dec 2026 still open, with the same numbers |
-| a copy | A saved copy from 22 Dec 2026 comes back on a new phone |
+| a copy | A blind check that was kept still shows its result, and a saved copy from 22 Dec 2026 comes back on a new phone |
 | team | One link, two players on their own phones, both counts on the captain's list once, the re-test after 15 days |
 | a shared phone | Two people on one phone, and one name taken off it completely |
 | film | Three balls found by their sound in a video, marked, and kept as a count |
-| body check | The swing is found, its picture isn't black, and the body was read |
+| body check | The swing is found, its picture isn't black, and the body was read. The blind check cuts the same swing out |
 | pages | Every page opens at two widths, and nothing the front page links to is missing |
 | address | The page says what it may load, its scripts are there, and a script that has gone answers "gone" |
 

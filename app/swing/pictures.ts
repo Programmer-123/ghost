@@ -40,13 +40,14 @@ export type Plan = {
   poses: () => Pose[];
 };
 
-type Clip = { hits: readonly number[]; fps: number; seconds: number; aspect: number; /** Without it every picture is read. */ hand?: Hand };
+type Clip = { hits: readonly number[]; fps: number; seconds: number; aspect: number; /** Without it every picture is read. */ hand?: Hand; /** The pictures laid out round each hit, ms from it, when they aren't for a number. */ moments?: readonly number[] };
 
-export function planFor({ hits, fps, seconds, aspect, hand }: Clip): Plan {
+export function planFor({ hits, fps, seconds, aspect, hand, moments }: Clip): Plan {
   const frame = 1000 / fps, step = Math.max(frame, 1000 / READ_RATE);
   const timeOf = (k: number) => (k + 0.5) * frame;
   const inClip = (k: number) => k >= 0 && k * frame < seconds * 1000;
   const rounds = hits.map((h) => {
+    if (moments) return [...new Set(moments.map((m) => Math.floor((h + m) / frame)))].filter(inClip).sort((a, b) => a - b);
     const want = new Set<number>(), k = Math.floor(h / frame); // the picture showing when the ball was hit
     for (const d of [-1, 0, 1]) want.add(k + d);
     for (let t = h - BEFORE_MS; t <= h + AFTER_MS; t += step) want.add(Math.floor(t / frame));

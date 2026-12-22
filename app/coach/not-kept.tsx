@@ -20,7 +20,7 @@ export function NotKept({ className }: { className?: string }) {
   }, [what]);
   if (!what) return null;
   const refused = what.split(" ");
-  const coach = refused.includes(PLANS_KEY); // a player's own phone has a count to send, and no copy to save
+  const coach = refused.includes(PLANS_KEY) || refused.includes("blind"); // a player's own phone has a count to send, and no copy to save
   const pictures = refused.every((r) => r === "pictures" || r === "checks");
   return (
     <div role="alert" className={className}>

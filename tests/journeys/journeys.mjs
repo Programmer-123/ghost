@@ -9,6 +9,7 @@ const OLD = JSON.parse(await readFile(new URL("old-links.json", import.meta.url)
 const saved = Object.fromEntries(Object.entries(OLD.saved).map(([k, v]) => [k, typeof v === "string" ? JSON.parse(v) : v]));
 const PLANS = "ghost.coach.plans.v1";
 const MINE = "ghost.coach.mine.v1";
+const BLIND = "ghost.coach.blind.v1";
 const START = Date.UTC(2026, 11, 28, 10);
 
 const counts = (store, name) => store.plans.find((p) => p.player === name)?.counts.map((c) => `${c.hit}/${c.of}`);
@@ -160,7 +161,13 @@ export const JOURNEYS = {
 
   /** A copy of the coach's players, saved to a file and brought back on a new phone. */
   async "a copy"({ phone, small }) {
-    const coach = await phone("coach", { at: OLD.now, saved: saved, small });
+    // A blind check kept for Maya: nine of ten, and one pair that looked the same.
+    const picks = [...Array(9).fill("new"), "old", null];
+    const coach = await phone("coach", { at: OLD.now, saved: { ...saved, [BLIND]: { oldcourt: { at: OLD.now, cue: "Racket up early", picks, told: false, videos: ["1.2", "3.4"] } } }, small });
+    await coach.open("#/p/oldcourt/blind");
+    await coach.says("The change shows.");
+    await coach.says(/^1 pair you couldn.t tell apart/);
+    await coach.look();
     await coach.open("#/players");
     const fresh = await phone("new phone", { at: OLD.now, small });
     await fresh.open("#/players");
@@ -288,13 +295,20 @@ export const JOURNEYS = {
     assert.ok(light > 25, `the picture of the swing is black (${light.toFixed(1)} of 255)`);
     await p.says(/^1 swing$/);
     await p.look();
+    // The blind check asks the same tracker for the player's outline too. One swing is too few to pick from, and it says so.
+    await p.open("#/blind");
+    await p.page.locator("input[type=file]").first().setInputFiles(body);
+    const ready = p.page.getByText(/^1 swing ready$/);
+    await ready.or(p.page.getByRole("alert")).first().waitFor({ timeout: 150_000 });
+    assert.equal(await ready.count(), 1, `the blind check said: ${(await p.page.getByRole("alert").allInnerTexts()).join(" ")}`);
+    await p.look();
   },
 
   /** Every page a visitor can reach, at the size of the smallest phone and of this one. */
   async pages({ phone, base }) {
     const [p, tiny] = await Promise.all([phone("visitor"), phone("small phone", { small: true })]);
     for (const v of [p, tiny]) {
-      for (const to of ["", "#/new", "#/new-team", "#/film", "#/filming", "#/swing", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
+      for (const to of ["", "#/new", "#/new-team", "#/film", "#/filming", "#/swing", "#/blind", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
     }
     // The made-up player always says so.
     await p.open("");

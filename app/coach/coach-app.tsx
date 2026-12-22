@@ -34,6 +34,7 @@ import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
 import { dropStills, getStill, isLatest, putStill } from "./stills";
+import { dropBlind } from "../blind/kept";
 import { LOOSE, dropBodies } from "../swing/store";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
 import { askWords, capital, coachName, planMessage, shotWords, sportOf, who } from "./words";
@@ -43,14 +44,16 @@ const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: No
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
 
+const BlindCheck = lazy(() => import("../blind/blind-check").then((m) => ({ default: m.BlindCheck })).catch(() => ({ default: NotLoaded })));
 const Filming = lazy(() => import("../filming/filming").then((m) => ({ default: m.Filming })).catch(() => ({ default: NotLoaded })));
 const ReportScreen = lazy(() => import("./report-page").then((m) => ({ default: m.ReportScreen })).catch(() => ({ default: NotLoaded })));
 
-/** Everything this browser keeps in pictures for these players goes with them: the swings and the body checks. */
+/** Everything else this browser keeps for these players goes with them: the swings, the body checks and the blind ones. */
 const dropKept = (gone: readonly Plan[]) => {
   const ids = gone.map((p) => p.id);
   void dropStills(ids);
   void dropBodies(ids);
+  dropBlind(ids);
 };
 
 /** The page has been replaced since this phone opened it, or the signal went. */
@@ -150,6 +153,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         </Suspense>
       );
     }
+    if (route.to === "blind" && !route.id) return <Suspense><BlindCheck id={LOOSE} player="" cue="" back={{ href: "#", label: "Back" }} /></Suspense>;
     if (route.to === "gone") return <Gone />;
     if (route.to === "result") return opened ? <ResultLink plan={opened} /> : <BadLink />;
     if (route.to === "join") {
@@ -222,6 +226,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         </Suspense>
       );
     }
+    if (plan && route.to === "blind") return <Suspense><BlindCheck key={plan.id} id={plan.id} player={plan.player} hand={plan.hand} cue={plan.cue} back={{ href: `#/p/${plan.id}`, label: who(plan) }} /></Suspense>;
     if (plan && route.to === "report") {
       return (
         <Suspense>
