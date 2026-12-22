@@ -21,7 +21,7 @@ export const PAGES: Record<PageId, Card> = {
   front: {
     path: "",
     title: "Regroove: is your practice working?",
-    about: "Pick one thing to fix. Count how many shots go in now, and again in two weeks. See if it moved, or if it's probably luck.",
+    about: "Pick one thing to fix. Count how many shots go in now, and again in two weeks. See if it moved, or if it could just be luck.",
     picture: "preview.png",
     art: "Is your|practice|*working?*",
   },
