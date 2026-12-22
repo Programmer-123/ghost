@@ -282,7 +282,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         </Suspense>
       );
     }
-    if (plan && route.to === "reply") return <Reply key={plan.id} plan={plan} onPlan={(p) => setStore(putPlan(store, reworded(plan, p, clock())))} />;
+    if (plan && route.to === "reply") return <Reply key={plan.id} plan={plan} plans={store.plans} onPlan={(p) => setStore(putPlan(store, reworded(plan, p, clock())))} />;
     if (plan && route.to === "count") return <CoachCount key={hash} plan={plan} kind={route.kind} other={route.other} store={store} onStore={setStore} />;
     if (plan) {
       return (

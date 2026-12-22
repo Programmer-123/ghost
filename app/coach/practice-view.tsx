@@ -2,16 +2,19 @@
 
 // Practice between lessons, on both phones: what the player does next and why, and the coach's say over it.
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button, Input } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { Aim, Label, LinkButton, SendBox } from "./bits";
+import { libraryOf } from "./cues";
+import { drillNow, drillsIn, others, type Drill } from "./drills";
+import { useCards } from "./faults";
 import { FIELD } from "./fix-fields";
 import { LIMITS, PRACTICE_BALLS, TEST_BALLS, clean, clock, encode, type Plan } from "./plan";
 import { AS_SET, STEPS, practiceNow, setStep, type Now, type Step } from "./practice";
-import { coachWhy, forCoach, stepAim, stepMessage, stepWords, toldNow, whyWords } from "./practice-words";
+import { coachWhy, drillMessage, forCoach, stepAim, stepMessage, stepWords, toldNow, whyWords } from "./practice-words";
 import { useLink } from "./use-page";
 import { who } from "./words";
 
@@ -20,8 +23,8 @@ export function NextPractice({ plan, now }: { plan: Plan; now: Now }) {
   const { name, how } = toldNow(plan, now);
   const aim = stepAim(plan, now.step);
   const rows: [string, string][] = [
-    ["Start", "10 easy balls, thinking only of the words at the top."],
-    ["Then", `30 balls like this. ${how}${plan.drill ? " Use your drill." : ""}`],
+    plan.drill ? ["Drill", plan.drill] : ["Start", "10 easy balls, thinking only of the words at the top."],
+    ["Then", `30 balls like this. ${how}`],
     ["Count", `The next ${PRACTICE_BALLS}, done the same way.`],
   ];
   return (
@@ -56,7 +59,8 @@ export function PracticeSteps({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) 
   const now = practiceNow(plan);
   const link = useLink();
   const [picked, setPicked] = useState<Step | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<"step" | "drill" | null>(null);
+  const drills = useDrills(plan);
   if (!plan.practice) {
     return (
       <Shell>
@@ -79,7 +83,7 @@ export function PracticeSteps({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) 
         <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">{told.how}</p>
         <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">{coachWhy(plan, now)}</p>
       </div>
-      {saved && picked === null && <SendBox text={stepMessage(plan, link("plan", encode(plan)))} label={`Send it to ${who(plan)}`} />}
+      {saved && picked === null && <SendBox text={(saved === "drill" ? drillMessage : stepMessage)(plan, link("plan", encode(plan)))} label={`Send it to ${who(plan)}`} />}
       {picked === null ? (
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setPicked(now.step)}>
@@ -95,12 +99,25 @@ export function PracticeSteps({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) 
         <Pick
           plan={plan}
           step={picked}
+          from={drills.now}
           onStep={setPicked}
           onCancel={() => setPicked(null)}
           onSave={(hold, own) => {
             onPlan(setStep(plan, clock(), picked, { hold, own }));
             setPicked(null);
-            setSaved(true);
+            setSaved("step");
+          }}
+        />
+      )}
+      {picked === null && now.why !== "ask-done" && (
+        <Drills
+          others={drills.others}
+          open={asks}
+          onUse={(drill) => {
+            // Back with the coach: the step starts again with the new drill, so its counts are the ones that decide.
+            const next = { ...plan, drill };
+            onPlan(asks ? setStep(next, clock(), now.step, { hold: false, own: plan.practice?.step === now.step ? (plan.practice.own ?? "") : "" }) : next);
+            setSaved("drill");
           }}
         />
       )}
@@ -113,6 +130,44 @@ export function PracticeSteps({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) 
   );
 }
 
+/** The drills for this player's fix, once they are read: the one they have, if it's from the list, and the others. */
+function useDrills(plan: Plan): { now: Drill | undefined; others: readonly Drill[] } {
+  const cards = useCards(plan.aim);
+  const library = libraryOf(plan.aim);
+  const [read, setRead] = useState<{ library: string; all: readonly Drill[] } | null>(null);
+  useEffect(() => {
+    if (!library) return;
+    let here = true;
+    drillsIn(library).catch(() => []).then((all) => here && setRead({ library, all }));
+    return () => {
+      here = false;
+    };
+  }, [library]);
+  const all = read?.library === library ? read.all : [];
+  return { now: drillNow(all, plan), others: cards ? others(all, plan, cards) : [] };
+}
+
+/** Another way to practise the same fix, one tap each. */
+function Drills({ others: list, open, onUse }: { others: readonly Drill[]; open: boolean; onUse: (drill: string) => void }) {
+  if (list.length === 0) return null;
+  return (
+    <details open={open || undefined} className="border-t pt-1">
+      <summary className="cursor-pointer py-2.5 text-[15.5px]">Try another drill for this fix</summary>
+      <p className="pb-2 text-[14px] leading-relaxed text-(--soft)">Drills coaches teach, in our words. No coach has checked these for us, so read one before you use it.</p>
+      <ul className="flex flex-col">
+        {list.map((d) => (
+          <li key={d.drill} className="flex flex-col items-start gap-2.5 border-t py-3.5">
+            <p className="text-[15px] leading-relaxed text-pretty">{d.drill}</p>
+            <Button variant="outline" aria-label={`Use this drill: ${d.drill}`} onClick={() => onUse(d.drill)}>
+              Use this
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <section aria-label="Practice between lessons" className="flex flex-col gap-4">
@@ -122,10 +177,12 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Pick({ plan, step, onStep, onCancel, onSave }: { plan: Plan; step: Step; onStep: (s: Step) => void; onCancel: () => void; onSave: (hold: boolean, own: string) => void }) {
+function Pick({ plan, step, from, onStep, onCancel, onSave }: { plan: Plan; step: Step; /** The drill they have, when it's from the list. */ from: Drill | undefined; onStep: (s: Step) => void; onCancel: () => void; onSave: (hold: boolean, own: string) => void }) {
   const [hold, setHold] = useState(Boolean(plan.practice?.hold));
   const [own, setOwn] = useState(plan.practice?.own ?? "");
   const id = useId();
+  // Only what goes with the drill they have: "a little faster" means nothing without it.
+  const way = step === 0 ? from?.easier : step === 4 ? from?.harder : "";
   return (
     <form
       className="flex flex-col gap-4"
@@ -149,6 +206,11 @@ function Pick({ plan, step, onStep, onCancel, onSave }: { plan: Plan; step: Step
       <div className="flex flex-col gap-2">
         <label htmlFor={`${id}-own`} className="text-[15px]">Say it your way, if you like</label>
         <Input id={`${id}-own`} value={own} maxLength={LIMITS.step} autoComplete="off" placeholder={stepWords(plan, step).how} className={FIELD} onChange={(e) => setOwn(e.target.value)} />
+        {way && own !== way && (
+          <button type="button" onClick={() => setOwn(way)} className="min-h-11 py-1.5 text-left text-[14px] leading-relaxed text-(--soft) hover:text-foreground">
+            From their drill: {way} <span className="text-(--ghost)">Use it</span>
+          </button>
+        )}
       </div>
       <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px]">
         <input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} className="size-4 shrink-0 accent-(--ghost)" />
