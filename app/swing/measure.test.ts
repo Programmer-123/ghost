@@ -66,6 +66,61 @@ test("too few readable swings say why instead of a number", () => {
   assert.equal(knee.why, "plane");
 });
 
+/** The pictures the page reads round a hit: 30 a second from 1 s before to 0.1 s after, and the hit's two neighbours. */
+const asRead = (poses: Pose[], hit: number) => poses.filter((q, i) => (q.t >= hit - 1005 && q.t <= hit + 105 && i % 2 === 0) || Math.abs(q.t - hit) < 20);
+/** The same player `size` times as big in the picture: nearer the camera. */
+const bigger = (poses: Pose[], size: number) => poses.map((q) => ({ ...q, p: q.p.map((s) => ({ ...s, x: 0.5 + (s.x - 0.5) * size, y: 0.95 + (s.y - 0.95) * size })) }));
+const later = (poses: Pose[], ms: number) => poses.map((q) => ({ ...q, t: q.t + ms }));
+
+test("a swing is measured from its own pictures only, however near the next hit is in the list or in time", () => {
+  const first = asRead(player({ t0: 1200 }), 1200);
+  const alone = readSwing(first, 1200, "right", 1)!;
+  for (const gap of [1500, 3000]) {
+    // The next swing, and the one before, are played twice as near the camera, so any picture of theirs changes the leg.
+    const next = later(bigger(asRead(player({ t0: 1200 }), 1200), 2), gap), last = later(bigger(asRead(player({ t0: 1200 }), 1200), 2), -gap);
+    const both = readSwing([...last, ...first, ...next], 1200, "right", 1, [1200 - gap, 1200, 1200 + gap])!;
+    assert.deepEqual(both, alone);
+  }
+  assert.ok(alone.values.ahead !== undefined);
+});
+
+test("two hits so close that their pictures mix: the first swing's pictures aren't the second's look back", () => {
+  // The hand is up all through the first swing's build-up and down for the second's, whose hit is 0.6 s later.
+  const poses = player({ t0: 1000 });
+  for (const q of poses) {
+    const up = q.t < 1050;
+    q.p[LM.rWrist] = { ...q.p[LM.rWrist], y: up ? 0.2 : q.t < 1500 ? 0.5 : 0.3 };
+  }
+  const told = readSwing(poses, 1600, "right", 1, [1000, 1600])!;
+  assert.ok(told.values.ready! <= 120, String(told.values.ready));
+  // And with the hand up throughout, the look back stops where the last swing ended.
+  for (const q of poses) q.p[LM.rWrist] = { ...q.p[LM.rWrist], y: 0.2 };
+  assert.ok(readSwing(poses, 1600, "right", 1, [1000, 1600])!.values.ready! <= 475 + 1);
+});
+
+test("a missing picture beside the hit is a reason, not another moment's picture", () => {
+  const poses = player().filter((q) => !(q.t > 1000 + 5 && q.t < 1100));
+  const r = readSwing(poses, 1000, "right", 1)!;
+  assert.equal(r.values.knee, undefined);
+  assert.equal(r.why.knee, "unseen");
+  // The hit's own picture missing, with the nearest one far off: no swing at all.
+  assert.equal(readSwing(player().filter((q) => Math.abs(q.t - 1000) > 45), 1000, "right", 1), null);
+});
+
+test("only the pictures a number needs are looked at, and the leg only when contact in front could be read", () => {
+  const touched = (poses: Pose[]) => {
+    const seen: number[] = [];
+    readSwing(poses.map((q) => ({ get p() { seen.push(q.t); return q.p; }, t: q.t, w: q.w })), 1000, "right", 1);
+    return [...new Set(seen)].sort((a, b) => a - b);
+  };
+  const down = player();
+  for (const q of down) q.p[LM.rWrist] = { ...q.p[LM.rWrist], y: Math.abs(q.t - 1000) < 40 ? 0.45 : 0.7 };
+  const all = touched(down).filter((t) => t > 1000);
+  assert.ok(Math.max(...all) <= 1125);
+  for (const q of down) q.p[LM.lAnkle] = { ...q.p[LM.lAnkle], v: 0.1 };
+  assert.ok(touched(down).filter((t) => t > 1000).length < all.length);
+});
+
 const swingsWith = (knees: number[]) => knees.map((knee) => readSwing(player({ knee }), 1000, "right", 1)!);
 
 test("the same player twice is no change, and a big shift is", () => {
@@ -124,12 +179,12 @@ test("the drawn swing carries its own pictures round the hit, uneven gaps and al
   assert.ok(m.every((q) => q.points.length === 33 && q.points.every((s) => Number(s.x.toFixed(4)) === s.x && Number(s.v.toFixed(2)) === s.v)));
 });
 
-test("a body kept before the motion was added, or with one picture, still reads and lines up", () => {
-  const hitOnly = [0, 3000, 6000].flatMap((later) => player().filter((q) => Math.abs(q.t - 1000) < 5).map((q) => ({ ...q, t: q.t + later })));
-  const one = bodyOf(hitOnly, [1000, 4000, 7000], "right", 1, 60, false);
-  assert.equal(one.shown!.motion, undefined);
-  const old = JSON.parse(JSON.stringify(one)) as typeof one;
+test("a body kept before the motion was added still lines up and compares", () => {
+  const three = [0, 3000, 6000].flatMap((later) => player().map((q) => ({ ...q, t: q.t + later })));
+  const old = JSON.parse(JSON.stringify(bodyOf(three, [1000, 4000, 7000], "right", 1, 60, false))) as ReturnType<typeof bodyOf>;
+  delete old.shown!.motion;
   assert.equal(lineUp(old.shown!.points, old.aspect, old.shown!.forward).length, 33);
+  assert.equal(compare(old.summary, old.summary).some((c) => c.real), false);
 });
 
 test("numbers read the way a coach says them", () => {

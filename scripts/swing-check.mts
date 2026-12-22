@@ -48,7 +48,7 @@ if (what === "clip") {
   const [first, clip, hand, ...others] = rest;
   const hits = hitsOf(clip);
   const files = [first, ...others].map(load);
-  const reads = files.map((f) => hits.map((t) => readSwing(f.poses, t, hand as Hand, f.aspect)).filter((s): s is SwingRead => !!s));
+  const reads = files.map((f) => hits.map((t) => readSwing(f.poses, t, hand as Hand, f.aspect, hits)).filter((s): s is SwingRead => !!s));
   console.log(`${basename(clip)}: ${hits.length} hits heard`);
   [first, ...others].forEach((f, i) => table(basename(f), reads[i]));
   if (reads.length > 1) {
@@ -67,7 +67,7 @@ if (what === "clip") {
   const [aj, ac, bj, bc, hand] = rest;
   const side = (j: string, c: string) => {
     const f = load(j);
-    return f.poses.length ? hitsOf(c).map((t) => readSwing(f.poses, t, hand as Hand, f.aspect)).filter((s): s is SwingRead => !!s) : [];
+    return f.poses.length ? hitsOf(c).map((t, _, hits) => readSwing(f.poses, t, hand as Hand, f.aspect, hits)).filter((s): s is SwingRead => !!s) : [];
   };
   const a = side(aj, ac), b = side(bj, bc);
   table(basename(ac), a);

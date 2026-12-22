@@ -90,8 +90,17 @@ export const OUT_OF_PLANE = 0.5;
 const STEADY: Record<Unit, number> = { deg: 12, leg: 0.12, ms: Infinity };
 /** A forward swing (hand up to the hit) that takes longer than this is slow motion, not a person. */
 export const SLOWEST_SWING_MS = 1500;
-/** Looked back this far for the hand going up. */
-const READY_LOOK_MS = 1500;
+/**
+ * The pictures one hit's numbers may come from, ms before and after it. Always by time and never by place in the list:
+ * the tracker reads a few pictures round each hit, so the next one in the list can be another swing, seconds away.
+ */
+const LOOK_MS = { before: 1500, after: 125 } as const;
+/** The hit's own picture is at most this far from it (half a picture at 15 a second, and a little), ms. */
+const HIT_MS = 40;
+/** The pictures either side of the hit's own are at most this far from it (one picture at 15 a second), ms. */
+const BESIDE_MS = 70;
+/** Where the leg is measured, ms before the hit. On aryan's swings looking further back never found it any longer. */
+const LEG_LOOK_MS = 300;
 
 type V = { x: number; y: number };
 const sub = (a: V, b: V): V => ({ x: a.x - b.x, y: a.y - b.y });
@@ -118,6 +127,16 @@ function flat(pose: Pose, aspect: number): V[] {
 /** Which side's points are the playing arm and which leg is in front. */
 export type Sides = { wrist: number; elbow: number; shoulder: number; hip: number; frontHip: number; frontKnee: number; frontAnkle: number; backAnkle: number };
 
+/**
+ * The pictures that belong to the hit at `t`: within LOOK_MS of it, none from before the last hit was over and none
+ * from after the next one, when `hits` (every hit in the clip, ms) says where those are.
+ */
+export function around(poses: readonly Pose[], t: number, hits: readonly number[] = []): Pose[] {
+  const from = Math.max(t - LOOK_MS.before, ...hits.filter((h) => h < t - HIT_MS).map((h) => h + LOOK_MS.after));
+  const to = Math.min(t + LOOK_MS.after, ...hits.filter((h) => h > t + HIT_MS));
+  return poses.filter((p) => p.t >= from && p.t <= to);
+}
+
 /** Index of the picture nearest a time. */
 export function nearest(poses: readonly Pose[], t: number): number {
   let best = -1, gap = Infinity;
@@ -133,7 +152,9 @@ export function nearest(poses: readonly Pose[], t: number): number {
  * left, or 0 when it is hardly moving across (the camera is in front of or behind the swing).
  */
 export function forwardOf(poses: readonly Pose[], at: number, wrist: number, aspect: number, torso: number): -1 | 0 | 1 {
-  const a = poses[Math.max(0, at - 2)], b = poses[Math.min(poses.length - 1, at + 2)];
+  // Two pictures either side of the hit, or one where the second is missing or belongs to another moment.
+  const beside = (way: -1 | 1) => [2, 1, 0].map((k) => poses[at + way * k]).find((p) => p && Math.abs(p.t - poses[at].t) <= LOOK_MS.after);
+  const a = beside(-1), b = beside(1);
   if (!a || !b || b.t <= a.t) return 0;
   const dx = (b.p[wrist].x - a.p[wrist].x) * aspect, dy = b.p[wrist].y - a.p[wrist].y;
   // Across the picture faster than the hand moves up or down, and by a fair share of a torso a tenth of a second.
@@ -169,8 +190,20 @@ export function outOfPlane(w: readonly Spot3[] | undefined, a: number, b: number
 
 type Reading = { value: number } | { why: Why };
 
-/** One number from one picture. */
-function readOne(id: MetricId, pose: Pose, pts: readonly V[], s: Sides, forward: -1 | 0 | 1, legLength: number): Reading {
+/** Hip to ankle, in frame heights: the longer leg just before and at the hit, because a leg bent towards the camera looks
+ *  short. Only from legs clearly seen; 0 when none was. */
+function legOf(poses: readonly Pose[], t: number, aspect: number): number {
+  let longest = 0;
+  for (const pose of poses) {
+    if (pose.t < t - LEG_LOOK_MS || pose.t > t + LOOK_MS.after) continue;
+    const q = flat(pose, aspect);
+    for (const [h, a] of [[LM.lHip, LM.lAnkle], [LM.rHip, LM.rAnkle]]) if (seenAt(pose, h) && seenAt(pose, a)) longest = Math.max(longest, len(sub(q[h], q[a])));
+  }
+  return longest;
+}
+
+/** One number from one picture. A `leg` number comes in frame heights here; readSwing divides it by the leg. */
+function readOne(id: MetricId, pose: Pose, pts: readonly V[], s: Sides, forward: -1 | 0 | 1): Reading {
   const need = (...ix: number[]) => ix.every((i) => seenAt(pose, i));
   const flatEnough = (...pairs: [number, number][]) => pairs.every(([a, b]) => (outOfPlane(pose.w, a, b) ?? 0) <= OUT_OF_PLANE);
   const shoulderMid = mid(pts[LM.lShoulder], pts[LM.rShoulder]), hipMid = mid(pts[LM.lHip], pts[LM.rHip]);
@@ -198,8 +231,8 @@ function readOne(id: MetricId, pose: Pose, pts: readonly V[], s: Sides, forward:
     }
     case "ahead": {
       if (!forward) return { why: "view" };
-      if (!need(s.wrist, s.frontAnkle) || !(legLength > 0)) return { why: "unseen" };
-      return { value: ((pts[s.wrist].x - pts[s.frontAnkle].x) * forward) / legLength };
+      if (!need(s.wrist, s.frontAnkle)) return { why: "unseen" };
+      return { value: (pts[s.wrist].x - pts[s.frontAnkle].x) * forward };
     }
     case "ready":
       return { why: "view" }; // read across time, in readyOf
@@ -210,7 +243,7 @@ function readOne(id: MetricId, pose: Pose, pts: readonly V[], s: Sides, forward:
 export function readyOf(poses: readonly Pose[], at: number, s: Sides, aspect: number): Reading {
   const t0 = poses[at].t;
   let first: number | null = null, unseen = 0, looked = 0;
-  for (let i = at; i >= 0 && poses[i].t >= t0 - READY_LOOK_MS; i -= 1) {
+  for (let i = at; i >= 0 && poses[i].t >= t0 - LOOK_MS.before; i -= 1) {
     looked += 1;
     const pose = poses[i];
     if (!seenAt(pose, s.wrist) || !seenAt(pose, s.shoulder)) { unseen += 1; continue; }
@@ -234,22 +267,20 @@ export type SwingRead = {
 };
 
 /**
- * Read one swing, given the clip's pictures round it (in time order), the moment of the hit (ms), the playing hand and
- * the frame's width over its height.
+ * Read one swing, given the clip's pictures (in time order), the moment of the hit (ms), the playing hand, the frame's
+ * width over its height, and every hit in the clip, so that no picture of another swing is used. A picture's points are
+ * only looked at when a number needs them.
  */
-export function readSwing(poses: readonly Pose[], t: number, hand: Hand, aspect: number): SwingRead | null {
-  const at = nearest(poses, t);
-  if (at < 0 || Math.abs(poses[at].t - t) > 80) return null;
+export function readSwing(clip: readonly Pose[], t: number, hand: Hand, aspect: number, hits: readonly number[] = []): SwingRead | null {
+  const poses = around(clip, t, hits), at = nearest(poses, t);
+  if (at < 0 || Math.abs(poses[at].t - t) > HIT_MS) return null;
   const pts = flat(poses[at], aspect), torso = torsoOf(pts);
   if (!(torso > 0.02)) return null;
   const wrist = hand === "right" ? LM.rWrist : LM.lWrist;
   const forward = forwardOf(poses, at, wrist, aspect, torso);
   const s = sidesOf(hand, pts, forward);
-  // The longer leg over the swing, because a leg bent towards the camera looks short.
-  const legLength = Math.max(...poses.slice(Math.max(0, at - 15), at + 15).map((p) => {
-    const q = flat(p, aspect);
-    return Math.max(len(sub(q[LM.lHip], q[LM.lAnkle])), len(sub(q[LM.rHip], q[LM.rAnkle])));
-  }));
+  const t0 = poses[at].t, beside = [poses[at - 1], poses[at + 1]];
+  let leg: number | null = null;
   const values: SwingRead["values"] = {}, why: SwingRead["why"] = {};
   for (const m of METRICS) {
     if (m.id === "ready") {
@@ -258,18 +289,22 @@ export function readSwing(poses: readonly Pose[], t: number, hand: Hand, aspect:
       continue;
     }
     // The hit's picture and its neighbours: all must read, and agree, or the swing is left out of this number.
-    const near = [at - 1, at, at + 1].filter((i) => i >= 0 && i < poses.length);
-    const got = near.map((i) => readOne(m.id, poses[i], flat(poses[i], aspect), s, forward, legLength));
+    const got = [beside[0], poses[at], beside[1]].map((p): Reading => (p && Math.abs(p.t - t0) <= BESIDE_MS ? readOne(m.id, p, flat(p, aspect), s, forward) : { why: "unseen" }));
     const bad = got.find((g): g is { why: Why } => "why" in g);
     if (bad) { why[m.id] = bad.why; continue; }
-    const vs = got.map((g) => (g as { value: number }).value);
-    if (vs.length < 3) { values[m.id] = vs[near.indexOf(at)]; continue; }
-    const line = (vs[0] + vs[2]) / 2;
+    let vs = got.map((g) => (g as { value: number }).value);
+    if (m.unit === "leg") {
+      leg ??= legOf(poses, t0, aspect);
+      if (!(leg > 0)) { why[m.id] = "unseen"; continue; }
+      vs = vs.map((v) => v / leg!);
+    }
+    // Where the hit would sit on a straight line between its two neighbours, which needn't be evenly spaced.
+    const line = vs[0] + ((vs[2] - vs[0]) * (t0 - beside[0].t)) / (beside[1].t - beside[0].t);
     if (Math.abs(vs[1] - line) > STEADY[m.unit]) { why[m.id] = "wobble"; continue; }
     // Half the hit's own picture, half its neighbours' line: steadier, and still centred on the hit.
     values[m.id] = (vs[1] + line) / 2;
   }
-  return { t: poses[at].t, forward, values, why };
+  return { t: t0, forward, values, why };
 }
 
 /** Where the hits are when the clip has no sound to go on: the playing hand's fastest moments, at least `apart` ms apart. */
