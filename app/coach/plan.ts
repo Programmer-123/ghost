@@ -14,6 +14,8 @@ import { FIX_IDS, fixOf, type FixId } from "./fixes";
 export const PLANS_KEY = "ghost.coach.plans.v1";
 /** Where the film counter keeps the balls marked in a video, so a page that closes loses nothing. */
 export const FILM_KEY = "ghost.film.kept.v1";
+/** How hard the film counter listened to each of those videos. */
+export const EARS_KEY = "ghost.film.ears.v1";
 export const DAY_MS = 86_400_000;
 /** Balls in the first count and the re-test, and in a practice count. */
 export const TEST_BALLS = 40;

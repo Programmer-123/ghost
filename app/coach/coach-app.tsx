@@ -30,7 +30,7 @@ import { Record } from "./record-page";
 import { Remember } from "./remember";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, isTeam, lastOf, membersOf, needsYou, parseRoute, planOf, putPlan, putTeam, refresh, sameAim, stateOf, tapped, teamsOf, dropPlayer, FILM_KEY, verdict, plansOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, isTeam, lastOf, membersOf, needsYou, parseRoute, planOf, putPlan, putTeam, refresh, sameAim, stateOf, tapped, teamsOf, dropPlayer, EARS_KEY, FILM_KEY, verdict, plansOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { samplePlans } from "./sample";
 import { countIn, isLive, sessionOf, turnUp } from "./session";
 import { SessionScreen } from "./session-screen";
@@ -287,7 +287,7 @@ export function CoachApp() {
 function forget(mine: Store, onMine: (s: Store) => void, p: Plan) {
   onMine(dropPlayer(mine, p));
   try {
-    window.localStorage.removeItem(FILM_KEY);
+    for (const key of [FILM_KEY, EARS_KEY]) window.localStorage.removeItem(key);
   } catch {
     // Nothing is kept in a browser that won't let us look.
   }
