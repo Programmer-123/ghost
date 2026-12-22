@@ -939,7 +939,7 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
         (mac / f).parent.mkdir(exist_ok=True)
         (mac / f).write_text(text)
     want = {t: sorted({f[:2] for f in fs}) for t, fs in cloudsync.wanted(mac).items()}
-    assert want == {1: ["v0"], 4: ["v2"], 5: ["v3"], 6: ["v4"]}  # v1 is judged and not needed again
+    assert want == {1: ["v0"], 4: ["v2"], 5: ["v3"], 6: ["v4"], 7: ["v1"]}  # v1 is judged: last
 
     monkeypatch.setattr(cloudsync, "PART", 5000)
     assert cloudsync.pack(mac, packs) == 0

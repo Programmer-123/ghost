@@ -90,7 +90,7 @@ def pack_captions(work: Path, packs: Path) -> None:
 def wanted(work: Path) -> dict[int, list[str]]:
     """Stills by how soon they are needed. 1 the first blind clips, learners and before-and-after pairs; 2 clips from
     the learner search; 3 every other clip labelled fault, fix or both, for the stills checks; 4 clips the first pass kept;
-    5 clips nobody judged; 6 clips it dropped. Other clips Opus has judged are left out."""
+    5 clips nobody judged; 6 clips it dropped; 7 the usable clips Opus has judged already, for manyasks."""
     opus = {r["key"]: r for r in _rows(work / "judged_opus.jsonl")}
     first = {r["key"]: r for r in _rows(work / "judged.jsonl")}
     best = {**first, **opus}
@@ -111,7 +111,9 @@ def wanted(work: Path) -> dict[int, list[str]]:
         elif k in best and best[k].get("usable") and best[k].get("frames_show") in SHOWN:
             tier = 3
         elif k in opus:
-            continue
+            if not opus[k].get("usable"):
+                continue
+            tier = 7  # manyasks asks every usable clip about other coaches' faults
         else:
             tier = 5 if k not in first else 4 if first[k].get("usable") else 6
         sport = SPORTS.index(r["sport"]) if r["sport"] in SPORTS else len(SPORTS)
