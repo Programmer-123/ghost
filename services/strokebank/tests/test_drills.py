@@ -297,6 +297,36 @@ def test_cues_out_leaves_out_moments_already_judged(bank, monkeypatch):
     assert set(dr.CueJudgement.model_fields) <= set(rows[0])
 
 
+def test_cues_out_can_run_while_videos_are_being_read_and_writes_its_file_whole(bank, monkeypatch):
+    read_bank(bank)
+    monkeypatch.setattr(dr, "best_judgements", dict)
+    with (bank / "drills_read.jsonl").open("a") as f:
+        f.write('{"video": "v9", "drills": [{"na')  # another program is half way through writing this line
+    assert dr.cues_out() == 0
+    before = (bank / "cues_text.jsonl").read_text()
+    assert before.count("\n") == 4
+    monkeypatch.setattr(dr.os, "replace", lambda a, b: (_ for _ in ()).throw(OSError("stopped here")))
+    with pytest.raises(OSError):
+        dr.put(bank / "cues_text.jsonl", "half")
+    assert (bank / "cues_text.jsonl").read_text() == before
+
+
+def test_a_long_list_is_cut_so_that_the_same_drill_from_many_coaches_meets(bank, monkeypatch):
+    kinds = ("Volley to yourself above the service line", "Drop a ball and drive it down the wall",
+             "Ghost to the back corner without a ball")
+    monkeypatch.setattr(cl, "GROUP_CHUNK", 4)
+    seen = []
+
+    def ask(system, text, out):
+        seen.append([next(k for k in kinds if k in line) for line in text.splitlines() if any(k in line for k in kinds)])
+        return out(cards=[])
+
+    rows = [{**drill(steps=f"{kinds[i % 3]}. Way {i}", name=kinds[i % 3], fault=f"fault {i}").model_dump(),
+             "key": f"v{i}@0#0", "video": f"v{i}", "channel": f"c{i}"} for i in range(12)]
+    cl.group("squash", "drive", rows, ask, how=drills.DRILLS)
+    assert len(seen) == 3 and all(len(set(part)) == 1 for part in seen)
+
+
 def test_the_drill_cache_is_its_own_file(bank, monkeypatch):
     monkeypatch.setattr(planclaude, "ask", lambda text, out, *a: (out(items=[]), USE))
     cl.Asker(cache="drills_cache.jsonl")("sys", "q", drills.Choices)

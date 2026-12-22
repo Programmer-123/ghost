@@ -43,7 +43,7 @@ from pydantic import BaseModel, Field
 
 from strokebank import cuelibrary as cl
 from strokebank.cuejudge import SPORT_ORDER
-from strokebank.drillread import EXTRAS, SHORT, best_reads, cues_out, lines_in, read, videos
+from strokebank.drillread import EXTRAS, SHORT, best_reads, cues_out, lines_in, put, read, videos
 from strokebank.planclaude import OPUS, PlanLimit
 from strokebank.rows import REPO
 from strokebank.youtube import LABEL, PROVENANCE, WORK
@@ -171,7 +171,8 @@ DRILLS = cl.Recipe(
     lambda c: f"{c['name']} | {c['steps']} | {'; '.join(c['fixes'])} | {c['feel']} | {c['equipment']} | "
               f"{c['safety']} | {c['easier']} | {c['harder']} | {c['target']} | {len(c['members'])}",
     (lambda c: (cl.norm(c["name"]), c["steps"]), lambda c: (cl.norm(c["equipment"]), cl.norm(c["name"])),
-     lambda c: (cl.norm("; ".join(c["fixes"])), c["steps"]), lambda c: cl.norm(c["steps"])), join)
+     lambda c: (cl.norm("; ".join(c["fixes"])), c["steps"]), lambda c: cl.norm(c["steps"])), join,
+    lambda c: f"{c['name']} {c['steps']} {c['fault'] if 'fault' in c else ' '.join(c['fixes'])}")
 
 
 def drill_id(sport: str, stroke: str, c: dict) -> str:
@@ -218,12 +219,12 @@ def _save(cards: list[dict], members: dict[str, list[str]]) -> None:
     every.sort(key=lambda c: (c["sport"], c["stroke"], -c["support"]["channels"], -c["support"]["videos"], c["id"]))
     kept = [c for c in every if c["support"]["channels"] >= 2]
     doc = {"schema": SCHEMA, "label": CARD_LABEL, "data_label": LABEL, **PROVENANCE}
-    (WORK / "drillbook_all.json").write_text(json.dumps({**doc, "cards": every}, indent=1))
-    (WORK / "drillbook.json").write_text(json.dumps({**doc, "cards": kept}, indent=1))
-    (WORK / "DRILLBOOK.md").write_text(markdown(kept))
+    put(WORK / "drillbook_all.json", json.dumps({**doc, "cards": every}, indent=1))
+    put(WORK / "drillbook.json", json.dumps({**doc, "cards": kept}, indent=1))
+    put(WORK / "DRILLBOOK.md", markdown(kept))
     path = WORK / "drillbook_members.json"
     before = json.loads(path.read_text()) if path.exists() else {}
-    path.write_text(json.dumps({c["id"]: {**before, **members}[c["id"]] for c in every}, indent=0))
+    put(path, json.dumps({c["id"]: {**before, **members}[c["id"]] for c in every}, indent=0))
 
 
 def markdown(cards: list[dict]) -> str:
@@ -312,7 +313,7 @@ def link(ask: Callable) -> int:
 
     qs = [(s, st, part, ds) for s, st, cues, ds in choices(ask) for part in cl.chunks(cues, 40)]
     links = {k: v for part in cl.together(ask, one, qs) for k, v in part.items()}
-    (WORK / "cue_drills.json").write_text(json.dumps(links, indent=1))
+    put(WORK / "cue_drills.json", json.dumps(links, indent=1))
     print(f"{len(links)} cue cards, {sum(bool(v) for v in links.values())} with a drill that trains that fix")
     return 0
 
@@ -355,7 +356,7 @@ def audit(n: int, ask: Callable) -> int:
     a, b = got.get("linked is A", {}), got.get("linked is B", {})
     res["link"] = {"linked wins": a.get("A", 0) + b.get("B", 0), "random wins": a.get("B", 0) + b.get("A", 0),
                    **{k: a.get(k, 0) + b.get(k, 0) for k in ("both", "neither")}}
-    (WORK / "drills_audit.json").write_text(json.dumps(res, indent=1))
+    put(WORK / "drills_audit.json", json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
     return 0
 
