@@ -12,14 +12,17 @@ One fix for one player, counted before and after. This is the page a coach is sh
 
 **Answering a video:** the coach opens the clip the player sent on WhatsApp, stops on a frame, draws on it in orange (what they did) and cyan (do this), adds one cue, and sends back a picture and the plan. The clean frame becomes the "before" swing on the result picture, and a frame from the re-test the "after".
 
+**The lesson report:** what a coach sends after a lesson, as a PDF made on their phone, ready for WhatsApp. It opens with the one cue and the coach's own words, then the swing before and after from [`../swing`](../swing/README.md), the count, what to practise and the next dates. The coach picks what goes in and sees every page before it goes. Each lesson's words are kept with the player, on the coach's phone only.
+
 **Your results:** every fix that has been counted again goes into one total, up or down, with how many were never re-tested. From three re-tests there is a picture to post, with no names on it. It says how many rose by more than luck usually gives, and never why.
 
 Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tennis, golf and any other sport use the coach's own words, such as "Within 10 yards of the flag".
 
 ## What it says, and doesn't
 
-- Every number is **COUNTED BY HAND** and labelled so. Nothing here is measured by a camera and no angle or speed is shown.
-- "Up by more than luck usually gives" is a two-sided Fisher test at 5% (`verdict` in `plan.ts`), and only runs on two counts at the same target. It says the count moved. It doesn't say the fix moved it: for that, **Compare with another shot** counts a shot the coach isn't teaching at both ends.
+- Every count is **COUNTED BY HAND** and labelled so. The only number from a camera is the body check's, on a lesson report, labelled **MEASURED FROM VIDEO** and new.
+- A report shows a swing as changed only when `compare` in `../swing` says the gap is bigger than the player's own swings vary, and never on one swing each. It goes out with no number until the coach picks one, because the body check has been tried on so few players. One video alone never has a number. When nothing changed it shows the two swings, and with a number it says a change in the swing doesn't prove why the count moved.
+- "A clear jump" is a two-sided Fisher test at 5% (`verdict` in `plan.ts`), and only runs on two counts at the same target. It says the count moved. It doesn't say the fix moved it: for that, **Compare with another shot** counts a shot the coach isn't teaching at both ends.
 - What a coach draws on a frame is the coach's own opinion. The page measures nothing in the video and says nothing about it.
 - The five sample players are made up. They are tagged MOCK wherever they show, including on a shared result or reply and its picture. The example swing (`public/coach/example-swing.jpg`, and `reply-example.jpg` made from it with this page) is aryan, shown with their OK.
 
@@ -81,6 +84,9 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `frame.ts` | The sums behind zooming, dragging, stepping and drawing |
 | `stills.ts`, `use-stills.ts` | The frames kept on the coach's phone |
 | `copy.ts`, `keep-copy.tsx` | Saving every player as one file, bringing one back, and saying when a new one is due |
+| `report.ts` | What a lesson report may say: which change is real, whose words, which dates. No drawing, so it is all tested |
+| `report-page.tsx` | The coach's screen for it: the note, what goes in, who can see their picture, and every page as they'll get it |
+| `report-picture.ts`, `report-body.ts`, `report-type.ts`, `pdf.ts` | The pages themselves: the layout, the drawn body and its angle, the type, and the PDF |
 | `result.tsx`, `picture.ts` | The before and after, and the pictures a coach sends |
 | `record.ts`, `record-page.tsx`, `record-picture.ts` | Every re-test added up, as a page and a picture to post |
 | `not-kept.tsx` | The line that says this browser isn't saving (blocked, private or full), with the way to save a copy. `../ghost/saving.ts` holds what was refused. |

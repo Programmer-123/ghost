@@ -99,14 +99,14 @@ export function lineFor(p: Plan, now: number): string {
 
 /** What the change means, for anyone reading the result. */
 export const VERDICT_WORDS: Record<Verdict, string> = {
-  up: "Up by more than luck usually gives.",
-  level: "Not a clear change yet. A gap this size is often just luck.",
-  down: "Lower than the first count, by more than luck usually gives.",
+  up: "A clear jump. A gap this big rarely happens by chance.",
+  level: "Too close to call. A gap this size often comes and goes by chance.",
+  down: "Clearly lower than the first count. A gap this big rarely happens by chance.",
   short: `Too few balls to compare. It takes ${FEWEST} or more each time.`,
 };
 /** What the coach might do about it. */
 export function nextWords(p: Plan, means: Verdict): string {
-  if (means === "up") return "Send them the result, then pick the next shot.";
+  if (means === "up") return "Send them the report, then pick the next shot.";
   if (means === "short") return `Count a full ${TEST_BALLS} to find out.`;
   if (justCounts(p)) return "Give them one thing to work on, then count again.";
   if (means === "level") return `Give it longer. Out of ${TEST_BALLS}, it takes about 10 more in to rule out luck.`;
