@@ -13,15 +13,8 @@ import type { PoseLandmarker } from "@mediapipe/tasks-vision";
 import { momentsOf, shotsIn } from "../film/hits";
 import { listen } from "../film/listen";
 import { REACH } from "../film/hits";
+import { LOADER, trackerFiles } from "./files";
 import type { Pose } from "./measure";
-
-/** Where the build puts the tracker's files, beside the page, and their sizes for an honest progress bar. */
-export const TRACKER = {
-  loader: "tracker/vision_wasm_internal.js",
-  wasm: "tracker/vision_wasm_internal.wasm",
-  /** The model, in two halves because the host serves no file over 25 MiB. */
-  parts: ["tracker/pose-heavy-64437af8.0.bin", "tracker/pose-heavy-64437af8.1.bin"],
-} as const;
 
 /** The most hits read from one clip: enough for a spread, few enough to finish while the coach waits. */
 export const MOST_HITS = 12;
@@ -31,7 +24,20 @@ const BEFORE_MS = 1000, AFTER_MS = 100;
 const READ_RATE = 30;
 
 export type Step = { stage: "load"; share: number } | { stage: "listen"; share: number } | { stage: "read"; hit: number; of: number };
-export type Clip = { aspect: number; fps: number; seconds: number; hits: number[]; byHand: boolean; poses: Pose[] };
+/** One picture that was read. `t` is ms on the clip's clock, `hit` its place in the clip's `hits` (0 is the first). */
+export type Picture = { t: number; hit: number; /** Whether the tracker found a body in it. */ body: boolean };
+export type Clip = { aspect: number; fps: number; seconds: number; hits: number[]; byHand: boolean; poses: Pose[]; /** Every picture read, in the order read. */ pictures: Picture[] };
+/**
+ * Given each picture as it is read, for anything else worth measuring in it (light, sharpness) without decoding the
+ * video twice. The canvas is the one the tracker reads, long side 1280 at most, and it is used again for the next
+ * picture: read what you need before returning, and don't keep it, draw on it or wait on anything first.
+ */
+export type OnPicture = (canvas: HTMLCanvasElement, t: number, hit: number) => void;
+export type ReadOptions = {
+  /** A moment the coach chose, ms, used when the clip has no sound to find hits by: then that one swing is all there is. */
+  picked?: number;
+  onPicture?: OnPicture;
+};
 export class ClipError extends Error {
   constructor(readonly why: "tracker" | "video" | "no-hits", detail = "") {
     super(detail || why);
@@ -40,50 +46,20 @@ export class ClipError extends Error {
 
 let tracker: Promise<PoseLandmarker> | null = null;
 
-async function fetchWithProgress(url: string, onShare: (n: number) => void): Promise<Uint8Array<ArrayBuffer>> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const total = Number(res.headers.get("content-length")) || 0;
-  if (!res.body || !total) {
-    const all = new Uint8Array(await res.arrayBuffer());
-    onShare(1);
-    return all;
-  }
-  const parts: Uint8Array[] = [], reader = res.body.getReader();
-  let n = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    n += value.length;
-    onShare(Math.min(1, n / total));
-  }
-  const all = new Uint8Array(n);
-  let at = 0;
-  for (const p of parts) {
-    all.set(p, at);
-    at += p.length;
-  }
-  return all;
-}
-
 /** The tracker, fetched once. Safe to call again after a failure. */
 export function loadTracker(onShare: (share: number) => void = () => {}): Promise<PoseLandmarker> {
   tracker ??= (async () => {
-    const shares = [0, 0];
-    const [{ PoseLandmarker }, ...halves] = await Promise.all([
-      import("@mediapipe/tasks-vision"),
-      ...TRACKER.parts.map((url, i) => fetchWithProgress(url, (n) => { shares[i] = n; onShare((shares[0] + shares[1]) / 2); })),
-    ]);
-    const model = new Uint8Array(halves[0].length + halves[1].length);
-    model.set(halves[0]);
-    model.set(halves[1], halves[0].length);
+    const [{ PoseLandmarker }, { wasm, model }] = await Promise.all([import("@mediapipe/tasks-vision"), trackerFiles((got, of) => onShare(got / of))]);
+    onShare(1);
+    // Handed over as files, not as bytes: given bytes, the tracker makes several copies of the 30 MB model inside
+    // itself and holds on to that room until it is closed.
+    const urls = [wasm, model].map((b) => URL.createObjectURL(b));
     const make = (delegate: "GPU" | "CPU") =>
       PoseLandmarker.createFromOptions(
-        { wasmLoaderPath: TRACKER.loader, wasmBinaryPath: TRACKER.wasm },
-        { baseOptions: { modelAssetBuffer: model.slice(), delegate }, runningMode: "IMAGE", numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5 },
+        { wasmLoaderPath: LOADER.url, wasmBinaryPath: urls[0] },
+        { baseOptions: { modelAssetPath: urls[1], delegate }, runningMode: "IMAGE", numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5 },
       );
-    return make("GPU").catch(() => make("CPU"));
+    return make("GPU").catch(() => make("CPU")).finally(() => urls.forEach((u) => URL.revokeObjectURL(u)));
   })().catch((e: unknown) => {
     tracker = null;
     throw new ClipError("tracker", String(e));
@@ -128,11 +104,8 @@ async function hitsBySound(file: Blob, onShare: (n: number) => void): Promise<{ 
   return { hits: Array.from({ length: MOST_HITS }, (_, i) => all[Math.round((i * (all.length - 1)) / (MOST_HITS - 1))]), fps };
 }
 
-/**
- * Every hit in the clip, read. `picked` is a moment the coach chose (ms), used when the clip has no sound to find hits
- * by: then that one swing is all there is.
- */
-export async function readClip(file: Blob, onStep: (s: Step) => void, picked?: number): Promise<Clip> {
+/** Every hit in the clip, read. */
+export async function readClip(file: Blob, onStep: (s: Step) => void, { picked, onPicture }: ReadOptions = {}): Promise<Clip> {
   const landmarker = await loadTracker((share) => onStep({ stage: "load", share }));
   onStep({ stage: "listen", share: 0 });
   const found = await hitsBySound(file, (share) => onStep({ stage: "listen", share })).catch(() => ({ hits: [] as number[], fps: null }));
@@ -151,7 +124,7 @@ export async function readClip(file: Blob, onStep: (s: Step) => void, picked?: n
       for (let t = h - BEFORE_MS; t <= h + AFTER_MS; t += step) want.add(Math.floor(t / frame));
     }
     const frames = [...want].filter((k) => k >= 0 && k * frame < video.duration * 1000).sort((a, b) => a - b);
-    const poses: Pose[] = [];
+    const poses: Pose[] = [], pictures: Picture[] = [];
     // Each picture is copied to a canvas first and the tracker reads that: every browser can copy a video's picture,
     // and a long side of 1280 is all the tracker uses anyway.
     const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
@@ -166,11 +139,13 @@ export async function readClip(file: Blob, onStep: (s: Step) => void, picked?: n
       const t = (k + 0.5) * frame; // the middle of the picture's time on screen, so the seek lands on it
       await seek(video, t / 1000);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      onPicture?.(canvas, t, hit);
       const got = landmarker.detect(canvas);
       const p = got.landmarks[0], w = got.worldLandmarks[0];
+      pictures.push({ t, hit, body: !!p });
       if (p) poses.push({ t, p: p.map((q) => ({ x: q.x, y: q.y, v: q.visibility ?? 0 })), w: w?.map((q) => [q.x, q.y, q.z] as [number, number, number]) });
     }
-    return { aspect, fps, seconds: video.duration, hits, byHand, poses };
+    return { aspect, fps, seconds: video.duration, hits, byHand, poses, pictures };
   } finally {
     done();
   }
