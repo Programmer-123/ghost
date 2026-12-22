@@ -84,7 +84,10 @@ test("in a hard room, where hits ring on as long as voices, they are still found
   const hits = Array.from({ length: 12 }, (_, i) => 3 + 5 * i + r());
   // The ring of the room under each hit: low, and slow to die.
   const p = hits.flatMap((t): Noise[] => [{ t, loud: 0.5, ring: 0.006, hz: 3000 }, { t: t + 0.004, loud: 0.3, ring: 0.2, hz: 500 }]);
-  const moments = heard(hearing(p, { from: 0, seconds: 66, echo: 0.2 }, r));
+  // Two dry knocks on the phone's stand, which don't ring.
+  const dry = [5.6, 30.7].map((t): Noise => ({ t, loud: 0.3, ring: 0.004, hz: 1500 }));
+  const moments = heard(hearing([...p, ...dry], { from: 0, seconds: 66, echo: 0.2 }, r));
+  assert.ok(dry.every((d) => moments.some((m) => Math.abs(m.t - d.t) < 0.03 && m.jump >= 12 && m.fall >= 4)));
   assert.ok(hits.filter((t) => moments.some((m) => Math.abs(m.t - t) < 0.03 && m.fall < 4)).length >= 10);
   for (const sport of ["golf", "tennis"] as const) assert.equal(at(shotsIn(moments, findingFor(sport)), hits), 12, sport);
 });
