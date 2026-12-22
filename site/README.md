@@ -1,6 +1,6 @@
 # site
 
-Ghost's public website: the coach page at its own web address, the terms, the privacy notice, and the move from the old GitHub address. GitHub doesn't allow a business to run on Pages, so the site has to live here before anyone pays.
+The public website, which customers know as Regroove (Ghost is the project and the code): the coach page at its own web address, the terms, the privacy notice, and the move from the old GitHub address. GitHub doesn't allow a business to run on Pages, so the site has to live here before anyone pays.
 
 | File | Job |
 |---|---|

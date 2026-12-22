@@ -103,7 +103,7 @@ await check("made-up players are nothing to bring", async ({ page }) => {
 
 await check("a coach's players and their pictures come across in one tap, and only once", async ({ context, page }) => {
   await page.goto(`${OLD}#/players`);
-  await page.getByRole("heading", { name: "Ghost has moved." }).waitFor();
+  await page.getByRole("heading", { name: "Ghost is now Regroove." }).waitFor();
   await shot(page, "old-address-coach");
   const [fresh] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "Bring my players" }).click()]);
   await fresh.waitForURL(`${NEW}#/players`);
