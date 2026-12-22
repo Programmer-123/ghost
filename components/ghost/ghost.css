@@ -26,7 +26,7 @@
   --comparison:#9c86f2; --panel:#000; --studio:#000; --media:#000; --destructive:#ff8f8f;
   /* The look's own tokens. */
   --you:#ff8a3d; --ghost:#5be7f0; --reference:#9c86f2; --mock:#ffd236;
-  --soft:#a9b0be; --faint:#4a5060; --line:rgb(237 239 245 / .14); --line-strong:rgb(237 239 245 / .36);
+  --soft:#a9b0be; --faint:#4a5060; --line:rgb(237 239 245 / .14); --line-strong:rgb(237 239 245 / .42);
   --radius:0px;
   --ghost-gutter:48px;
   color-scheme:dark; background:var(--background); color:var(--foreground); min-height:100vh;

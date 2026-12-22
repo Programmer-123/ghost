@@ -12,6 +12,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label } from "../coach/bits";
 import { BRAND } from "../coach/brand";
+import { EARS_KEY, FILM_KEY } from "../coach/plan";
 import type { Sport } from "../coach/words";
 import { YOU_COLOUR } from "../ghost/colours";
 import { storedHook, useWakeLock } from "../ghost/target/on-court";
@@ -27,8 +28,8 @@ import { NOTHING, answer, anglesAt, findingFor, guess, keep, lettersOf, parseKep
 import { openWatch, type Watch } from "./watch";
 
 const useKit = storedHook(KIT_KEY, parseKit);
-const useKept = storedHook("ghost.film.kept.v1", parseKept);
-const useEars = storedHook("ghost.film.ears.v1", parseEars);
+const useKept = storedHook(FILM_KEY, parseKept);
+const useEars = storedHook(EARS_KEY, parseEars);
 
 type Item = { id: number; file: File; state: "waiting" | "listening" | "done"; clip: Clip; why: Listened["why"] };
 type Step = "kit" | "clips" | "balls" | "result";
