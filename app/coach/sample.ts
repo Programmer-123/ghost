@@ -51,3 +51,5 @@ export const SAMPLE_RESULT = "sample03";
 export const EXAMPLE_SWING = "coach/example-swing.jpg";
 /** The page's own reply on that frame. */
 export const EXAMPLE_REPLY = "coach/reply-example.jpg";
+/** The made-up player's lesson report, as the page writes it (scripts/report-example.mjs): two of its pages, and all of it. */
+export const EXAMPLE_REPORT = { pages: ["coach/example-report-1.jpg", "coach/example-report-2.jpg"], pdf: "coach/example-report.pdf" } as const;
