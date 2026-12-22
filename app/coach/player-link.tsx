@@ -4,6 +4,8 @@
 // their own starts one step earlier, with how to film the swings their coach will answer. Their counts are kept on
 // their own phone and go back to the coach as another link; their video goes in the chat, and never through this page.
 
+import { useState } from "react";
+import { Trash2 } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
@@ -28,9 +30,13 @@ type Props = {
   onStart: (kind: Kind) => void;
   /** Counting it from their own video instead of tapping as they go. */
   onFilm: (kind: Kind) => void;
+  /** This phone holds the team's list as well: a captain who plays. */
+  captain?: boolean;
+  /** Takes them off this phone. Missing until it has kept something of theirs. */
+  onForget?: () => void;
 };
 
-export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) {
+export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain = false, onForget }: Props) {
   const link = useLink();
   const next = theirNext(plan, now);
   const test = next === "first" || next === "retest";
@@ -74,10 +80,16 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) 
           {plan.sample && <MadeUp />}
           {latest && waiting > 0 && next !== "retest" && ( // the re-test's link will hold every count before it
             <section className="flex flex-col gap-4">
-              {(plan.cue || only) && <h2 className={cn(DISPLAY, "text-[30px] leading-tight")}>Send it to {coach}.</h2>}
-              <SendBox text={countMessage(plan, latest, link("counts", encode(plan)))} label="Send my count" />
-              {plan.team && <WhereToSend coach={coach} again />}
-              <ScanBack plan={plan} url={link("counts", encode(plan))} />
+              {(plan.cue || only) && <h2 className={cn(DISPLAY, "text-[30px] leading-tight")}>{captain ? "Put it on the team's list." : `Send it to ${coach}.`}</h2>}
+              {captain ? (
+                <OntoTheList plan={plan} />
+              ) : (
+                <>
+                  <SendBox text={countMessage(plan, latest, link("counts", encode(plan)))} label="Send my count" />
+                  {plan.team && <WhereToSend coach={coach} again />}
+                  <ScanBack plan={plan} url={link("counts", encode(plan))} />
+                </>
+              )}
               {plan.cue && filmsToo(plan) && latest.kind !== "practice" && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
             </section>
           )}
@@ -108,16 +120,19 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) 
               <ByHand />
             </section>
           )}
-          <p className="text-[13px] leading-relaxed text-muted-foreground">Your counts stay on this phone until you send them. {plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}</p>
+          <div className="flex flex-col gap-1">
+            <p className="text-[13px] leading-relaxed text-muted-foreground">Your counts stay on this phone until you send them, and an iPhone forgets a page you haven&apos;t opened for a week. So send each one when it&apos;s done. {plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}</p>
+            {onForget && <Forget coach={coach} unsent={waiting} onForget={onForget} />}
+          </div>
         </div>
       </div>
       {next && (
         <div className="sticky bottom-0 z-10 border-t bg-black px-(--ghost-gutter) pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
           <div className="flex gap-2.5 sm:max-w-md">
-            <Button onClick={() => onStart(next)} className="h-14 min-w-0 flex-1 text-[12px]!">
+            <Button onClick={() => onStart(next)} className={STICKY}>
               {countWords(next, tapped(next))}
             </Button>
-            <Button variant="outline" onClick={() => onFilm(next)} className="h-14 min-w-0 flex-1 text-[12px]!">
+            <Button variant="outline" onClick={() => onFilm(next)} className={STICKY}>
               Count from video
             </Button>
           </div>
@@ -126,6 +141,44 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) 
     </>
   );
 }
+
+/** One of the two buttons at the foot of the screen. On a small phone its words take two lines and stay inside it. */
+const STICKY = "h-14 min-w-0 flex-1 px-2! text-[12px]! leading-snug whitespace-normal! text-balance";
+
+/** Their name and counts off this phone, on a second tap. */
+function Forget({ coach, unsent, onForget }: { coach: string; unsent: number; onForget: () => void }) {
+  const [sure, setSure] = useState(false);
+  return (
+    <>
+      <Button variant="ghost" className="self-start px-0!" onBlur={() => setSure(false)} onClick={() => (sure ? onForget() : setSure(true))}>
+        <Trash2 aria-hidden /> {sure ? "Tap again to remove" : "Remove me from this phone"}
+      </Button>
+      <p role="status" className="text-[14px] leading-relaxed text-(--soft)">
+        {sure && (unsent > 0 ? `Your name and counts go from here. ${capital(coach)} won't have the ones you haven't sent.` : `Your name and counts go from here. Any you've sent stay with ${coach}.`)}
+      </p>
+    </>
+  );
+}
+
+/** What a player sees once they have taken themselves off this phone. */
+export function Gone() {
+  return (
+    <div className="mx-auto flex w-full max-w-[640px] flex-1 flex-col justify-center gap-5 px-(--ghost-gutter) py-16">
+      <h1 className={cn(DISPLAY, "text-[clamp(36px,10vw,56px)] leading-[1.02]")}>You&apos;re off this phone.</h1>
+      <p className="text-[16px] leading-relaxed text-(--soft)">Your name and your counts are gone from it. Any you sent are still in your chat, and with your coach or captain. Ask them to remove you too, if you want that.</p>
+      <LinkButton variant="outline" href="#" className="self-start">
+        What is {BRAND}?
+      </LinkButton>
+    </div>
+  );
+}
+
+/** For a captain who plays: their own count, straight onto the list this phone keeps, with nobody to send it to. */
+export const OntoTheList = ({ plan }: { plan: Plan }) => (
+  <LinkButton href={`#counts=${encode(plan)}`} className="h-14">
+    Add my count
+  </LinkButton>
+);
 
 /** Where a team's count goes, for a player who scanned the code and has no chat with the captain. */
 export const WhereToSend = ({ coach, again = false }: { coach: string; /** They may have sent it before: the page can't know. */ again?: boolean }) => (
@@ -147,6 +200,7 @@ function HowToFilm({ again }: { again: boolean }) {
           </div>
         ))}
       </dl>
+      <p className="text-[14px] leading-relaxed text-(--soft)">Under 18? Ask a parent before you film or send a video.</p>
     </section>
   );
 }
