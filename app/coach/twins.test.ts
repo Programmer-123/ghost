@@ -185,7 +185,9 @@ test("two that were joined can be taken apart, with their counts, courts and hal
   const beth = { ...sam("beth0001", 0), player: "Beth" };
   const sets = [{ id: "list0001", kind: "practice" as const, marks: "iioo" }, { id: "beth0001", kind: "first" as const, marks: "o" }, { id: "phone001", kind: "practice" as const, marks: "i" }];
   const store = sets.reduceRight(keepOpen, [old, now, beth].reduce(putPlan, putTeam(EMPTY_STORE, { ...team, cue: "", noVideo: undefined })));
-  const other = keepApart({ ...onCourt(["list0001", "beth0001"], ["phone001"]), same: [["prev0001", "list0001"]] }, "list0001", "samz0001");
+  const seat = onCourt(["list0001", "beth0001"], ["phone001"]);
+  const changed = { ...seat, sessions: [{ ...seat.sessions[0], moved: [["drop0001", "list0001"], ["drop0002", "beth0001"]] as [string, string][] }] }; // the shot had changed
+  const other = keepApart({ ...changed, same: [["prev0001", "list0001"]] }, "list0001", "samz0001");
   const before = saved({ store, book: other });
   const one = joinTwins(before.store, before.book, ["list0001", "phone001"])!;
   assert.deepEqual([one.plan.hand, one.plan.cue, one.plan.counts.length, tapped(one.store, "phone001", "practice")], ["left", "Only for Sam", 3, 4]);

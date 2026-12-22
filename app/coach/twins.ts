@@ -118,9 +118,13 @@ function bookApart(s: Store, b: Book, mine: Plan, { keep, gone, was, is }: Step)
   const swap = (id: string) => (id === keep ? gone : id);
   const putIn = (list: string[], at: number) => [...list.slice(0, at), gone, ...list.slice(at)];
   const back = (list: string[], then: string[] = []) => (!then.includes(gone) ? list : then.includes(keep) ? putIn(list, then.indexOf(gone)) : list.map(swap));
-  const pairs = (k: "same" | "apart") => [...was.book[k], ...b[k].filter((p) => !is.book[k].some((o) => sameList(o, p)))];
-  const sessions = b.sessions.map((x) => {
-    const then = was.book.sessions.find((o) => o.team === x.team && o.at === x.at);
+  /** As they were, and whatever has been said since. */
+  const again = (then: readonly Pair[] = [], after: readonly Pair[] = [], now: readonly Pair[] = []) => [...then, ...now.filter((p) => !after.some((o) => sameList(o, p)))];
+  const pairs = (k: "same" | "apart") => again(was.book[k], is.book[k], b[k]);
+  const sessions = b.sessions.map((now) => {
+    const [then, after] = [was, is].map((at) => at.book.sessions.find((o) => o.team === now.team && o.at === now.at));
+    const moved = again(then?.moved, after?.moved, now.moved);
+    const x = moved.length ? { ...now, moved } : now;
     const from = then ? then.lanes.findIndex((l) => l.includes(gone)) : -1;
     if (!then || from < 0) return x;
     const to = Math.min(from, x.lanes.length - 1); // there can be fewer courts by now

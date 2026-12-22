@@ -24,6 +24,7 @@ import { DISPLAY, LinkButton, SendBox } from "./bits";
 import { ScanBack } from "./code";
 import { playerReminder } from "./calendar";
 import { BringBack } from "./keep-copy";
+import { movePictures } from "./move-pictures";
 import { NotKept } from "./not-kept";
 import { PlanForm } from "./plan-form";
 import { PlayerLink, BadLink, Gone, OntoTheList, WhereToSend } from "./player-link";
