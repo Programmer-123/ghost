@@ -409,8 +409,15 @@ other half of the people (15 of 23), nor did `leanHit` clearly (16 of 24).
 
 A real ball, a phone clip at 60 or more pictures a second, a serve filmed from behind (the lab geometry covers it, no
 video does), the sound of a serve, hands and rackets hiding the body in the lab data, and more than one lab player.
-Good serves against missed ones: the lab set has In, Out and Net labels for one player only, and was not used for that.
 
 **What would settle it:** 20 or more real serves by each of two or more people, phone on a tripod behind them at 60 or
 more pictures a second, whole body and raised racket in the picture. `height` and `leanHit` are then run once against
 these same bars.
+
+## B6. Serves that went in against serves that missed (one look, no plan written first)
+
+One lab player, 33 labelled serves from one session: 16 in, 8 net, 9 out, measured from the exact 3D body, not from video. **None
+of the eleven numbers separates in from missed** (smallest p = 0.025 before allowing for eleven looks, for a front knee 1.7°
+more bent on serves that went in), nor net from out. That knee also drifted through the session (rank correlation -0.60) and most
+serves that went in came early, so tiredness or a changed set-up explains it as well. With 16 against 17 only large
+differences can be seen. Differences of a degree or two are far below what a phone can tell in any case.
