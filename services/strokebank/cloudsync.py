@@ -31,6 +31,7 @@ import time
 from pathlib import Path
 
 PART = 8_000_000
+SHOWN = ("fault", "fix", "both_side_by_side")
 CAPTIONS = 400  # videos in one part
 PRO, PRO_PACK = "pro/labels.jsonl", "text_pro_labels.jsonl.gz"  # which professional played each reference stroke
 SPORTS = ("squash", "tennis", "badminton", "golf", "cricket", "boxing", "baseball", "softball")
@@ -88,7 +89,7 @@ def pack_captions(work: Path, packs: Path) -> None:
 
 def wanted(work: Path) -> dict[int, list[str]]:
     """Stills by how soon they are needed. 1 the first blind clips, learners and before-and-after pairs; 2 clips from
-    the learner search; 3 every other clip labelled fault or fix, for the blind check; 4 clips the first pass kept;
+    the learner search; 3 every other clip labelled fault, fix or both, for the stills checks; 4 clips the first pass kept;
     5 clips nobody judged; 6 clips it dropped. Other clips Opus has judged are left out."""
     opus = {r["key"]: r for r in _rows(work / "judged_opus.jsonl")}
     first = {r["key"]: r for r in _rows(work / "judged.jsonl")}
@@ -107,7 +108,7 @@ def wanted(work: Path) -> dict[int, list[str]]:
             tier = 1
         elif r.get("lane") == "learner" and k not in opus:
             tier = 2
-        elif k in best and best[k].get("usable") and best[k].get("frames_show") in ("fault", "fix"):
+        elif k in best and best[k].get("usable") and best[k].get("frames_show") in SHOWN:
             tier = 3
         elif k in opus:
             continue
