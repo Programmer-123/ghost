@@ -675,7 +675,7 @@ def test_learner_search_probes_every_video_and_digs_only_where_a_learner_is_seen
     assert _collect() == 0
     assert sum(v == "coach1" for v, _ in made) == 3
     deep = [j for v, j in made if v == "learn-er_1"]
-    assert 20 <= len(deep) <= 23 and len(set(deep)) == len(deep) and max(deep) > 30  # spread over the whole video
+    assert len(set(deep)) == len(deep) == 40  # always the learner, so twice the usual depth: here the whole video
     assert not any(v in ("kid1", "quiet1") for v, _ in made)
     from strokebank import learners as ln
     assert ln.hits(cuejudge.best_judgements()) == len(deep)
@@ -686,6 +686,20 @@ def test_learner_search_probes_every_video_and_digs_only_where_a_learner_is_seen
     rows = yt._read_jsonl(tmp_path / "labels.jsonl")
     assert len(rows) == n and {r["lane"] for r in rows} == {"learner"}
     assert all(r["derived_from"] == "youtube_poc" for r in rows)
+
+
+def test_learner_digging_goes_outwards_from_where_the_learner_was():
+    from strokebank import learners as ln
+
+    def js(**at):
+        return [{"window": int(k[1:]), "on_screen": v} for k, v in at.items()]
+
+    probe = js(w5="coach_demo", w20="student", w35="several_people")
+    assert ln.dig(40, probe, 20, {5, 20, 35, 21}) == [19, 18, 22, 17, 23, 16]
+    assert ln.dig(40, probe, 4, set()) == [19]  # room for one more
+    assert len(ln.dig(40, js(**{f"w{i}": "student" for i in range(20)}), 20, set())) == 6  # paying off: keep going
+    assert ln.dig(40, js(**{f"w{i}": "coach_demo" for i in range(19)}, w19="student"), 20, set()) == []
+    assert not ln.has_learner(js(w1="several_people", w2="several_people"))
 
 
 def test_learner_search_stops_at_the_target(tmp_path, monkeypatch):

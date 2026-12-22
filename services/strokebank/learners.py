@@ -5,7 +5,8 @@ fix. A model taught on the rest learns what a coach acts out, and nothing could 
 second search aimed at lessons, swing reviews and "send me your swing" videos.
 
 Most minutes of those videos still show the coach, so it looks before it digs: a few moments spread over each video
-(the probe), Claude says who is on screen, and only videos where it sees a learner are mined deeper.
+(the probe), Claude says who is on screen, and only videos where it sees a learner alone are mined deeper, a few
+moments at a time, outwards from where the learner was seen.
 
     python -m strokebank.learners find    [--sports ...] [--per-query 40]   # search only, no video
     python -m strokebank.learners collect [--target 1000] [--probe 3] [--deep 20] [--effort medium]
@@ -65,6 +66,10 @@ LEARNER_TITLE = re.compile(
     r"rec(reational)? players?|transformation|before (and|&|/|n) after|fix(ing|ed) (a|my|his|her|their)|"
     r"i (coached|taught|fixed)|(swing|technique|video) (review|critique)|coach(es|ed|ing) (me|a)|my first|"
     r"(live|full) (\w+ )?lesson)\b", re.I)
+# Reviews of a sent-in clip come first: the learner fills the frame while the coach talks. In a live lesson the coach
+# mostly talks standing beside them (39 of the first 48 clips had several people on screen, 7 a learner alone).
+REVIEW_TITLE = re.compile(r"\b(review\w*|critiqu\w*|react\w*|submissions?|viewers?|subscribers?|followers?|sent (in|me)|"
+                          r"your (\w+ )?(swings|videos|clips)|analy[sz]\w+)\b", re.I)
 # The people in these videos are strangers, so children are left out on purpose.
 CHILD_TITLE = re.compile(
     r"\b(kids?|child(ren)?|juniors?|youth|toddlers?|teen(s|agers?)?|school(boy|girl)?s?|little league|"
@@ -114,16 +119,17 @@ def find(sports: list[str], per_query: int) -> int:
 
 # ---------------------------------------------------------------- deciding what to look at next
 def by_video(judged: dict[str, dict]) -> dict[str, list[dict]]:
+    """video -> its judgements, each with `window`: which moment of the video it was."""
     out: dict[str, list[dict]] = {}
     for key, j in judged.items():
-        out.setdefault(key.split(".npz#")[0].rsplit("_", 1)[0], []).append(j)
+        vid, w = key.split(".npz#")[0].rsplit("_", 1)
+        out.setdefault(vid, []).append({**j, "window": int(w)})
     return out
 
 
-def has_learner(title: str, js: list[dict]) -> bool:
-    """Worth mining: Claude saw a learner, or a video titled as a lesson keeps showing two people together."""
-    seen = [j["on_screen"] for j in js]
-    return "student" in seen or (seen.count("several_people") >= 2 and bool(LEARNER_TITLE.search(title)))
+def has_learner(js: list[dict]) -> bool:
+    """Worth mining: Claude saw a learner alone. Two people together do not count: the skeleton could be either."""
+    return any(j["on_screen"] == "student" for j in js)
 
 
 def is_hit(j: dict) -> bool:
@@ -141,18 +147,34 @@ def spread(n: int, k: int) -> list[int]:
     return list(range(n)) if n <= k else sorted({int((i + 0.5) * n / k) for i in range(k)})
 
 
+def dig(n: int, js: list[dict], deep: int, gone: set[int], step: int = 6) -> list[int]:
+    """Where to look next in a video with a learner: the moments nearest to where one was seen, `step` at a time, up
+    to `deep` in all, or twice that while at least half of them show the learner. gone: already made, or failed."""
+    done = {j["window"] for j in js}
+    seen = {j["window"] for j in js if j["on_screen"] == "student"}
+    room = (2 * deep if 2 * len(seen) >= len(done) else deep) - len(done)
+    near = sorted((w for w in range(n) if w not in done | gone), key=lambda w: (min(abs(w - s) for s in seen), w))
+    return near[:max(0, min(step, room))]
+
+
 def candidates(js: dict[str, list[dict]]) -> list[dict]:
     """The learner search, plus videos the main search already had whose title or judged clips show a learner.
-    Known learners first; then one video per sport in turn, likely titles first, so no sport waits for another."""
+    Known learners first; then one video per sport in turn, so no sport waits for another: reviews of sent-in clips,
+    then other likely titles, then the rest."""
     pool = {c["id"]: c for c in yt._read_jsonl(yt.WORK / CANDS)}
     for c in yt._read_jsonl(yt.WORK / "candidates.jsonl"):
-        if c["id"] not in pool and (LEARNER_TITLE.search(c["title"]) or has_learner(c["title"], js.get(c["id"], []))):
+        if c["id"] not in pool and (LEARNER_TITLE.search(c["title"]) or has_learner(js.get(c["id"], []))):
             pool[c["id"]] = c
     rows = [c for c in pool.values() if for_adults(c["title"])]
-    known = [c for c in rows if has_learner(c["title"], js.get(c["id"], []))]
+    known = [c for c in rows if has_learner(js.get(c["id"], []))]
     ids = {c["id"] for c in known}
     lanes: dict[str, list[dict]] = {}
-    for c in sorted((c for c in rows if c["id"] not in ids), key=lambda c: not LEARNER_TITLE.search(c["title"])):
+
+    def unlikely(c: dict) -> int:
+        likely = bool(LEARNER_TITLE.search(c["title"]))
+        return 0 if likely and REVIEW_TITLE.search(c["title"]) else 1 if likely else 2
+
+    for c in sorted((c for c in rows if c["id"] not in ids), key=unlikely):
         lanes.setdefault(c["sport"], []).append(c)
     order = sorted(lanes, key=lambda s: cuejudge.SPORT_ORDER.index(s) if s in cuejudge.SPORT_ORDER else 99)
     return known + [c for c in chain(*zip_longest(*(lanes[s] for s in order))) if c]
@@ -171,10 +193,10 @@ def next_jobs(cands: list[dict], js: dict[str, list[dict]], failed: set[str], mo
                 yt.fetch_captions(c)
             moments[vid] = yt.moments_of(c)
         ws = yt.windows(moments[vid], None)
-        for j in spread(len(ws), deep if has_learner(c["title"], js.get(vid, [])) else probe):
-            stem = f"{vid}_{j}"
-            if stem not in failed and not (yt.WORK / "pose" / f"{stem}.npz").exists():
-                jobs.append((vid, j, ws[j]))
+        found = js.get(vid, [])
+        gone = {j for j in range(len(ws)) if f"{vid}_{j}" in failed or (yt.WORK / "pose" / f"{vid}_{j}.npz").exists()}
+        look = dig(len(ws), found, deep, gone) if has_learner(found) else spread(len(ws), probe)
+        jobs += [(vid, j, ws[j]) for j in look if j not in gone]
     return jobs
 
 
@@ -262,7 +284,7 @@ def stats() -> int:
         found = js.get(vid, [])
         row[0] += 1
         row[1] += bool(found)
-        row[2] += has_learner(c["title"], found)
+        row[2] += has_learner(found)
         row[3] += sum(j["usable"] and j["on_screen"] == "student" for j in found)
         row[4] += sum(map(is_hit, found))
     print("sport: videos to look at, looked at, with a learner, usable learner cues, showing a fault or fix")
