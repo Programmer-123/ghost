@@ -87,3 +87,39 @@ chances, so a single lone pass near its mark is reported as weak.
 
 **What a pass allows.** Showing that number from the camera angles tested, for before-and-after comparisons, labelled
 as being tested. It doesn't show how it does on a blurred racket arm in a dim court.
+
+## 3. Result of the first check (22 December, one look at the held-out people)
+
+One number of six passed: **how far the trunk is over from upright** ("tilt" in the tables, "body lean" on the page).
+Knee bend, elbow bend, elbow away from the body, lean along the shot and shoulder-hip separation failed for every reader.
+
+| Trunk from upright, held-out people | Middle error | 9 in 10 within | Two cameras, 9 in 10 within | Change, 9 in 10 within | Slope | |
+|---|---|---|---|---|---|---|
+| B, MediaPipe's own 3D points | 3.7 | 10.0 | 10.8 | 14.9 | 0.82 | just misses two marks (10 and 14) |
+| C, InstantHMR | 3.1 | 8.6 | 8.5 | 12.2 | 0.85 | passes |
+| D, C where B agrees within 5 | 3.0 | 7.7 | 8.0 | 11.5 | 0.84 | passes |
+| E, average | 3.2 | 8.5 | 7.8 | 12.1 | 0.83 | passes |
+
+InstantHMR is about 140 MB to download with its body model. MediaPipe is on the page already.
+
+Mark 5 ("beats what is live") was empty for this number: the live reader as coded here had no trunk-from-upright.
+
+## 4. Second check, fixed before its videos were opened
+
+Written after section 3 and after looking at all fifteen people's first-check moments, so B's near miss is known. The
+question is only whether **B, the tracker already on the phone,** reads the trunk's angle well enough for how the page
+uses it: the middle of six or more swings, compared between two videos.
+
+- **Fresh moments:** the same fifteen people, fast-hand moments at least 0.7 s from every one used before. New pictures,
+  not new people.
+- **New people:** the archive's test split, 1e28 and 8a59, never opened. One camera a clip.
+- B's readings are used as they come, less one fixed offset taken from the ten development people in the first check.
+- "Picture lean" is what the live page reads: the trunk's angle from upright as it looks in the picture.
+
+All must hold:
+
+1. *New people:* middle error at most 5 degrees, nine in ten within 12.
+2. *Same six swings from two cameras:* the two middles within 7 degrees (the page's floor) nine times in ten.
+3. *Six swings against six others from another camera:* the change is wrong by at most 10 degrees nine times in ten.
+4. *Better than the picture:* on moments truly 15 degrees over or more, the gap between two cameras (nine in ten) is at
+   least 25% smaller than picture lean's.

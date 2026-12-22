@@ -81,7 +81,7 @@ def table(work: Path, held_out: tuple[str, ...], third: str = "ih") -> dict:
     for f in sorted((work / "read").glob("*.json")):
         m = json.loads(f.read_text())
         t = solid(np.array(m["true"]), np.array(m["hand"]), m["arm"], np.array(m["up"]))
-        rows.append((m["who"], f"{m['who']}-{m['clip']}-{m['frame']}", m["cam"], t, flat(m["got"], m["arm"]), three(m["got"], "mp", m["arm"]), three(m["got"], third, m["arm"])))
+        rows.append((m["who"], f"{m['who']}-{m['clip']}-{m['frame']}", m["cam"], t, flat(m["got"], m["arm"]), three(m["got"], "mp", m["arm"]), three(m["got"], third, m["arm"]) if all(third in g for g in m["got"].values()) else {}))
     col = lambda i: {n: np.array([r[i].get(n, np.nan) for r in rows], float) for n in NUMBERS}
     return {"who": np.array([r[0] for r in rows]), "moment": np.array([r[1] for r in rows]), "cam": np.array([r[2] for r in rows]),
             "held": np.isin([r[0] for r in rows], held_out), "truth": col(3), "A": col(4), "B": col(5), "C": col(6)}
