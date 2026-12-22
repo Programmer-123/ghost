@@ -16,10 +16,12 @@ test("the picture showing is told apart from the one before it and the one after
 
 /** What the made-up video does when asked to jump: lands late, lands at once, never lands, or fails. */
 type Jump = { lands: number; shows: number } | "never" | "error";
+/** And when it is opened: "asleep" says nothing until it's asked to play, "stalled" opens but never starts playing. */
+type Opens = "well" | "asleep" | "never" | "stalled" | "error";
 const EACH = 1000 / 30;
 
 /** A browser with just enough of a video in it, and a clock that is wound by hand so nothing here really waits. */
-function browser(t: TestContext, jumps: Jump[]) {
+function browser(t: TestContext, jumps: Jump[], opens: Opens = "well") {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   t.mock.method(performance, "now", () => Date.now());
   const seen = { opened: 0, on: 0, showing: -1 };
@@ -30,13 +32,18 @@ function browser(t: TestContext, jumps: Jump[]) {
     setAttribute() {}
     removeAttribute() { this.src = ""; }
     remove() { seen.on -= 1; }
-    async play() {}
+    async play() {
+      if (opens === "asleep") this.awake();
+      if (opens === "stalled") await new Promise(() => {});
+    }
     pause() {}
     load() {
       if (!this.src) return;
       seen.opened += 1;
-      setTimeout(() => this.dispatchEvent(new Event("loadedmetadata")), 10);
+      if (opens === "error") setTimeout(() => this.dispatchEvent(new Event("error")), 10);
+      if (opens === "well" || opens === "stalled") this.awake();
     }
+    awake() { setTimeout(() => this.dispatchEvent(new Event("loadedmetadata")), 10); }
     requestVideoFrameCallback(f: NonNullable<Video["asked"]>) { this.asked = f; return 1; }
     cancelVideoFrameCallback() {}
     get currentTime() { return this.at; }
@@ -74,6 +81,27 @@ function browser(t: TestContext, jumps: Jump[]) {
 }
 const middle = (k: number) => (k + 0.5) * EACH;
 const file = new Blob(["a video, for all this knows"]);
+
+test("opening: asked to play at once, because an iPhone may load nothing until it is", async (t) => {
+  const { seen, until } = browser(t, [], "asleep");
+  await until(openFilm(file));
+  assert.equal(seen.on, 1);
+});
+
+for (const [opens, why] of [["never", "stopped"], ["stalled", "stopped"], ["error", "video"]] as const) {
+  test(`opening that ends in "${opens}" is "${why}", and the video is off the page`, async (t) => {
+    const { seen, until } = browser(t, [], opens);
+    await assert.rejects(until(openFilm(file)), (e) => e instanceof ClipError && e.why === why);
+    assert.equal(seen.on, 0);
+  });
+}
+
+test("a file the phone can't hand over is said to be that, not a video it can't play", async (t) => {
+  const { until } = browser(t, [], "error");
+  const away = new Blob(["still in iCloud"]);
+  away.slice = () => Object.assign(new Blob(), { arrayBuffer: () => new Promise<ArrayBuffer>((_, no) => { setTimeout(() => no(new Error("not here")), 500); }) });
+  await assert.rejects(until(openFilm(away)), (e) => e instanceof ClipError && e.why === "file");
+});
 
 test("a jump that says it has landed before the new picture is there is waited for", async (t) => {
   const { seen, until } = browser(t, [{ lands: 20, shows: 0 }, { lands: 20, shows: 1500 }]);
