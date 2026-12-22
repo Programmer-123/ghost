@@ -45,6 +45,8 @@ export function chanceOf(a: readonly number[], b: readonly number[], tries = 400
 
 /** The level at which a gap is called more than chance. */
 export const CHANCE = 0.05;
+/** Fewer readable swings than this in either video and nothing is called: there is no spread to judge a change against. */
+export const FEWEST = 3;
 
 export function compare(before: readonly Summary[], after: readonly Summary[]): Change[] {
   const out: Change[] = [];
@@ -53,7 +55,7 @@ export function compare(before: readonly Summary[], after: readonly Summary[]): 
     if (!a || !b || a.middle === null || b.middle === null) continue;
     const by = b.middle - a.middle;
     const p = a.values.length >= 2 && b.values.length >= 2 ? chanceOf(a.values, b.values) : null;
-    out.push({ id, before: a.middle, after: b.middle, by, p, real: Math.abs(by) >= floor });
+    out.push({ id, before: a.middle, after: b.middle, by, p, real: Math.abs(by) >= floor && Math.min(a.values.length, b.values.length) >= FEWEST });
   }
   // Several numbers are looked at, so one of them moving by chance is likelier than any one. Holm's correction keeps
   // the chance of calling even one false change across all of them at 5%. Splitting one clip of aryan's in two called a
