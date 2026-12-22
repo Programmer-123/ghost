@@ -1,0 +1,72 @@
+# body3d: can one phone read a body angle in 3D, from more filming spots?
+
+Code: `services/body3d/`. Owner: aryan. **REPORT ONLY**: nothing in the app imports it.
+
+The live body check (`app/swing`) measures angles as they look in the picture. That is only right when the body part
+lies flat to the camera. This page asks two things: how wrong does that go from each filming spot, and does a 3D body
+model do better on real sports video where the true 3D body is known?
+
+## 1. Flat reading with a perfect tracker (done 22 Dec 2026)
+
+`python -m body3d.viewpoint <AIST++ folder>`: 3,606 fast-arm moments, 30 people, real recorded 3D bodies (AIST++
+annotations, CC BY 4.0, dance), looked at by a made-up phone 4 m away at every angle. The tracker makes no mistakes
+here, so what is left is geometry and no better tracker can remove it. "Read" uses the live rule (both parts within
+about 30 degrees of the picture's plane, from the TRUE depth).
+
+| Number | Read | Middle error | Worst tenth, beyond | Middle error if everything were read |
+|---|---|---|---|---|
+| Front knee bend | 70% | 4.4 deg | 22 deg | 7.3 deg |
+| Elbow away from the body | 55% | 3.5 deg | 20 deg | 9.0 deg |
+| Hitting elbow bend | 32% | 3.5 deg | 17 deg | 10.4 deg |
+| Lean, side on exactly | all | 0.2 deg | 0.6 deg | |
+| Lean, 15 deg off side on | all | 1.4-1.6 deg | 4.8 deg | |
+| Lean, 30 deg off side on | all | 2.8-3.2 deg | 9.6 deg | |
+
+The same body looked at from two spots, which should read the same (any gap is a change that never happened):
+
+| Phone moved round the player by | Knee: middle / worst tenth | Lean: middle / worst tenth |
+|---|---|---|
+| 5 deg | 1.2 / 3.0 | 0.5 / 1.6 |
+| 15 deg | 3.4 / 8.5 | 1.5 / 4.8 |
+| 25 deg | 5.3 / 13.5 | 2.5 / 8.0 |
+| 45 deg | 8.4 / 21.8 | 4.5 / 14.2 |
+
+A tipped phone moves lean by exactly the tip and moves no joint angle. AIST++ is dance, not a racket sport, and its
+3D comes from nine cameras, not markers.
+
+## 2. The test of the 3D models: rules written before any of its data was opened
+
+**Data.** ASPset-510 (La Trobe University and the Australian Institute of Sport, CC0, so a shipped figure may be set
+from it): 17 amateurs, 30 sports actions each, three cameras. Its 3D comes from several cameras, not markers.
+
+**Readers.** (A) flat: MediaPipe heavy in the picture with the live 30 degree rule and MediaPipe's own depth.
+(B) MediaPipe's own 3D points. (C) InstantHMR medium-commercial's 3D body on MediaPipe's box. (D) C, read only when
+B and C agree within a limit. Every picture is read alone. No reader is told the camera's true position, lens or which
+moment is which; up is taken as the picture's up, as on a phone held level.
+
+**Moments.** The fast-hand moments of each clip (`viewpoint.moments`), the same moments from every camera.
+
+**People.** Split by person. The dataset's train and val people are for development: the agreement limit for D and one
+fixed offset per number and reader (trackers place joints a little differently) are chosen there. The test people are
+read once, for the verdict. If the test videos can't be used, a third of the people, picked by sorted name, every
+third one, are held out instead.
+
+**Numbers.** Front knee bend, hitting elbow bend, elbow away from the body, trunk tilt from upright, lean along the
+hand's direction, shoulders turned against hips.
+
+**Pass marks, on held-out people.** A number passes for a reader only if ALL hold:
+
+1. *Right:* the error against the true 3D is at most 5 degrees in the middle case and at most 12 for nine in ten.
+2. *Same from anywhere:* the same moment read from two cameras differs by at most 10 degrees for nine in ten.
+3. *Sees change:* between two moments of one person on one camera, the error in the change is at most 14 degrees for
+   nine in ten, and the read change grows by 0.8 to 1.2 degrees per true degree (a reader that always says "average"
+   fails here).
+4. *Reads enough:* at least 60% of moments.
+5. *Beats what is live:* its nine-in-ten error is at least 25% below reader A's.
+
+The 95% interval over people (resampling whole people) is reported beside each mark. A pass must hold at the point
+estimate; if the interval crosses the mark it is called "passes, not certain". Six numbers and three readers are 18
+chances, so a single lone pass near its mark is reported as weak.
+
+**What a pass allows.** Showing that number from the camera angles tested, for before-and-after comparisons, labelled
+as being tested. It doesn't show how it does on a blurred racket arm in a dim court.
