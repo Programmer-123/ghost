@@ -819,7 +819,8 @@ def test_blind_run_balances_tops_up_and_resumes(tmp_path, monkeypatch, capsys):
         if limited:
             raise PlanLimit("later")
         n = sum(b["type"] == "text" for b in content) - 1
-        return blind.Looks(clips=[blind.Look(clip=i, seen="x", answer="A", marked=False) for i in range(n)]), use
+        return blind.Looks(clips=[blind.Look(clip=i, seen="x", answer="A", sure="low", marked=False)
+                                  for i in range(n)]), use
 
     limited = [1]
     monkeypatch.setattr(blind, "ask", ask)
@@ -837,6 +838,8 @@ def test_blind_run_balances_tops_up_and_resumes(tmp_path, monkeypatch, capsys):
     assert blind.run(12, "m", "low", 1, control=True) == 0
     control = cuejudge._read_jsonl(tmp_path / blind.CONTROL)
     assert {r["key"] for r in control} == set(ok)
+    assert blind.main(["run", "--all", "--workers", "1"]) == 0
+    assert {p["key"] for p in cuejudge._read_jsonl(tmp_path / blind.PAIRS)} == set(blind.pool())
     assert "control, wrong stills" in capsys.readouterr().out and len(asked) >= before
     assert cuejudge._read_jsonl(tmp_path / "judged.jsonl")[0]["cue"] == "Get the racket back early"  # nothing else changed
 
@@ -858,7 +861,7 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
 
     mac, packs, cloud = tmp_path / "mac", tmp_path / "packs", tmp_path / "cloud"
     (mac / "frames").mkdir(parents=True)
-    judged = [_judged(f"v{i}_0.npz#1.0", usable=i != 4) for i in range(5)]
+    judged = [_judged(f"v{i}_0.npz#1.0", usable=i != 4, frames_show="neutral") for i in range(5)]
     plan = [_judged("v0_0.npz#1.0", frames_show="fix", on_screen="student"),
             _judged("v1_0.npz#1.0", frames_show="unclear")]
     labels = _bank(mac, monkeypatch, judged, plan=plan)
@@ -869,12 +872,12 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
     (mac / "labels.jsonl").write_text("\n".join(map(json.dumps, labels)))
     (mac / "judged.jsonl").write_text("\n".join(json.dumps(j) for j in judged if j["key"] != "v3_0.npz#1.0"))
     want = {t: sorted({f[:2] for f in fs}) for t, fs in cloudsync.wanted(mac).items()}
-    assert want == {1: ["v0"], 3: ["v2"], 4: ["v3"], 5: ["v4"]}  # v1 is judged and not needed again
+    assert want == {1: ["v0"], 4: ["v2"], 5: ["v3"], 6: ["v4"]}  # v1 is judged and not needed again
 
     monkeypatch.setattr(cloudsync, "PART", 5000)
     assert cloudsync.pack(mac, packs) == 0
     parts = sorted(p.name for p in packs.glob("stills_*.tar"))
-    assert parts[0].endswith("_p1.tar") and parts[-1].endswith("_p5.tar")
+    assert parts[0].endswith("_p1.tar") and parts[-1].endswith("_p6.tar")
     cloudsync.pack(mac, packs)
     assert sorted(p.name for p in packs.glob("stills_*.tar")) == parts  # nothing packed twice
 

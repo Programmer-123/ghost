@@ -1,4 +1,5 @@
-"""Is "fault or fix" in the picture, or only in the coach's words? YouTube-derived: coaching model use only, no media shown.
+"""Is "fault or fix" in the picture, or only in the coach's words? YouTube-derived: coaching model use only, no media
+shown.
 
 cuejudge reads the caption while it decides whether the player on screen is showing the fault or the fix, so "don't
 let your elbow drop" may push it towards fault whatever the stills show. This asks again without the words:
@@ -12,6 +13,7 @@ let your elbow drop" may push it towards fault whatever the stills show. This as
 
     python -m strokebank.blind run    [--n 300] [--effort xhigh]
         n comparison clips (half labelled fault, half fix) and every clip with a learner on screen -> judged_blind.jsonl
+    python -m strokebank.blind run --all                   # every clip labelled fault or fix, learners first
     python -m strokebank.blind control [--effort xhigh]    # -> judged_blind_control.jsonl
     python -m strokebank.blind stats
 
@@ -67,6 +69,7 @@ class Look(BaseModel):
     clip: int = Field(description="The clip number this answer is for")
     seen: str = Field(description="What that body part is doing in the stills, at most 15 words")
     answer: Literal["A", "B", "neither", "cant_tell"]
+    sure: Literal["low", "medium", "high"] = Field(description="How clearly the stills settle it; low for cant_tell")
     marked: bool = Field(description="Words, ticks, crosses or arrows drawn on the stills comment on the technique")
 
 
@@ -103,7 +106,8 @@ def pool() -> dict[str, dict]:
         if (j and j["usable"] and j["frames_show"] in ("fault", "fix") and j["fault"].strip() and j["cue"].strip()
                 and len(r.get("frames", [])) >= MIN_STILLS and cuejudge.stills_here(r)):
             out[k] = {**r, "fault": j["fault"], "cue": j["cue"], "body_part": j["body_part"], "phase": j["phase"],
-                      "stroke": j["stroke"], "frames_show": j["frames_show"], "group": "learner" if j["on_screen"] == "student" else "comparison"}
+                      "stroke": j["stroke"], "frames_show": j["frames_show"],
+                      "group": "learner" if j["on_screen"] == "student" else "comparison"}
     return out
 
 
@@ -155,7 +159,7 @@ def look(rows: list[dict], model: str, effort: str) -> tuple[dict[str, dict], di
     out: dict[str, dict] = {}
     for x in got.clips:
         if 0 <= x.clip < len(rows) and (k := rows[x.clip]["key"]) not in out:
-            out[k] = {"answer": as_label(k, x.answer), "seen": x.seen, "marked": x.marked,
+            out[k] = {"answer": as_label(k, x.answer), "sure": x.sure, "seen": x.seen, "marked": x.marked,
                       "fix_was": "A" if swapped(k) else "B"}
     return out, use
 
@@ -171,12 +175,13 @@ def with_other_stills(rows: list[dict]) -> list[dict]:
     return out
 
 
-def run(n: int, model: str, effort: str, workers: int, control: bool) -> int:
+def run(n: int, model: str, effort: str, workers: int, control: bool, every: bool = False) -> int:
     rows = pool()
     path = cuejudge.WORK / PAIRS
     pairs = {p["key"]: p for p in _read_jsonl(path)}
     for _ in range(0 if control else 5):  # pairs that stills cannot show are set aside, so top up a few times
-        need = [rows[k] for k in sample(rows, n, pairs)]
+        need = [rows[k] for k in (sorted(rows.keys() - pairs.keys(), key=lambda k: (rows[k]["group"] != "learner", k))
+                                  if every else sample(rows, n, pairs))]
         if not need:
             break
         print(f"{len(need)} pairs of descriptions to write", flush=True)
@@ -193,6 +198,7 @@ def run(n: int, model: str, effort: str, workers: int, control: bool) -> int:
     if control:  # the comparison clips only, and the same ones the real question saw
         seen = {r["key"] for r in _read_jsonl(cuejudge.WORK / OUT)}
         ready = with_other_stills([r for r in ready if r["group"] == "comparison" and r["key"] in seen])
+        ready = sorted(ready, key=lambda r: hashlib.sha1(r["key"].encode()).hexdigest())[:n]
     todo = [r for r in ready if r["key"] not in done]
     print(f"{len(todo)} clips to look at{' with the wrong stills' if control else ''}", flush=True)
     _, stop = cuejudge.in_batches(
@@ -247,13 +253,14 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m strokebank.blind")
     ap.add_argument("step", choices=("run", "control", "stats"))
     ap.add_argument("--n", type=int, default=300)
+    ap.add_argument("--all", action="store_true", help="run only: every clip labelled fault or fix")
     ap.add_argument("--effort", default="xhigh")
     ap.add_argument("--workers", type=int, default=2)
     a = ap.parse_args(argv)
     print(LABEL)
     if a.step == "stats":
         return stats()
-    return run(a.n, OPUS, a.effort, a.workers, a.step == "control")
+    return run(a.n, OPUS, a.effort, a.workers, a.step == "control", a.all)
 
 
 if __name__ == "__main__":

@@ -67,33 +67,39 @@ def pack_text(work: Path, packs: Path) -> None:
 
 
 def wanted(work: Path) -> dict[int, list[str]]:
-    """Stills by how soon they are needed: 1 the blind check and before-and-after pairs, 2 learner clips, 3 clips the
-    first pass kept, 4 clips nobody judged, 5 clips it dropped. Other clips Opus has judged are left out."""
+    """Stills by how soon they are needed. 1 the first blind clips, learners and before-and-after pairs; 2 clips from
+    the learner search; 3 every other clip labelled fault or fix, for the blind check; 4 clips the first pass kept;
+    5 clips nobody judged; 6 clips it dropped. Other clips Opus has judged are left out."""
     opus = {r["key"]: r for r in _rows(work / "judged_opus.jsonl")}
     first = {r["key"]: r for r in _rows(work / "judged.jsonl")}
-    spare = sorted(k for k, j in opus.items() if j.get("usable") and j.get("frames_show") in ("fault", "fix"))
-    blind = {r["key"] for r in _rows(work / "blind_pairs.jsonl")}
-    blind |= {k for k in spare if opus[k].get("on_screen") == "student"}
-    blind |= set(random.Random(7).sample(spare, min(80, len(spare))))  # to top up from
-    sides: dict[str, dict[str, set[str]]] = {}  # video -> fault or fix -> its clips: two of them may make a pair
-    for k, j in {**first, **opus}.items():
-        if j.get("usable") and j.get("frames_show") in ("fault", "fix"):
-            sides.setdefault(k.split(".npz#")[0].rsplit("_", 1)[0], {}).setdefault(j["frames_show"], set()).add(k)
-    pairs = {k for s in sides.values() if len(s) == 2 for ks in s.values() for k in ks}
+    best = {**first, **opus}
+    shown = sorted(k for k, j in best.items() if j.get("usable") and j.get("frames_show") in ("fault", "fix"))
+    sides: dict[str, set[str]] = {}
+    for k in shown:
+        sides.setdefault(_video(k), set()).add(best[k]["frames_show"])
+    now = {r["key"] for r in _rows(work / "blind_pairs.jsonl")}
+    now |= {k for k in shown if best[k].get("on_screen") == "student" or len(sides[_video(k)]) == 2}
+    now |= set(random.Random(7).sample(shown, min(80, len(shown))))  # to top up from
     out: dict[int, list[tuple[int, list[str]]]] = {}
     for r in _rows(work / "labels.jsonl"):
         k = f"{r['skeleton']}#{r['advice_t'][0]}"
-        if k in blind or k in pairs:
+        if k in now:
             tier = 1
+        elif r.get("lane") == "learner" and k not in opus:
+            tier = 2
+        elif k in best and best[k].get("usable") and best[k].get("frames_show") in ("fault", "fix"):
+            tier = 3
         elif k in opus:
             continue
-        elif r.get("lane") == "learner":
-            tier = 2
         else:
-            tier = 4 if k not in first else 3 if first[k].get("usable") else 5
+            tier = 5 if k not in first else 4 if first[k].get("usable") else 6
         sport = SPORTS.index(r["sport"]) if r["sport"] in SPORTS else len(SPORTS)
         out.setdefault(tier, []).append((sport, r.get("frames", [])))
     return {t: [f for _, fs in sorted(v, key=lambda x: x[0]) for f in fs] for t, v in sorted(out.items())}
+
+
+def _video(key: str) -> str:
+    return key.split(".npz#")[0].rsplit("_", 1)[0]
 
 
 def pack_stills(work: Path, packs: Path) -> None:
