@@ -1,7 +1,8 @@
 // Reading a phone's video file just far enough to get at its sound: which bytes are sound, when each piece plays, and
 // how the picture is timed. A clip can be hundreds of megabytes and a phone can't hold that in memory, so this reads
-// the file's index (its "moov" box) and then only the sound, a few megabytes. The sound comes out as plain AAC frames
-// with their own small headers (ADTS), which every browser can decode in pieces.
+// the file's index (its "moov" box) and then only the sound, a few megabytes. The sound comes out in pieces every
+// browser can decode: plain AAC frames with their own small headers (ADTS), which is what a phone's own camera records,
+// or a small WAV where an app kept the sound uncompressed.
 //
 // iPhones write a second, spatial sound track that browsers can't read, beside the ordinary one; this takes the
 // ordinary one. No React and no browser calls but Blob, so film.test.ts can run it.
@@ -18,20 +19,36 @@ export type VideoTrack = {
 export type SoundTrack = {
   rate: number;
   channels: number;
-  /** Samples in one AAC frame. */
+  /** Samples in one frame, the least that is read at a time, and how many frames there are. */
   frame: number;
-  /** Where each frame's bytes are in the file. */
-  offsets: Float64Array;
-  sizes: Uint32Array;
+  count: number;
   /** When the first frame's first sample plays, in seconds on the clip's own clock (what a <video> calls currentTime).
    *  Usually a little below zero: the encoder's run-in is there to be skipped. */
   start: number;
-  /** The two AAC settings an ADTS header needs. */
-  profile: number;
-  rateIndex: number;
+  kept: Aac | Plain;
+};
+/** Where each frame's bytes are in the file, and the two settings an ADTS header needs. */
+type Aac = { as: "aac"; offsets: Float64Array; sizes: Uint32Array; profile: number; rateIndex: number };
+/** Uncompressed: every sample as a number, all channels of one moment together. */
+type Plain = {
+  as: "plain";
+  /** Bytes in one number, and how they are laid out. */
+  bytes: 2 | 3 | 4 | 8;
+  float: boolean;
+  little: boolean;
+  /** Where each run of samples starts in the file, and which sample it starts at, with the total at the end. */
+  offsets: Float64Array;
+  firsts: Float64Array;
 };
 
-export type Movie = { video: VideoTrack | null; sound: SoundTrack | null; /** ms since 1970, when the file says so. */ made: number | null };
+export type Movie = {
+  video: VideoTrack | null;
+  sound: SoundTrack | null;
+  /** It has sound, but only in a form this can't take apart. The browser may still read the whole file. */
+  odd: boolean;
+  /** ms since 1970, when the file says so. */
+  made: number | null;
+};
 
 type Box = { type: string; start: number; end: number };
 
@@ -100,28 +117,34 @@ function durations(v: DataView, stts: Box | undefined): { count: number; total: 
   return { count, total, first };
 }
 
-/** Where every sample's bytes start, from the three tables MP4 keeps that in. */
+/** Every chunk of a track: where it starts in the file, and how many samples it holds. */
+function chunksOf(v: DataView, stbl: Box): { at: number; holds: number }[] | null {
+  const [stsc, stco, co64] = [inside(v, stbl, "stsc"), inside(v, stbl, "stco"), inside(v, stbl, "co64")];
+  const box = stco ?? co64;
+  if (!stsc || !box) return null;
+  const wide = stco ? 4 : 8;
+  const [n, runs] = [v.getUint32(box.start + 4), v.getUint32(stsc.start + 4)];
+  if (box.start + 8 + n * wide > box.end || stsc.start + 8 + runs * 12 > stsc.end) return null;
+  let run = 0;
+  return Array.from({ length: n }, (_, c) => {
+    while (run + 1 < runs && v.getUint32(stsc.start + 8 + (run + 1) * 12) <= c + 1) run += 1;
+    return { at: stco ? v.getUint32(box.start + 8 + c * 4) : big(v, box.start + 8 + c * 8), holds: runs ? v.getUint32(stsc.start + 12 + run * 12) : 0 };
+  });
+}
+
+/** Where every sample's bytes start. */
 function places(v: DataView, stbl: Box): { offsets: Float64Array; sizes: Uint32Array } | null {
-  const [stsz, stsc] = [inside(v, stbl, "stsz"), inside(v, stbl, "stsc")];
-  const [stco, co64] = [inside(v, stbl, "stco"), inside(v, stbl, "co64")];
-  const chunkBox = stco ?? co64;
-  if (!stsz || !stsc || !chunkBox) return null;
+  const [stsz, chunks] = [inside(v, stbl, "stsz"), chunksOf(v, stbl)];
+  if (!stsz || !chunks) return null;
   const same = v.getUint32(stsz.start + 4);
   const count = v.getUint32(stsz.start + 8);
-  const wide = stco ? 4 : 8;
-  const chunks = v.getUint32(chunkBox.start + 4);
-  const runs = v.getUint32(stsc.start + 4);
   if (!same && stsz.start + 12 + count * 4 > stsz.end) return null;
-  if (chunkBox.start + 8 + chunks * wide > chunkBox.end || stsc.start + 8 + runs * 12 > stsc.end) return null;
   const sizes = new Uint32Array(count);
   const offsets = new Float64Array(count);
   let sample = 0;
-  let run = 0;
-  for (let c = 0; c < chunks && sample < count; c += 1) {
-    while (run + 1 < runs && v.getUint32(stsc.start + 8 + (run + 1) * 12) <= c + 1) run += 1;
-    const each = runs ? v.getUint32(stsc.start + 12 + run * 12) : 0;
-    let at = stco ? v.getUint32(chunkBox.start + 8 + c * 4) : big(v, chunkBox.start + 8 + c * 8);
-    for (let i = 0; i < each && sample < count; i += 1, sample += 1) {
+  for (const chunk of chunks) {
+    let at = chunk.at;
+    for (let i = 0; i < chunk.holds && sample < count; i += 1, sample += 1) {
       const size = same || v.getUint32(stsz.start + 12 + sample * 4);
       sizes[sample] = size;
       offsets[sample] = at;
@@ -168,13 +191,51 @@ function aac(v: DataView, esds: Box): { profile: number; rateIndex: number; chan
   return null;
 }
 
+/** How the numbers are laid out in an uncompressed track, or null when it isn't one. A minute of it is millions of
+ *  samples, so only its runs are listed, never each sample. */
+function plain(v: DataView, entry: Box, stbl: Box): { rate: number; channels: number; kept: Plain } | null {
+  const version = v.getUint16(entry.start + 8);
+  let [rate, channels, bits] = [v.getUint32(entry.start + 24) / 65536, v.getUint16(entry.start + 16), v.getUint16(entry.start + 18)];
+  let [float, little] = [entry.type === "fl32" || entry.type === "fl64" || entry.type === "fpcm", entry.type === "sowt" || entry.type === "lpcm"];
+  if (version === 2) {
+    const flags = v.getUint32(entry.start + 52);
+    [rate, channels, bits, float, little] = [v.getFloat64(entry.start + 32), v.getUint32(entry.start + 40), v.getUint32(entry.start + 48), (flags & 1) !== 0, (flags & 2) === 0];
+  } else if (entry.type === "ipcm" || entry.type === "fpcm") {
+    const set = inside(v, { ...entry, start: entry.start + 28 }, "pcmC");
+    if (!set) return null;
+    [little, bits] = [(v.getUint8(set.start + 4) & 1) === 1, v.getUint8(set.start + 5)];
+  } else if (entry.type === "sowt" || entry.type === "twos") bits = 16;
+  else if (entry.type !== "lpcm") {
+    const inner = { ...entry, start: entry.start + (version === 1 ? 44 : 28) };
+    const enda = inside(v, inner, "wave", "enda") ?? inside(v, inner, "enda");
+    [bits, little] = [Number(entry.type.slice(2)), enda ? v.getUint16(enda.start) === 1 : false];
+  }
+  const bytes = ([2, 3, 4, 8] as const).find((b) => b * 8 === bits);
+  const chunks = chunksOf(v, stbl);
+  if (!bytes || !chunks || (float ? bytes < 4 : bytes > 4) || !(rate >= 8000 && rate <= 192_000) || channels < 1 || channels > 16) return null;
+  const firsts = new Float64Array(chunks.length + 1);
+  chunks.forEach((c, i) => (firsts[i + 1] = firsts[i] + c.holds));
+  return { rate, channels, kept: { as: "plain", bytes, float, little, offsets: Float64Array.from(chunks, (c) => c.at), firsts } };
+}
+const PLAIN = ["sowt", "twos", "lpcm", "in24", "in32", "fl32", "fl64", "ipcm", "fpcm"];
+const PLAIN_FRAME = 1024;
+
 function sound(v: DataView, trak: Box, movieScale: number): SoundTrack | null {
   const mdia = inside(v, trak, "mdia");
   const mdhd = inside(v, mdia, "mdhd");
   const stbl = inside(v, mdia, "minf", "stbl");
   const stsd = inside(v, stbl, "stsd");
   if (!mdhd || !stbl || !stsd) return null;
-  const entry = boxes(v, stsd.start + 8, stsd.end).find((b) => b.type === "mp4a");
+  const scale = v.getUint32(mdhd.start + (v.getUint8(mdhd.start) === 1 ? 20 : 12));
+  const { delay, from } = edits(v, trak, movieScale);
+  const start = delay - from / scale;
+  const entries = boxes(v, stsd.start + 8, stsd.end);
+  const raw = entries.find((b) => PLAIN.includes(b.type));
+  if (raw) {
+    const p = plain(v, raw, stbl);
+    return p && { ...p, frame: PLAIN_FRAME, count: Math.floor(p.kept.firsts[p.kept.firsts.length - 1] / PLAIN_FRAME), start };
+  }
+  const entry = entries.find((b) => b.type === "mp4a");
   if (!entry) return null;
   // QuickTime (.mov) and MP4 lay the same entry out differently; the version says how much comes before its boxes.
   const version = v.getUint16(entry.start + 8);
@@ -183,10 +244,9 @@ function sound(v: DataView, trak: Box, movieScale: number): SoundTrack | null {
   const set = esds && aac(v, esds);
   const where = places(v, stbl);
   if (!set || !where) return null;
-  const scale = v.getUint32(mdhd.start + (v.getUint8(mdhd.start) === 1 ? 20 : 12));
   const frame = durations(v, inside(v, stbl, "stts")).first || 1024;
-  const { delay, from } = edits(v, trak, movieScale);
-  return { rate: RATES[set.rateIndex], channels: set.channels, frame: Math.round((frame * RATES[set.rateIndex]) / scale), ...where, start: delay - from / scale, profile: set.profile, rateIndex: set.rateIndex };
+  const rate = RATES[set.rateIndex];
+  return { rate, channels: set.channels, frame: Math.round((frame * rate) / scale), count: where.sizes.length, start, kept: { as: "aac", ...where, profile: set.profile, rateIndex: set.rateIndex } };
 }
 
 /** The track's edit list: how long before it starts, and how far into itself. */
@@ -242,15 +302,50 @@ export async function readMovie(file: Blob): Promise<Movie | null> {
       if (!video && kind(t) === "vide") video = picture(v, t);
       if (!heard && kind(t) === "soun") heard = sound(v, t, scale);
     }
-    return { video, sound: heard, made: made > 0 ? made * 1000 : null };
+    return { video, sound: heard, odd: !heard && traks.some((t) => kind(t) === "soun"), made: made > 0 ? made * 1000 : null };
   } catch {
     return null; // a table that points outside the file
   }
 }
 
+/** Frames [from, to) as something a browser can decode by itself. */
+export const piece = (file: Blob, s: SoundTrack, from: number, to: number): Promise<Uint8Array<ArrayBuffer>> => (s.kept.as === "aac" ? adts(file, s, s.kept, from, to) : wav(file, s, s.kept, from, to));
+
+/** One channel, all of them mixed, as a 16-bit WAV. */
+async function wav(file: Blob, s: SoundTrack, k: Plain, from: number, to: number): Promise<Uint8Array<ArrayBuffer>> {
+  const [first, last] = [from * s.frame, to * s.frame];
+  const out = new DataView(new ArrayBuffer(44 + (last - first) * 2));
+  const word = (at: number, w: string) => [...w].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
+  const rate = Math.round(s.rate);
+  word(0, "RIFF");
+  out.setUint32(4, out.byteLength - 8, true);
+  word(8, "WAVEfmt ");
+  [16, 1 | (1 << 16), rate, rate * 2, 2 | (16 << 16), 0, out.byteLength - 44].forEach((n, i) => out.setUint32(16 + i * 4, n, true));
+  word(36, "data");
+  const wide = k.bytes * s.channels;
+  const number = (v: DataView, at: number) => {
+    if (k.float) return k.bytes === 8 ? v.getFloat64(at, k.little) : v.getFloat32(at, k.little);
+    if (k.bytes === 2) return v.getInt16(at, k.little) / 2 ** 15;
+    if (k.bytes === 4) return v.getInt32(at, k.little) / 2 ** 31;
+    return (k.little ? (v.getInt8(at + 2) << 16) | v.getUint16(at, true) : (v.getInt8(at) << 16) | v.getUint16(at + 1)) / 2 ** 23;
+  };
+  for (let c = 0; c < k.offsets.length; c += 1) {
+    const [a, b] = [Math.max(first, k.firsts[c]), Math.min(last, k.firsts[c + 1])];
+    if (a >= b) continue;
+    const at = k.offsets[c] + (a - k.firsts[c]) * wide;
+    const v = new DataView(await file.slice(at, at + (b - a) * wide).arrayBuffer());
+    for (let i = 0; i < b - a; i += 1) {
+      let x = 0;
+      for (let ch = 0; ch < s.channels; ch += 1) x += number(v, i * wide + ch * k.bytes);
+      out.setInt16(44 + (a - first + i) * 2, Math.max(-32768, Math.min(32767, Math.round((x / s.channels) * 32768))), true);
+    }
+  }
+  return new Uint8Array(out.buffer);
+}
+
 /** AAC frames [from, to) as an ADTS stream. Reads the span they sit in, which on a phone's file is mostly picture, in
  *  runs, so it never holds more than it needs. */
-export async function adts(file: Blob, s: SoundTrack, from: number, to: number): Promise<Uint8Array> {
+async function adts(file: Blob, { channels }: SoundTrack, s: Aac, from: number, to: number): Promise<Uint8Array<ArrayBuffer>> {
   let total = 0;
   for (let i = from; i < to; i += 1) total += s.sizes[i] + 7;
   const out = new Uint8Array(total);
@@ -267,7 +362,7 @@ export async function adts(file: Blob, s: SoundTrack, from: number, to: number):
     for (; i < j; i += 1) {
       const size = s.sizes[i];
       const whole = size + 7;
-      out.set([0xff, 0xf1, (s.profile << 6) | (s.rateIndex << 2) | (s.channels >> 2), ((s.channels & 3) << 6) | (whole >> 11), (whole >> 3) & 0xff, ((whole & 7) << 5) | 0x1f, 0xfc], at);
+      out.set([0xff, 0xf1, (s.profile << 6) | (s.rateIndex << 2) | (channels >> 2), ((channels & 3) << 6) | (whole >> 11), (whole >> 3) & 0xff, ((whole & 7) << 5) | 0x1f, 0xfc], at);
       out.set(bytes.subarray(read, read + size), at + 7);
       at += whole;
       read += size;
