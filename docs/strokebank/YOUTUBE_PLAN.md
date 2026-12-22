@@ -106,9 +106,14 @@ and 105 inside one clip. Both sides of a pair belong in the same split.
       drillbook_all.json, drillbook.json (2 or more channels), DRILLBOOK.md. Each card has a version of 200
       characters or less (`short`) and `page_ok`: it fits the coach page and can be done alone or with a simple feed.
       `easier`, `harder` and `target` (what makes one try good) are one coach's own note with how many channels say the
-      same, and empty when no coach on the card gives one.
+      same, and empty when no coach on the card gives one. Joining from long lists is too generous, so every joined card
+      is looked at once more and drills that are not the same exercise come off it.
+    - `footwork` and `footwork_main` on a card say which moving to and from the ball it trains (split step, getting to
+      the ball, lunge, recovery, ghosting) and whether that is what the drill is mostly for. Coaches file these drills
+      under any stroke or none, so DRILLBOOK.md lists them first for each sport.
     - `link` names the drills that train each cue card's fix, or none -> cue_drills.json.
-    - `audit` asks blind whether a drill is in the captions it came from (half the time it is not), and whether a linked
+    - `audit` (strokebank.drillcheck) asks blind whether a drill is in the captions it came from (half the time it is
+      not), whether two drills on one card are the same exercise (mixed with pairs from two cards), and whether a linked
       drill beats a random one for the same stroke. The judge is also Claude, so a person still has to read a sample.
     - `cues-out` writes the cues from the captions in the clip judgements' shape -> cues_text.jsonl. The cue library
       counts them like the clip cues, minus moments already judged as a clip. They have no clip, so `cueset` and

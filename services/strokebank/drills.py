@@ -186,7 +186,7 @@ DRILLS = cl.Recipe(
 
 def split(sport: str, stroke: str, cards: list[dict], ask: Callable) -> list[dict]:
     """Looks at every joined card once more and takes off what is not the same exercise. Joining works on long lists and
-    is too generous: in a blind check on 22 Dec only 65% of the pairs on one card were the same exercise."""
+    is too generous: in a blind check on 22 Dec 66% of the pairs on one card were the same exercise, 85% after this."""
     parts: list[list[dict]] = [[]]
     for c in sorted((c for c in cards if len(c["members"]) > 1), key=lambda c: (cl.norm(c["name"]), c["steps"])):
         if parts[-1] and sum(len(x["members"]) for x in [*parts[-1], c]) > SPLIT_CHUNK:
