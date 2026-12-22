@@ -18,7 +18,7 @@ import { Home } from "./home";
 import { Mended } from "./mended";
 import { JoinScreen } from "./join";
 import { ListBack } from "./list-back";
-import { bringList, decodeList, offers, teamRemoved } from "./list-link";
+import { bringList, decodeList, dropReminded, offers, teamRemoved } from "./list-link";
 import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
 import { ScanBack } from "./code";
@@ -31,7 +31,7 @@ import { PlayerLink, BadLink, Gone, OntoTheList, WhereToSend } from "./player-li
 import { PlayerScreen } from "./player";
 import { Players } from "./players";
 import { Record } from "./record-page";
-import { Remember } from "./remember";
+import { Remember, useReminders } from "./remember";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
 import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, isTeam, lastOf, membersOf, needsYou, parseRoute, planOf, putPlan, putTeam, refresh, sameAim, stateOf, tapped, teamsOf, dropPlayer, EARS_KEY, FILM_KEY, verdict, plansOf, clock, dropCount, putBack, retestsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
@@ -80,6 +80,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
   const [store, setStore] = usePlayers();
   const [mine, setMine] = useMine();
   const [book, setBook] = useBook();
+  const [reminders, setReminders] = useReminders();
   useFresh();
   const main = useRef<HTMLElement>(null);
   const read = useRef<string | null>(null); // the counts link already added, so its own save doesn't add it twice
@@ -234,6 +235,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         dropKept(membersOf(store, team.id));
         setStore(dropTeam(store, team.id));
         setBook(forgetTeam(book, team.id));
+        setReminders(dropReminded(reminders, team.id));
         go("/players");
       };
       return <TeamScreen key={team.id} team={team} store={store} now={now} from={route.to === "team" ? route.from : undefined} onDrop={drop} book={book} onSave={saveBoth} />;

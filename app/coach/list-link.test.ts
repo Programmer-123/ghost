@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_BOOK, became, type Book } from "./book";
-import { bringList, decodeList, encodeList, offers, teamRemoved } from "./list-link";
+import { bringList, decodeList, dropReminded, encodeList, offers, parseReminders, putReminded, remindedOf, sinceWords, teamRemoved } from "./list-link";
 import { DAY_MS, EMPTY_STORE, b64, decode, dropCount, dropPlan, dropTeam, encode, joined, membersOf, parseRoute, planOf, putBack, putPlan, putTeam, stateOf, unb64, type Count, type Plan, type Store, type Team } from "./plan";
 import { joinTwins } from "./twins";
 
@@ -139,4 +139,35 @@ test("a link is checked, whoever made it", () => {
   assert.equal(bad([7, null, ["<b>", 1, 2, 3, 4], { a: 1 }]), null);
   assert.deepEqual(bad([v[2], v[2], ["play0005", v[2][1], 24, "x".repeat(500), [[0, "f", 99, 40], [0, "f", 9, 40]]]])!.plans.map((p) => [p.id, p.player.length <= 40, p.counts.length]), [["play0001", true, 1], ["play0005", true, 1]]);
   for (const day of [null, "29000000", -1, 7, 1e300, [], {}]) assert.equal(link([day, ...v.slice(1)]), null, `a list from ${JSON.stringify(day)}`);
+});
+
+test("the team's page says what its reminder hasn't got, and nothing when it has it all", () => {
+  const was = from(player(1), player(2));
+  const made = (s: Store, names = true) => remindedOf(team, membersOf(s, team.id), T0 + DAY_MS, T0 + 14 * DAY_MS, names);
+  const r = made(was);
+  const says = (s: Store, b = EMPTY_BOOK) => sinceWords(r, s, b, team);
+  assert.equal(says(was), "");
+  const late = putPlan(was, player(3));
+  assert.equal(says(late), "1 count since your reminder.", "even one hit before the reminder was made");
+  assert.equal(sinceWords(made(late), late, EMPTY_BOOK, team), "", "until it's made again");
+  assert.equal(says(putPlan(late, { ...player(1), counts: [first(10, 1), practice(3, 9)] })), "2 counts since your reminder.");
+  assert.equal(says(putPlan(late, player(4, { counts: [] }))), "1 count and 1 new player since your reminder.");
+  assert.equal(says(dropPlan(was, "play0002")), "1 player you removed is still in your reminder.");
+  assert.equal(says(dropPlan(late, "play0002")), "1 count since your reminder. 1 player you removed is still in your reminder.");
+  assert.equal(sinceWords(made(was, false), late, EMPTY_BOOK, team), "", "one without names never had the counts");
+  const sams = from(player(1, { player: "Sam" }), player(2, { player: "Sam" }));
+  const one = joinTwins(sams, EMPTY_BOOK, ["play0001", "play0002"])!;
+  assert.equal(sinceWords(made(sams), one.store, one.book, team), "", "two who turned out to be one are nobody new");
+});
+
+test("what is kept about a reminder has no names in it, is checked, and goes with the team", () => {
+  const r = remindedOf(team, [player(1), player(2)], T0 + DAY_MS, T0 + 14 * DAY_MS, true);
+  const all = putReminded(putReminded([], { ...r, on: T0 + DAY_MS }), r);
+  assert.deepEqual(parseReminders(JSON.stringify(all)), [r], "one for each team");
+  assert.doesNotMatch(JSON.stringify(all), /Player/);
+  assert.deepEqual(dropReminded(all, team.id), []);
+  assert.deepEqual(parseReminders(null), []);
+  assert.deepEqual(parseReminders("{"), []);
+  assert.deepEqual(parseReminders('{"a":1}'), []);
+  assert.deepEqual(parseReminders(JSON.stringify([null, 7, { team: 1 }, { ...r, on: "soon" }, { ...r, at: 1e300 }, { ...r, held: [7, [1], ["play0001", "x", T0]] }])), [{ ...r, held: [["play0001", T0]] }]);
 });

@@ -18,7 +18,12 @@ The last screen says how many counted, what the team got in together and who's s
 
 **One person, twice:** a captain types "Sam", then Sam joins from the link as Sam. If the typed one has no counts it gives up its place without a word. If both have counts, the captain is asked, and the answer is kept (`twins.ts`). Joining them never drops a count or keeps one twice.
 
-**Remembering the re-test:** nothing here can remind anyone, so **Put it in my calendar** makes a calendar file for the day, with the link that brings them back. A captain's holds the whole list (`list-link.ts`): an iPhone clears a page nobody has tapped for a week and the re-test is after two, so on the day it offers to bring back whoever that phone has forgotten, with their counts. It has every name and count in it, so it only ever goes in the captain's own calendar, and the page says so next to the button. Whoever the phone still has is left as they are. A list past about 150 players doesn't fit, and then the page asks for a copy instead.
+**Remembering the re-test:** nothing here can remind anyone, so **Put it in my calendar** makes a calendar file for the day, with the link that brings them back. A captain's holds the whole list (`list-link.ts`): an iPhone clears a page nobody has tapped for a week and the re-test is after two, so on the day it says how old its list is and offers to bring back whoever that phone has forgotten, and any count it's short of for the ones it has.
+
+- **The captain says who.** Each name has a tick, on to start, so somebody who asked to be taken off can be left out. Anyone removed on that phone starts unticked and says so, and so does whoever was left out the last time. A count the captain took out isn't offered.
+- **It falls behind.** The phone remembers what the last reminder for each team had in it, under a key of its own with ids and times but no names, and removing the team clears it. When counts or players have come in since, or it still has somebody who was removed, the team's page says so in a line with a way to add it again. A team has one event, with a number that goes up, so a calendar that goes by that updates the old one. Some add a second, so the page never promises, and says to delete the older.
+- **It has every name and count in it,** and a junior team's are children's. The page says next to the button to use a calendar only the captain can see, and **Put it in without names** makes one with only the day and the team's link, which can't bring a list back. No player's name is in what a calendar shows for either.
+- A list past about 150 players doesn't fit, and then only the one without names is offered.
 
 **Filming instead of tapping:** wherever a player counts, they can film the balls and mark them afterwards, on one phone or several, with or without an Apple Watch. That part lives in [`../film`](../film/README.md) and also opens on its own at `#/film`.
 
@@ -93,8 +98,8 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `book.ts`, `use-book.ts` | What the phone keeps of a session, checked when it's read |
 | `session-setup.tsx`, `session-screen.tsx`, `session-end.tsx` | Who's here, the courts, and what it came to |
 | `twins.ts`, `twin-ask.tsx` | One person on the list twice |
-| `calendar.ts`, `remember.tsx` | The re-test as a day in a calendar |
-| `list-link.ts`, `list-back.tsx` | A captain's whole list in that reminder's link, and bringing it back on the day |
+| `calendar.ts`, `remember.tsx` | The re-test as a day in a calendar, and saying when a captain's is behind |
+| `list-link.ts`, `list-back.tsx` | A captain's whole list in that reminder's link, bringing back who they tick on the day, and what the last one had in it |
 | `code.tsx`, `screen-code.ts` | A code on a screen, and when it's too fine to show |
 | `move-pictures.ts` | Swing pictures, moved along when two entries become one |
 | `count-link.tsx` | A player's count, opened by somebody it wasn't sent to |
@@ -113,7 +118,9 @@ A player's video is sent in the coach's own chat with them, never through this p
 
 The session was walked in Chromium at 360, 390 and 1440 px wide: seven on three courts with one phone, a reload in the middle, five golfers typed in and counted again two weeks later (with the clock moved), two phones scanning each other's codes from screenshots, one name twice, a captain who plays, the keyboard alone, and text at twice the size. The finest code it shows was read back from screenshots that had been shrunk to half, tilted, blurred and dimmed.
 
-Not tried: a real phone's camera on a real screen, Safari itself, and whether an iPhone's or an Android's calendar offers to add the file. `calendar.ts` says what each is expected to do. A session with real players hasn't been run either.
+A captain's reminder was walked in Chromium and in Safari's engine, as wide as a phone and at 320 px: made, made again after a late count, and opened on a phone that remembered, one that was short of a count, one that had forgotten, and one that had removed the team and set it up again.
+
+Not tried: a real phone's camera on a real screen, Safari itself, and whether an iPhone's or an Android's calendar offers to add the file, or updates the old event when it's added again. `calendar.ts` says what each is expected to do. A session with real players hasn't been run either.
 
 ## Running it
 

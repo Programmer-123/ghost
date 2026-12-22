@@ -19,7 +19,7 @@ import { PlayerRow } from "./players";
 import { qrOf } from "./qr";
 import { ENOUGH, headline, totalOf } from "./record";
 import { Slopes } from "./record-page";
-import { RememberTeam } from "./remember";
+import { ReminderBehind, RememberTeam } from "./remember";
 import { dueDay, isLive, sessionOf, tallyOf } from "./session";
 import { TwinAsk } from "./twin-ask";
 import { useLink } from "./use-page";
@@ -63,6 +63,7 @@ export function TeamScreen({ team, store, book, now, from, onDrop, onSave }: { t
         <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">{over ? "Everyone in your session has counted." : live ? "Your session is still going." : "Everyone here counts now. It says who hits, who taps and who's next."}</p>
       </section>
       <TwinAsk team={team} store={store} book={book} onSave={onSave} />
+      {due !== null && <ReminderBehind team={team} store={store} book={book} now={now} />}
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-12 lg:grid-cols-2 lg:gap-x-20">
         <section aria-label="Bring them in" className="flex min-w-0 flex-col gap-6">
@@ -94,7 +95,7 @@ export function TeamScreen({ team, store, book, now, from, onDrop, onSave }: { t
           )}
           <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: nothing goes through a server. In the team&apos;s chat, anyone else who taps it only sees the count.</p>
           {members.some((p) => p.counts.length > 0) && <span><ByHand /></span>}
-          {due !== null && <RememberTeam team={team} store={store} on={due} className="border-t pt-5" />}
+          {due !== null && <RememberTeam team={team} store={store} book={book} now={now} on={due} className="border-t pt-5" />}
         </section>
       </div>
 

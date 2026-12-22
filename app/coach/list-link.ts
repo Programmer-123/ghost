@@ -4,7 +4,7 @@
 // a message to the team. No React, so list-link.test.ts can run it.
 
 import { nowOf, type Book, type Pair } from "./book";
-import { b64, dropPlan, isTeam, pack, planOf, putTeam, sameAim, teamsOf, unb64, unpack, type CountId, type Plan, type Store, type Team } from "./plan";
+import { LIMITS, b64, dropPlan, isTeam, membersOf, pack, planOf, putTeam, sameAim, teamsOf, unb64, unpack, type CountId, type Plan, type Store, type Team } from "./plan";
 import { arrive, gather } from "./twins";
 
 export type List = { /** When it was made: a count since then isn't in it. */ at: number; team: Team; plans: Plan[] };
@@ -100,4 +100,45 @@ export function bringList(s: Store, b: Book, list: List, picked: readonly Offer[
   }
   const left = offers(s, b, list).filter((o) => !o.late && !picked.some((x) => x.plan.id === o.plan.id));
   return { store: left.reduce((next, o) => dropPlan(next, o.plan.id), store), book, joined };
+}
+
+// ---- what the last reminder had in it -----------------------------------------------------------------------------
+
+export const REMINDERS_KEY = "ghost.coach.reminders.v1";
+/** The last reminder made for a team. No names: a player's id and the times of their counts are enough to tell what has
+ *  come in since. */
+export type Reminded = { team: string; /** When it was made. */ at: number; /** The day it's for. */ on: number; /** Null for one with no names or counts in it. */ held: [id: string, ...at: number[]][] | null };
+
+export const remindedOf = (team: Team, all: readonly Plan[], at: number, on: number, names: boolean): Reminded => ({ team: team.id, at, on, held: names ? listed(team, all).map((p) => [p.id, ...p.counts.map((c) => c.at)]) : null });
+export const dropReminded = (all: readonly Reminded[], team: string) => all.filter((r) => r.team !== team);
+export const putReminded = (all: readonly Reminded[], r: Reminded) => [...dropReminded(all, r.team), r].slice(-LIMITS.teams);
+
+/** What is stored, checked as everything read back is. */
+export function parseReminders(raw: string | null): Reminded[] {
+  let v: unknown;
+  try {
+    v = JSON.parse(raw ?? "[]");
+  } catch {
+    return [];
+  }
+  return (Array.isArray(v) ? v : []).slice(-LIMITS.teams).flatMap((o: unknown): Reminded[] => {
+    const { team, at, on, held } = (o ?? {}) as Record<string, unknown>;
+    if (typeof team !== "string" || !isTime(at) || !isTime(on)) return [];
+    const rows = Array.isArray(held) ? held.slice(0, LIMITS.players).flatMap((r: unknown): [string, ...number[]][] => (Array.isArray(r) && typeof r[0] === "string" ? [[r[0], ...r.slice(1, 1 + LIMITS.counts).filter(isTime)]] : [])) : null;
+    return [{ team, at, on, held: rows }];
+  });
+}
+
+/** What the team has now that the reminder doesn't, in a line, and whether it still has somebody who was taken off.
+ *  "" when there's nothing to say, as with one that never had the list in it. */
+export function sinceWords(r: Reminded, s: Store, b: Book, team: Team): string {
+  if (!r.held) return "";
+  const had = new Map<string, number[]>();
+  for (const [id, ...at] of r.held) had.set(nowOf(b, id), [...(had.get(nowOf(b, id)) ?? []), ...at]);
+  const on = listed(team, membersOf(s, team.id));
+  const counts = on.reduce((n, p) => n + p.counts.filter((c) => !had.get(p.id)?.includes(c.at)).length, 0);
+  const players = on.filter((p) => !had.has(p.id) && p.counts.length === 0).length; // with a count, that says it
+  const off = [...had.keys()].filter((id) => !planOf(s, id)).length;
+  const news = [counts ? `${counts} ${counts === 1 ? "count" : "counts"}` : "", players ? `${players} new ${players === 1 ? "player" : "players"}` : ""].filter(Boolean).join(" and ");
+  return [news && `${news} since your reminder.`, off ? `${off} ${off === 1 ? "player you removed is" : "players you removed are"} still in your reminder.` : ""].filter(Boolean).join(" ");
 }
