@@ -16,7 +16,7 @@ import { Pages, useBase } from "./share";
 
 const HOW: [string, string][] = [
   ["Pick", "One shot, one target, and one thing to work on if you have one."],
-  ["Count", `${TEST_BALLS} balls, In or Out. Tap as you go, or film it: ${BRAND} listens for the hits and you mark them after. Too loud, or too soft to hear? Tap as the video plays.`],
+  ["Count", `${TEST_BALLS} balls, In or Out. Tap as you go, or film it: ${BRAND} listens for the hits and you mark them after. Too loud, or too soft to hear? Tap as you go.`],
   ["Again", `Two weeks later, the same ${TEST_BALLS}. See if it moved, or if it could just be luck.`],
 ];
 
