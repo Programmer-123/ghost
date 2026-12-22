@@ -5,13 +5,18 @@
 import type { Body } from "./body";
 
 export type Side = "before" | "after";
-export type Kept = { body: Body; frame: Blob };
+export type Kept = {
+  body: Body;
+  frame: Blob;
+  /** Swings left out because the tracker may have followed somebody else. Not there on a clip read before that was checked. */
+  left?: number;
+};
 /** The compare screen that isn't any player's. */
 export const LOOSE = "compare";
 
 const key = (id: string, side: Side) => `${id}:${side}`;
 const spare = new Map<string, Kept>();
-type Row = { body: Body; frame: ArrayBuffer };
+type Row = Omit<Kept, "frame"> & { frame: ArrayBuffer };
 
 let opening: Promise<IDBDatabase | null> | null = null;
 const open = () =>
@@ -57,13 +62,13 @@ export async function getBody(id: string, side: Side): Promise<Kept | null> {
   const k = key(id, side);
   if (spare.has(k)) return spare.get(k)!;
   const row = await ask<Row | undefined>("readonly", (s) => s.get(k)).catch(() => undefined);
-  return row ? { body: row.body, frame: new Blob([row.frame], { type: "image/jpeg" }) } : null;
+  return row ? { ...row, frame: new Blob([row.frame], { type: "image/jpeg" }) } : null;
 }
 
 export async function putBody(id: string, side: Side, kept: Kept): Promise<boolean> {
   const k = key(id, side);
   try {
-    const row: Row = { body: kept.body, frame: await kept.frame.arrayBuffer() };
+    const row: Row = { ...kept, frame: await kept.frame.arrayBuffer() };
     await ask("readwrite", (s) => s.put(row, k));
     spare.delete(k);
     return true;

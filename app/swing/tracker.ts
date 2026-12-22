@@ -15,9 +15,10 @@
 import type { PoseLandmarker, PoseLandmarkerResult } from "@mediapipe/tasks-vision";
 import { REACH, momentsOf, shotsIn } from "../film/hits";
 import { listen } from "../film/listen";
+import { heldBack, leftOut, type LeftOut } from "./alone";
 import { LOADER, trackerFiles } from "./files";
 import type { Hand, Pose } from "./measure";
-import { planFor, type Look } from "./pictures";
+import { planFor, spread, type Look } from "./pictures";
 import { ClipError, Stopped, orStop } from "./trouble";
 import { inSight, openFilm, wait } from "./video";
 
@@ -46,12 +47,21 @@ export type Step =
   | { stage: "read"; hit: number; of: number }
   | { stage: "draw" };
 /** One picture that was read. `t` is ms on the clip's clock, `hit` its place in the clip's `hits` (0 is the first). */
-export type Picture = { t: number; hit: number; /** Whether the tracker found a body in it. */ body: boolean };
+export type Picture = {
+  t: number;
+  hit: number;
+  /** Whether the tracker found a body in it. */
+  body: boolean;
+  /** How many people it found: 0, 1, or 2 for two or more. It often misses the second one, so 1 is not proof. */
+  people: 0 | 1 | 2;
+};
 export type Clip = {
   aspect: number;
   fps: number;
   seconds: number;
+  /** The hits read, ms, and how many were heard in all before that was cut to `most`. */
   hits: number[];
+  heard: number;
   byHand: boolean;
   /** The pictures the numbers come from, in time order: only as many as the numbers need (pictures.ts). */
   poses: Pose[];
@@ -62,6 +72,10 @@ export type Clip = {
   played: Pose[];
   /** Every picture read, in the order read. */
   pictures: Picture[];
+  /** The hits left out because the tracker may have followed somebody else (alone.ts), and why. No pose here is theirs. */
+  leftOut: LeftOut[];
+  /** True when that is so many of them that nothing in this clip should be used. Reading stops as soon as it is. */
+  heldBack: boolean;
   /** The picture at the moment `draw` picked, as a JPEG. */
   frame: Blob | null;
 };
@@ -76,9 +90,11 @@ export type ReadOptions = {
   hand?: Hand;
   /** Stops the reading at the next picture. readClip then throws Stopped. */
   stop?: AbortSignal;
+  /** The most hits to read, spread through the clip. MOST_HITS without it. */
+  most?: number;
   /** A moment the coach chose, ms, used when the clip has no sound to find hits by: then that one swing is all there is. */
   picked?: number;
-  /** Which swing will be shown, once the numbers are in: its moment, ms. */
+  /** Which swing will be shown, once the numbers are in: its moment, ms. Asked again if that swing has to be left out. */
   draw?: (clip: Clip) => number | null | undefined;
   onPicture?: OnPicture;
 };
@@ -116,7 +132,7 @@ async function start(onStep: (s: Step) => void, stop?: AbortSignal): Promise<Tra
     canvas.addEventListener("webglcontextlost", () => { gone = true; });
     const landmarker = await PoseLandmarker.createFromOptions(
       { wasmLoaderPath: LOADER.url, wasmBinaryPath: urls[0] },
-      { baseOptions: { modelAssetPath: urls[1], delegate }, canvas, runningMode: "IMAGE", numPoses: 1, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5 },
+      { baseOptions: { modelAssetPath: urls[1], delegate }, canvas, runningMode: "IMAGE", numPoses: 2, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5 },
     );
     return { landmarker, canvas, lost: () => gone || !!canvas.getContext("webgl2")?.isContextLost() };
   };
@@ -159,23 +175,25 @@ function work() {
   document.removeEventListener("visibilitychange", closeWhenHidden);
 }
 
-/** The body to measure among those found in one picture, or null. Every choice of body is made here and nowhere else. */
-function bodyIn(found: PoseLandmarkerResult): Look {
-  const p = found.landmarks[0], w = found.worldLandmarks[0];
-  return p ? { p: p.map((q) => ({ x: q.x, y: q.y, v: q.visibility ?? 0 })), w: w?.map((q): [number, number, number] => [q.x, q.y, q.z]) } : null;
+/**
+ * The body to measure in one picture, and how many people were found. Every choice of body is made here. Two are asked
+ * for only to know when somebody else is there: the first is the same one that asking for one gives, and nothing says
+ * which of two is the player, so a swing with two is left out (alone.ts).
+ */
+function bodyIn(found: PoseLandmarkerResult): { look: Look; people: Picture["people"] } {
+  const p = found.landmarks[0], w = found.worldLandmarks[0], people = Math.min(2, found.landmarks.length) as Picture["people"];
+  return { people, look: p ? { p: p.map((q) => ({ x: q.x, y: q.y, v: q.visibility ?? 0 })), w: w?.map((q): [number, number, number] => [q.x, q.y, q.z]) } : null };
 }
 
 // ---- one clip -------------------------------------------------------------------------------------------------------
 
-/** The hits by sound, ms on the clip's clock, at most MOST_HITS spread through the clip, and why when there are none. */
+/** The hits by sound, ms on the clip's clock, and why when there are none. */
 async function hitsBySound(file: Blob, onShare: (n: number) => void): Promise<{ hits: number[]; fps: number | null; why: ClipError["why"] }> {
   const { heard, movie, why } = await listen(file, onShare, WHOLE_MAX);
   const fps = movie?.video?.fps ?? null;
   if (!heard) return { hits: [], fps, why: why === "silent" ? "silent" : !movie?.sound && file.size > WHOLE_MAX ? "too-big" : "sound" };
   const moments = momentsOf({ clips: [{ clip: 0, shift: 0, rate: 1, by: null }] }, [heard]);
-  const all = shotsIn(moments, { apart: 1.5, reach: REACH.usual }).map((m) => m.t * 1000);
-  if (all.length <= MOST_HITS) return { hits: all, fps, why: "no-hits" };
-  return { hits: Array.from({ length: MOST_HITS }, (_, i) => all[Math.round((i * (all.length - 1)) / (MOST_HITS - 1))]), fps, why: "no-hits" };
+  return { hits: shotsIn(moments, { apart: 1.5, reach: REACH.usual }).map((m) => m.t * 1000), fps, why: "no-hits" };
 }
 
 const sized = (video: HTMLVideoElement, longest: number) => {
@@ -227,7 +245,7 @@ export async function readClip(file: Blob, onStep: (s: Step) => void, options: R
   }
 }
 
-async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, picked, draw, onPicture }: ReadOptions): Promise<Clip> {
+async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = MOST_HITS, picked, draw, onPicture }: ReadOptions): Promise<Clip> {
   if (!graphicsWork()) throw new ClipError("graphics-off");
   onStep({ stage: "listen", share: 0 });
   const film = await openFilm(file, stop);
@@ -237,10 +255,10 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, picked,
     // The clip is checked before the tracker is fetched: one that can't be measured shouldn't cost a 35 MB download.
     const found = await orStop(hitsBySound(file, (share) => onStep({ stage: "listen", share })), stop);
     const byHand = found.hits.length === 0;
-    const hits = byHand ? (picked === undefined ? [] : [picked]) : found.hits;
+    const hits = byHand ? (picked === undefined ? [] : [picked]) : spread(found.hits, most);
     if (!hits.length) throw new ClipError(found.why);
     const fps = found.fps && found.fps > 5 ? found.fps : 30;
-    const clip: Clip = { aspect: video.videoWidth / video.videoHeight, fps, seconds: video.duration, hits, byHand, poses: [], played: [], pictures: [], frame: null };
+    const clip: Clip = { aspect: video.videoWidth / video.videoHeight, fps, seconds: video.duration, hits, heard: found.hits.length, byHand, poses: [], played: [], pictures: [], leftOut: [], heldBack: false, frame: null };
     const plan = planFor({ ...clip, hand });
     // Each picture is copied to a canvas first and the tracker reads that: every browser can copy a video's picture,
     // and a long side of 1280 is all the tracker uses anyway.
@@ -261,21 +279,29 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, picked,
     const look = async (k: number, hit: number) => {
       const t = plan.timeOf(k), started = black < clip.pictures.length;
       await copy(t);
-      let got: Look = null;
+      let got: ReturnType<typeof bodyIn> = { look: null, people: 0 };
       // Every picture is checked until there's been a real one. After that, only the ones with nobody in them.
       if (!started && (await staysBlack(t))) {
         black += 1;
         if (black >= BLACK) throw new ClipError("black");
       } else {
         got = await detect();
-        if (!got && started && isBlack(canvas) && !(await staysBlack(t))) got = await detect();
+        if (!got.look && started && isBlack(canvas) && !(await staysBlack(t))) got = await detect();
         onPicture?.(canvas, t, hit);
       }
-      plan.saw(k, got);
-      clip.pictures.push({ t, hit, body: !!got });
+      plan.saw(k, got.look);
+      clip.pictures.push({ t, hit, body: !!got.look, people: got.people });
+    };
+    /** Everything read so far, without the swings that have to be left out. */
+    const sift = () => {
+      const all = plan.poses();
+      clip.leftOut = leftOut({ ...clip, played: all });
+      clip.heldBack = heldBack(clip.leftOut, hits.length);
+      const gone = new Set(clip.leftOut.map((o) => o.hit)), theirs = new Set(clip.pictures.filter((p) => gone.has(p.hit)).map((p) => p.t));
+      return all.filter((p) => !theirs.has(p.t));
     };
     /** The body in the canvas. When the phone takes the graphics away, starts the tracker again and reads the same picture. */
-    const detect = async (): Promise<Look> => {
+    const detect = async (): Promise<ReturnType<typeof bodyIn>> => {
       for (;;) {
         const now = await orStop(loadTracker(onStep, stop), stop);
         let got: PoseLandmarkerResult | null = null, error: unknown;
@@ -297,23 +323,33 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, picked,
 
     await orStop(loadTracker(onStep, stop), stop);
     // Twice through, because reading a hit can show that the one before it needed another picture. It almost never does.
-    for (const again of [false, true]) {
+    reading: for (const again of [false, true]) {
       for (let i = 0; i < hits.length; i += 1) {
-        for (let k = plan.next(i); k !== null; k = plan.next(i)) {
+        // Two people in one picture leave the swing out whatever the rest show, so the rest aren't read.
+        while (!clip.pictures.some((p) => p.hit === i && p.people > 1)) {
+          const k = plan.next(i);
+          if (k === null) break;
           onStep({ stage: "read", hit: again ? hits.length : i + 1, of: hits.length });
           await look(k, i);
         }
+        if (!again) sift();
+        if (clip.heldBack) break reading;
       }
     }
     if (black === clip.pictures.length) throw new ClipError("black");
-    clip.poses = clip.played = plan.poses();
+    clip.poses = clip.played = sift();
 
-    const shown = draw?.(clip);
-    if (shown !== null && shown !== undefined) {
+    for (let shown = draw?.(clip); shown !== null && shown !== undefined; shown = draw?.(clip)) {
       onStep({ stage: "draw" });
-      const i = hits.reduce((best, h, j) => (Math.abs(h - shown) < Math.abs(hits[best] - shown) ? j : best), 0);
+      const at = shown, i = hits.reduce((best, h, j) => (Math.abs(h - at) < Math.abs(hits[best] - at) ? j : best), 0), was = clip.leftOut.length;
       for (const k of plan.round(i)) if (!plan.has(k)) await look(k, i);
-      clip.played = plan.poses();
+      clip.played = sift();
+      if (clip.leftOut.length > was) {
+        // The pictures between showed somebody else after all, so this swing goes too and another is picked.
+        const left = new Set(clip.played.map((p) => p.t));
+        clip.poses = clip.poses.filter((p) => left.has(p.t));
+        continue;
+      }
       await copy(shown);
       await staysBlack(shown);
       const kept = sized(video, KEPT_LONGEST);
@@ -321,6 +357,7 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, picked,
       clip.frame = await new Promise<Blob | null>((ok) => kept.toBlob(ok, "image/jpeg", 0.85));
       empty(kept);
       if (!clip.frame) throw new ClipError("graphics-lost", "no picture to keep");
+      break;
     }
     return clip;
   } finally {

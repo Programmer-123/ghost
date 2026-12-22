@@ -169,10 +169,11 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
     setStep(null);
     const measure = (c: Clip, poses: Pose[]) => bodyOf(poses, c.hits, hand, c.aspect, c.fps, c.byHand);
     try {
-      const clip = await readClip(file, setStep, { hand, stop: mine.signal, draw: (c) => measure(c, c.poses).shown?.t ?? c.hits[0] });
+      const clip = await readClip(file, setStep, { hand, stop: mine.signal, draw: (c) => (c.heldBack ? null : (measure(c, c.poses).shown?.t ?? c.hits[0])) });
+      if (clip.heldBack) throw new ClipError("others");
       // Every number is from the pictures the numbers need. The rest, read round one swing, only draw that swing.
       const body = measure(clip, clip.poses), { shown } = measure(clip, clip.played);
-      onKept({ body: shown?.t === body.shown?.t ? { ...body, shown } : body, frame: clip.frame! });
+      onKept({ body: shown?.t === body.shown?.t ? { ...body, shown } : body, frame: clip.frame!, left: clip.leftOut.length });
     } catch (e) {
       if (!(e instanceof Stopped)) setTrouble(TROUBLE[e instanceof ClipError ? e.why : "tracker"]);
     } finally {
@@ -190,6 +191,11 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
       </div>
       <input ref={input} id={inputId} type="file" accept="video/*" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => void open(e.target.files?.[0])} />
       {kept && !busy && <Swing kept={kept} side={side} />}
+      {kept && !busy && !!kept.left && (
+        <p className="text-[15px] leading-relaxed text-(--soft)">
+          {kept.left === 1 ? "1 swing was" : `${kept.left} swings were`} left out, because the tracker may have followed somebody else. Keep everyone but the player out of the picture.
+        </p>
+      )}
       {busy && (
         <div className="grid aspect-4/5 place-content-center gap-3 border px-6 text-center">
           <Label role="status">{stepWords(step)}</Label>

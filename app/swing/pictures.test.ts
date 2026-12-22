@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bodyOf } from "./body";
 import { LM, type Hand } from "./measure";
-import { planFor, type Look } from "./pictures";
+import { planFor, spread, type Look } from "./pictures";
 
 /** A small fixed sequence, so a failure can be run again. */
 function dice(seed: number) {
@@ -94,4 +94,12 @@ test("without a hand, every picture round every hit is read, in time order", () 
 test("nobody in the picture at the hit is found out in a few pictures, not all of them", () => {
   const c = { ...clip(1, 59.94), at: () => null }, { read } = readAll(c, "right"), { read: all } = readAll(c);
   assert.ok(read.length < all.length / 2, `${read.length} of ${all.length}`);
+});
+
+test("reading fewer hits than were heard spreads them through the clip", () => {
+  const hits = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => s * 1000);
+  assert.deepEqual(spread(hits, 12), hits);
+  assert.deepEqual(spread(hits, 3), [1000, 5000, 9000]);
+  assert.deepEqual(spread(hits, 1), [5000]);
+  assert.deepEqual(spread([], 3), []);
 });
