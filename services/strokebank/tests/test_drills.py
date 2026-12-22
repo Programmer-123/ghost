@@ -423,14 +423,33 @@ def test_movement_drills_are_marked_and_reach_advice_on_moving(bank, monkeypatch
     [moving] = [c for c in cards if c["footwork"]]
     assert "Lunge" in moving["steps"] and moving["footwork"] == ["lunge", "recovery"] and moving["footwork_main"]
     assert [c["footwork_main"] for c in cards].count(False) == 3  # no movement named: not a movement drill
-    assert "(under forehand drive): lunge, recovery" in drills.markdown(cards)
+    assert moving["stroke"] == "movement" and "(under movement): lunge, recovery" in drills.markdown(cards)
 
-    advice = {"id": "c1", "sport": "squash", "stroke": "general", "fix": "Split sooner", "fault": "", "applies_to": "",
+    advice = {"id": "c1", "sport": "squash", "stroke": "movement", "fix": "Split sooner", "fault": "", "applies_to": "",
               "conditions": ""}
     monkeypatch.setattr(cl, "load_cards", lambda for_player: [advice])
     monkeypatch.setattr(cl, "families", lambda sport, rows, ask: {r["stroke"]: r["stroke"] for r in rows})
     [(_, _, _, fit)] = drills.choices(ask)
     assert [d["id"] for d in fit] == [moving["id"]]
+
+
+def test_the_same_footwork_set_for_two_strokes_becomes_one_card(bank, monkeypatch):
+    read_bank(bank, v0={"steps": "Lunge and get back"}, v1={"steps": "Lunge and get back", "stroke": "Boast"},
+              v2={"steps": "C"}, v3={"steps": "D"})
+    fake = library(monkeypatch, bank)
+
+    def ask(system, text, out):
+        lines = text.splitlines()
+        if out is cl.Families:
+            return out(families=[])  # forehand drive and boast stay two strokes
+        if out is drills.Movings:
+            return out(items=[{"item": i, "trains": ["lunge"], "main": True} for i, x in enumerate(lines[1:])
+                              if "Lunge" in x or "Freeze" in x])
+        return fake(system, text, out) if lines[0].endswith("Stroke: movement.") else out(cards=[])
+
+    drills.build(["squash"], ask)
+    cards = {c["stroke"]: c for c in drills.load_drills(for_player=False) if c["footwork_main"]}
+    assert list(cards) == ["movement"] and cards["movement"]["support"] == {"channels": 2, "videos": 2}
 
 
 def test_a_stroke_with_many_drills_leaves_room_for_the_ones_for_any_stroke(monkeypatch):

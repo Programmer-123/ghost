@@ -316,16 +316,23 @@ def build(sports: list[str], ask: Callable) -> int:
         strokes = sorted(by.items(), key=lambda x: (-len(x[1]), x[0]))
         made = cl.together(ask, lambda s: cl.join_identical(sport, s[0], split(sport, s[0], cl.merge(
             sport, s[0], cl.group(sport, s[0], s[1], ask, DRILLS), ask, DRILLS), ask), drill_id), strokes)
-        done = [[finish(sport, stroke, c) for c in cs] for (stroke, _), cs in zip(strokes, made)]
-        flat = [f for fs in done for f in fs]
-        footwork(flat, ask)
+        pairs = [(c, finish(sport, stroke, c)) for (stroke, _), cs in zip(strokes, made) for c in cs]
+        footwork([f for _, f in pairs], ask)
+        if sport in cl.COURT:  # coaches set the same footwork for many strokes: let those drills meet, as the cues do
+            feet = cl.merge(sport, cl.MOVEMENT, [c for c, f in pairs if f["footwork_main"]], ask, DRILLS)
+            feet = cl.join_identical(sport, cl.MOVEMENT, split(sport, cl.MOVEMENT, feet, ask), drill_id)
+            moving = [(c, finish(sport, cl.MOVEMENT, c)) for c in feet]
+            footwork([f for _, f in moving], ask)
+            for _, f in moving:
+                f["footwork_main"] = True
+            pairs = [p for p in pairs if not p[1]["footwork_main"]] + moving
+        flat = [f for _, f in pairs]
         plain(flat, ask)
         for f in flat:
             f["id"] = drill_id(sport, f["stroke"], f)
         with saving:  # a sport goes in whole or not at all, so the plan's limit loses no finished sport
-            for cs, fs in zip(made, done):
-                cards.extend(fs)
-                members.update({f["id"]: [m["key"] for m in c["members"]] for c, f in zip(cs, fs)})
+            cards.extend(flat)
+            members.update({f["id"]: [m["key"] for m in c["members"]] for c, f in pairs})
             _save(cards, members)
             mine_made = [c for c in cards if c["sport"] == sport]
             print(f"{sport}: {len(mine)} drills -> {len(mine_made)} cards, "
@@ -355,11 +362,11 @@ def choices(ask: Callable, sports: tuple | list = SPORT_ORDER) -> list[tuple[str
         mine, theirs = ([c for c in cs if c["sport"] == sport] for cs in (cues, drills))
         if not mine or not theirs:
             continue
-        fam = cl.families(sport, mine + theirs, ask)
+        fam = cl.families(sport, mine + theirs, ask) | {cl.MOVEMENT: cl.MOVEMENT}
         for stroke in sorted({fam[c["stroke"]] for c in mine}):
-            # advice on moving is filed under no stroke, so it may take the movement drills of all of them
+            # advice on moving belongs to no stroke, so it may take the movement drills of all of them
             fit = [d for d in theirs if set((f := fam[d["stroke"]]).split()) <= {"general", *stroke.split()}
-                   or stroke in ("general", "footwork") and d.get("footwork_main")]
+                   or stroke in ("general", "footwork", cl.MOVEMENT) and d.get("footwork_main")]
             fit.sort(key=lambda d: (-d["support"]["channels"], d["id"]))
             own = [d for d in fit if fam[d["stroke"]] != "general"]
             rest = [d for d in fit if fam[d["stroke"]] == "general"][:MAX_CHOICE // 3]  # a long stroke leaves them room
