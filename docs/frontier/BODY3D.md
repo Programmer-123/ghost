@@ -54,6 +54,16 @@ third one, are held out instead.
 **Numbers.** Front knee bend, hitting elbow bend, elbow away from the body, trunk tilt from upright, lean along the
 hand's direction, shoulders turned against hips.
 
+**Settled after reading the data's 3D and camera files, before opening any video (22 Dec 2026).** The dataset's own
+test part has two people, each clip from one camera, so mark 2 can't be tested there. As the rule above says, the
+held-out people are every third name of the 15 with all three cameras, sorted: 14ce, 5ff4, b3c1, c9f8, fb7c. The other
+ten are for development. The cameras stand about 18 m away, 30 to 38 degrees apart, and are level within about 2
+degrees; the player is only a sixth of the picture's height. A phone in a player's hands is nearer, so each picture is
+cut to a 16:9 window in which the player fills 45% of the height, centred on the dataset's box, before any reader sees
+it. InstantHMR assumes an ordinary phone lens unless told; the cut picture is a long lens, so it is given the true
+focal length (its result with the assumed lens is reported too). The long lens also flattens perspective, which a
+phone at 4 m would not.
+
 **Pass marks, on held-out people.** A number passes for a reader only if ALL hold:
 
 1. *Right:* the error against the true 3D is at most 5 degrees in the middle case and at most 12 for nine in ten.

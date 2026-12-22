@@ -22,18 +22,18 @@ UP = np.array([0.0, 1.0, 0.0])
 FPS = 60
 
 
-def moments(p: np.ndarray, apart: float = 1.5, fast: float = 3.0) -> list[tuple[int, str]]:
+def moments(p: np.ndarray, apart: float = 1.5, fast: float = 3.0, fps: float = FPS) -> list[tuple[int, str]]:
     """Fast-hand moments in one recording (T, 12, 3 metres): the nearest thing in it to a hit."""
     out: list[tuple[float, int, str]] = []
     k = 3
     for side in "lr":
         w = p[:, I[f"{side}_wrist"]]
         v = np.full(len(w), 0.0)
-        v[k:-k] = np.linalg.norm(w[2 * k:] - w[: -2 * k], axis=-1) * FPS / (2 * k)
+        v[k:-k] = np.linalg.norm(w[2 * k:] - w[: -2 * k], axis=-1) * fps / (2 * k)
         out += [(s, i, side) for i, s in enumerate(np.nan_to_num(v)) if fast < s < 20]
     keep: list[tuple[int, str]] = []
     for _, i, side in sorted(out, reverse=True):
-        if all(abs(i - j) >= apart * FPS for j, _ in keep):
+        if all(abs(i - j) >= apart * fps for j, _ in keep):
             keep.append((i, side))
     return keep
 
