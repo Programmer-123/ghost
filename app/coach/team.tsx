@@ -12,7 +12,7 @@ import { ByHand, DISPLAY, Label, LinkButton, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";
 import { drawPoster } from "./poster";
 import { fileOf, sendFile } from "./picture";
-import { encode, membersOf, sortPlans, type Plan, type Store, type Team } from "./plan";
+import { encode, hasTwin, membersOf, peopleIn, sortPlans, type Plan, type Store, type Team } from "./plan";
 import { PlayerRow } from "./players";
 import { qrOf, qrPath } from "./qr";
 import { ENOUGH, headline, totalOf } from "./record";
@@ -36,14 +36,14 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
   const [sure, setSure] = useState(false);
   const url = useLink()("team", encode(team));
   const members = useMemo(() => sortPlans(membersOf(store, team.id), now), [store, team.id, now]);
-  const counted = new Set(members.filter((p) => p.counts.length > 0).map((p) => p.player.trim().toLowerCase())).size;
+  const counted = peopleIn(members);
   const [on, before] = [members.filter((p) => !p.ended), members.filter((p) => p.ended)];
   const total = totalOf(members, now);
   const squares = useMemo(() => qrOf(url), [url]);
   const make = useCallback(async () => (squares ? fileOf(await drawPoster(team, squares), `${BRAND_FILE}-${team.team.name.toLowerCase().replace(/\W+/g, "-")}`, false) : null), [team, squares]);
   const poster = usePicture(make);
   const name = team.team.name;
-  const row = (p: Plan) => <PlayerRow key={p.id} plan={p} now={now} href={`#/p/${p.id}`} fresh={p.id === from} />;
+  const row = (p: Plan) => <PlayerRow key={p.id} plan={p} now={now} href={`#/p/${p.id}`} fresh={p.id === from} twin={hasTwin(members, p)} />;
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-10 px-(--ghost-gutter) pt-2 pb-12">
       <header className="flex flex-col gap-3">
@@ -84,7 +84,7 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
               <div className="flex flex-col pt-2">{before.map(row)}</div>
             </details>
           )}
-          <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: nothing goes through a server.</p>
+          <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: nothing goes through a server. In the team&apos;s chat, anyone else who taps it only sees the count.</p>
           {counted > 0 && <span><ByHand /></span>}
         </section>
       </div>

@@ -10,7 +10,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { Aim, Cue, DISPLAY, Label } from "./bits";
 import { FIELD, Field, needWords } from "./fix-fields";
-import { LIMITS, TEST_BALLS, clean, joined, joinedBefore, sameName, type Hand, type Plan, type Store, type Team } from "./plan";
+import { LIMITS, TEST_BALLS, asTeam, clean, joined, joinedBefore, sameName, type Hand, type Plan, type Store, type Team } from "./plan";
 import { coachName, shotWords } from "./words";
 
 /** The name typed is somebody else's on this phone. */
@@ -40,8 +40,8 @@ export function JoinScreen({ team, mine, onJoin }: { team: Team; mine: Store; on
     }
     onJoin(joined(team, player, hand));
   };
-  // A fix set for the whole team since they joined reaches a player who doesn't have one of their own yet.
-  const back = (p: Plan) => onJoin(p.cue ? p : { ...p, fix: team.fix, cue: team.cue, drill: team.drill, ...(team.noVideo ? { noVideo: true } : {}) });
+  // What the captain has asked for since they joined reaches a player who doesn't have a fix of their own yet.
+  const back = (p: Plan) => onJoin(asTeam(p, team));
   return (
     <div className="mx-auto grid w-full max-w-[1240px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-(--ghost-gutter) pt-6 pb-12 lg:grid-cols-2 lg:gap-x-20">
       <div className="flex min-w-0 flex-col gap-7">
@@ -75,6 +75,7 @@ export function JoinScreen({ team, mine, onJoin }: { team: Team; mine: Store; on
                 maxLength={LIMITS.name}
                 autoComplete="given-name"
                 autoCapitalize="words"
+                placeholder="Add an initial if you share it"
                 className={FIELD}
                 onChange={(e) => {
                   setName(e.target.value);

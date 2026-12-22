@@ -36,6 +36,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
     setMissing(null);
   };
   const locked = Boolean(from && !next && from.counts.length > 0);
+  const noVideo = Boolean(d.remote && from && !next && from.noVideo);
   const aim = aimOf(d);
 
   const save = (e: FormEvent) => {
@@ -62,7 +63,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
       ...(d.remote ? { remote: true } : {}),
       ...(from?.sample ? { sample: true } : {}),
       ...(from?.team ? { team: from.team } : {}),
-      ...(d.remote && reword && from.noVideo ? { noVideo: true } : {}),
+      ...(noVideo ? { noVideo: true } : {}),
     });
   };
   const gone = (id: string) => (missing === id ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {});
@@ -98,16 +99,16 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
                 With you
               </Segment>
               <Segment pressed={Boolean(d.remote)} onClick={() => set({ remote: true })}>
-                On video
+                {from && !next && from.noVideo ? "On their own" : "On video"}
               </Segment>
             </Segments>
             <p className="text-[14px] leading-relaxed text-(--soft)">
-              {d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court.`}
+              {noVideo ? `They count ${TEST_BALLS} on their own and send you the number.` : d.remote ? `They film ${FILM_SWINGS} swings and count ${TEST_BALLS} on their own, then send you both. You answer on the video.` : `You count ${TEST_BALLS} balls together, on court.`}
             </p>
           </Part>
 
           <Part title="The one fix">
-            <FixFields court={d.sport === "squash"} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote} />
+            <FixFields court={d.sport === "squash"} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote && !noVideo} />
           </Part>
 
           <Part title="Count again in">
