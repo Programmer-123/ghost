@@ -2,18 +2,27 @@
 
 // The few words about saving on the page's other screens, each with the way to the account screen.
 
+import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
 import { LinkButton } from "../coach/bits";
 import { useKeep } from "./client";
 import { shortWords } from "./words";
 
-/** At the top of every coach screen: "Sign in", or whether everything is saved. */
-export function AccountLink() {
+/** At the top of every coach screen: "Sign in", or whether everything is saved. A phone has room for this or for who
+ *  needs the coach (`also`), and "Not saved" comes first. */
+export function AccountLink({ also, children }: { also: boolean; children: ReactNode }) {
   const words = shortWords(useKeep());
-  return words ? (
-    <a href="#/account" className="ghost-inlineLink">
-      {words === "Not saved" ? <span className="text-foreground">{words}</span> : words}
-    </a>
-  ) : null;
+  const loud = words === "Not saved";
+  return (
+    <div className="flex items-center gap-6 whitespace-nowrap">
+      {words && (
+        <a href="#/account" className={cn("ghost-inlineLink", also && !loud && "max-sm:hidden!")}>
+          {loud ? <span className="text-foreground">{words}</span> : words}
+        </a>
+      )}
+      <div className={cn("contents", also && loud && "max-sm:hidden")}>{children}</div>
+    </div>
+  );
 }
 
 /** Under the players, until they are saved somewhere else too. */

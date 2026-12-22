@@ -254,10 +254,19 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
     const door = await doorOf(secret);
     await ask.putDoor(door.name, kind, await lockMaster(door, s.master), minutes);
   }
+  /** The first round, as far as the players: their pictures can take minutes, and carry on by themselves. */
   const begin = async (s: Saved) => {
     await disk.save(s);
     disk.sign(true);
-    await sync();
+    tell({ at: null });
+    let stop = () => {};
+    const there = new Promise<void>((done) => {
+      const look = () => void (status.at !== null && done());
+      watchers.add(look);
+      stop = () => void watchers.delete(look);
+    });
+    await Promise.race([sync(), there]);
+    stop();
   };
   const stopped = () => {
     if (status.trouble) throw new Stop(status.trouble);

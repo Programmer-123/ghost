@@ -133,7 +133,7 @@ function PrivateLink({ link, save, onTaken }: { link: string; /** The name of a 
   };
   return (
     <div className="flex flex-col gap-3">
-      <p ref={box} className={cn(mono.value, "border px-4 py-3 text-[13px] leading-relaxed break-all select-all")}>
+      <p ref={box} className={cn(mono.value, "border px-4 py-3 text-[13px] leading-relaxed break-all whitespace-normal! select-all")}>
         {link}
       </p>
       <div className="flex flex-wrap gap-2">
@@ -366,7 +366,7 @@ function Ways({ store }: { store: Store }) {
       await load(e);
     });
   return (
-    <Section title="What opens your players" words="Lose the phone, and any of these opens them on your next one. We don't have a copy, so with none of them nobody can, us included. Your players are still on any device you're signed in on.">
+    <Section title="What opens your players" words="Lose the phone, and any one of these opens your players on the next. With none of them, nobody can, us included.">
       {ways && (
         <ul className="flex flex-col">
           {ways.map((w) => (
@@ -376,7 +376,7 @@ function Ways({ store }: { store: Store }) {
               </span>
               {ways.length > 1 && (
                 <Button variant="ghost" disabled={Boolean(doing)} onBlur={() => setSure(null)} onClick={() => (sure === w.name ? void drop(w.name) : setSure(w.name))} className="px-0!">
-                  {sure === w.name ? "Tap again to stop it" : "Stop it working"}
+                  {sure === w.name ? "Tap again to remove" : "Remove"}
                 </Button>
               )}
             </li>
@@ -535,7 +535,8 @@ export function Account({ store, now }: { store: Store; now: number }) {
   const [fresh, setFresh] = useState<{ spare: string | null } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    void keeper().catch(() => setFailed(true)); // fetched before anything is tapped: a phone only asks for a passkey straight from a tap
+    // Fetched before anything is tapped: a phone only asks for a passkey straight from a tap.
+    void keeper().then((e) => e.sync(), () => setFailed(true));
   }, []);
   if (oldBrowser()) {
     return (

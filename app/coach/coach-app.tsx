@@ -96,8 +96,14 @@ export function CoachApp() {
   const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
   const teams = teamsOf(store);
   const any = store.plans.length + teams.length > 0;
-  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && any;
-  const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
+  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && route.to !== "account" && any; // the account screen has its own way back
+  const due = nav && waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
+  const players = nav && (
+    <a href="#/players" className="ghost-inlineLink">
+      <span className={cn(due && "max-sm:sr-only")}>Players</span>
+      {due && <span className="text-foreground">{waiting} {waiting === 1 ? "needs" : "need"} you</span>}
+    </a>
+  );
   const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
 
   const screen = () => {
@@ -218,15 +224,7 @@ export function CoachApp() {
         <a href="#" className="site-brand" aria-label={`${BRAND} for coaches`}>
           {BRAND.toUpperCase()}
         </a>
-        <div className="flex items-center gap-6">
-          {KEEPING && coachs && <AccountLink />}
-          {nav && (
-            <a href="#/players" className="ghost-inlineLink">
-              <span className={cn(due && "max-sm:sr-only")}>Players</span>
-              {due && <span className="text-foreground">{waiting} {waiting === 1 ? "needs" : "need"} you</span>}
-            </a>
-          )}
-        </div>
+        {KEEPING && coachs ? <AccountLink also={due}>{players}</AccountLink> : players}
       </header>
       <NotKept className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter)" />
       <main ref={main} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
