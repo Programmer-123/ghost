@@ -49,7 +49,9 @@ export type MetricInfo = {
 
 export const METRICS: readonly MetricInfo[] = [
   { id: "knee", name: "Front knee bend", unit: "deg", more: "more bent", less: "straighter", floor: 10 },
-  { id: "lean", name: "Lean into the shot", unit: "deg", more: "leaning in more", less: "more upright", floor: 6 },
+  // Read against the picture's own upright, so a phone tipped 6° between the two videos moves it by 6° (seen on aryan's
+  // clip). 10 covers a phone leant on a bag; it can come down once the two videos' levels are compared.
+  { id: "lean", name: "Lean into the shot", unit: "deg", more: "leaning in more", less: "more upright", floor: 10 },
 ];
 /**
  * Held back: the page never reads, shows or compares these, because nobody has yet shown what the tracker gets wrong on

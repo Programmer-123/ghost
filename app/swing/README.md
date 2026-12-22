@@ -15,7 +15,7 @@ It opens from the coach page's home ("Compare two swings", `#/swing`) and from e
 | Number | How | Read when |
 |---|---|---|
 | Front knee bend | 180° minus hip-knee-ankle | Thigh and shin both lie across the camera |
-| Lean into the shot | Hips-to-shoulders line from upright, forward positive | Side on to the swing |
+| Lean into the shot | Hips-to-shoulders line from the picture's upright, forward positive. A tipped phone moves it one for one, so its floor is 10° | Side on to the swing |
 
 **Held back** (`LEFT_OUT` in `measure.ts`): the code can read these, but the page never reads, shows or compares them. Each comes back only with a floor measured on aryan's own footage. Bodies kept with one still open, and that number stays hidden.
 
@@ -42,7 +42,7 @@ The three rules (`measure.ts`):
 
 The tracker is Google's MediaPipe Pose Landmarker **heavy** (Apache 2.0, code and model). `scripts/build-coach-site.mjs` downloads the model once, checks its fingerprint, keeps it in `node_modules/.cache` (never in git) and puts it in `out/coach/tracker/` in two halves, because Cloudflare serves no file over 25 MiB. The first body check downloads about 45 MB (model and tracker code), once. The page's security policy now allows WebAssembly and fetching its own files; it still blocks everything else, including the tracker's own usage report to Google (seen blocked in the browser test).
 
-What is kept: each clip's numbers, the swing drawn and one frame, in this browser's own database (`store.ts`), never uploaded. Removing a player removes theirs. Not yet in **Keep a copy**.
+What is kept: each clip's numbers, the joint positions of the swing drawn (about a second of it) and one frame, in this browser's own database (`store.ts`), never uploaded. Removing a player removes theirs. Not yet in **Keep a copy**.
 
 ## What was checked
 
