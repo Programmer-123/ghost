@@ -347,6 +347,8 @@ export type Route =
   | { to: "record" }
   /** Counting a practice from video, with no coach. */
   | { to: "film" }
+  /** Putting it on a Home Screen. `icon` = the plans a player takes with them (../install/carry). */
+  | { to: "app"; icon?: string }
   /** Where the phone goes for a sport and shot. `about` is app/filming/spots.ts's. */
   | { to: "filming"; about: string }
   /** Setting a team up, or changing the one with this `id`. */
@@ -375,12 +377,15 @@ export function parseRoute(hash: string): Route {
   // A chat can put a full stop on the end of a link, or write its "=" another way. What's left is still the link.
   const link = /^(plan|counts|result|team)(?:=|%3[dD])([\w-]*)/.exec(h);
   if (link) return { to: link[1] === "team" ? "join" : (link[1] as "plan" | "counts" | "result"), code: link[2] };
+  const icon = /^icon(?:=|%3[dD])([\w.-]*)/.exec(h);
+  if (icon) return { to: "app", icon: icon[1] };
   const [a, b, c, d, e] = h.replace(/^\//, "").split("/");
   if (a === "about") return { to: "page", page: "front" };
   if (a === "coach" || a === "play" || (a === "team" && !b)) return { to: "page", page: a };
   if (a === "players") return { to: "players" };
   if (a === "record") return { to: "record" };
   if (a === "film") return { to: "film" };
+  if (a === "app") return { to: "app" };
   if (a === "filming") return { to: "filming", about: [b, c, d, e].join("/") };
   if (a === "gone") return { to: "gone" };
   if (a === "swing") return { to: "swing" };

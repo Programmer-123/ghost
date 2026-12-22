@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 import { aboutOf, filmingPath, spotOf } from "../filming/spots";
 import { WherePlan, Words } from "../filming/where";
 import { BRAND } from "./brand";
+import { AddLink } from "../install/add";
+import { useApple, useInside } from "../install/phone";
 import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, encode, filmsToo, firstOf, justCounts, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
 import { practiceNow } from "./practice";
@@ -35,10 +37,13 @@ type Props = {
   captain?: boolean;
   /** Takes them off this phone. Missing until it has kept something of theirs. */
   onForget?: () => void;
+  /** Their plans and counts, for a Home Screen icon to open (../install/carry). */
+  icon: string;
 };
 
-export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain = false, onForget }: Props) {
+export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain = false, onForget, icon }: Props) {
   const link = useLink();
+  const [inside, apple] = [useInside(), useApple()];
   const next = theirNext(plan, now);
   const test = next === "first" || next === "retest";
   const latest = plan.remote ? lastOf(plan) : practiceOf(plan).at(-1);
@@ -132,7 +137,8 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
             </section>
           )}
           <div className="flex flex-col gap-1">
-            <p className="text-[13px] leading-relaxed text-muted-foreground">Your counts stay on this phone until you send them, and an iPhone forgets a page you haven&apos;t opened for a week. So send each one when it&apos;s done. {plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}</p>
+            <p className="text-[13px] leading-relaxed text-muted-foreground">{inside ? `Your counts stay on this phone until you send them${apple ? ", and deleting the icon deletes them" : ""}. So send each one when it's done.` : `Your counts stay on this phone until you send them, and an iPhone forgets a page you haven't opened for a week. So send each one when it's done. ${plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}`}</p>
+            <AddLink icon={icon} />
             {onForget && <Forget coach={coach} unsent={waiting} onForget={onForget} />}
           </div>
         </div>

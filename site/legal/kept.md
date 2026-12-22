@@ -26,6 +26,7 @@ When you send a plan, a count or a result, everything in it is written inside th
 
 - **Anyone who has the link can read it.** Send a player's link to them or their parent, not to a group.
 - A team's link is made for a group. It has the team's and the coach's names in it, and no player's.
+- On an iPhone, a player's Home Screen icon is a link like these. Sharing the icon shares their plan and the counts it was made with.
 - A link can't be taken back. Removing a player from your phone doesn't change a link you've already sent.
 - A result can be sent without the player's name.
 
@@ -40,6 +41,8 @@ When you send a plan, a count or a result, everything in it is written inside th
 **A coach:** on the player's page, choose Remove. Their counts, notes, pictures and body checks go from that browser straight away. A player with more than one fix is listed once for each, so remove each one. Opening an old link of theirs brings them back.
 
 **A player:** clear this site's data in your browser's settings. That also clears a pair of swings compared without a player.
+
+**From the Home Screen:** on an iPhone that version keeps its own players and counts, apart from Safari's. Deleting the icon deletes them.
 
 Copies you've saved and links you've sent are yours to delete.
 

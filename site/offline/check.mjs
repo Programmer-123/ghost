@@ -28,7 +28,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const TMP = await mkdtemp(path.join(tmpdir(), "regroove-"));
 /** The site with a mark in its title and in its scripts, whose names change as a real change's would. */
-async function release(mark, on = true) {
+async function release(mark, { on = true, first } = {}) {
   const dir = path.join(TMP, mark);
   await cp(path.join(ROOT, "out/coach"), dir, { recursive: true, filter: (f) => !f.includes("/tracker/") });
   const names = (await readdir(dir)).filter((f) => /^(coach|part)-\w+\.js$/.test(f));
@@ -39,11 +39,15 @@ async function release(mark, on = true) {
   }
   for (const f of (await readdir(dir, { recursive: true })).filter((f) => path.basename(f) === "index.html")) {
     const at = path.join(dir, f);
-    await writeFile(at, renamed(await readFile(at, "utf8")).replace("<title>", `<title>${mark} `));
+    await writeFile(at, renamed(await readFile(at, "utf8")).replace("<title>", `${first ? '<script src="first.js"></script>' : ""}<title>${mark} `));
   }
+  if (first) await writeFile(path.join(dir, "first.js"), first);
   return { dir, id: await offline(dir, { on, say: () => {} }) };
 }
-const [A, B, C, OFF] = await Promise.all(["A", "B", "C"].map((m) => release(m)).concat(release("OFF", false)));
+/** An iPhone, as far as the page can tell. "test.inside" says it was opened from the Home Screen. */
+const IPHONE = `for (const [k, v] of Object.entries({ vendor: "Apple Computer, Inc.", maxTouchPoints: 5, userAgent: "iPhone", standalone: localStorage.getItem("test.inside") === "1" })) Object.defineProperty(navigator, k, { value: v });
+Object.defineProperty(navigator, "clipboard", { value: { readText: () => (window.copied ? Promise.resolve(window.copied) : Promise.reject(new Error("no"))) } });`;
+const [A, B, C, OFF, P] = await Promise.all([release("A"), release("B"), release("C"), release("OFF", { on: false }), release("P", { first: IPHONE })]);
 
 // ---- a site whose signal can be lost ----------------------------------------------------------------------------------
 
@@ -111,6 +115,13 @@ const press = (name) => {
   const it = [...document.querySelectorAll("button, a")].find((b) => (b.getAttribute("aria-label") ?? b.innerText).trim().toLowerCase().startsWith(name.toLowerCase()));
   if (!it) throw new Error(`no button called ${name}`);
   it.click();
+};
+/** Leaves the page as a new Home Screen version finds it: nothing kept, and opened from the icon. */
+const empty = async () => {
+  localStorage.clear();
+  localStorage.setItem("test.inside", "1");
+  for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+  for (const n of await caches.keys()) await caches.delete(n);
 };
 const see = (tab, t) => until(`"${t}"`, () => tab.run(hasText, t));
 const mark = (tab) => tab.run(() => globalThis.MARK ?? null);
@@ -456,6 +467,106 @@ const CHECKS = {
       return (await mark(tab)) === "OFF";
     }, 20_000);
     await see(tab, "Maya");
+  },
+
+  async "Chrome finds nothing against a Home Screen icon, and Safari is given no manifest"(phone, s) {
+    const tab = await ready(phone, s);
+    const given = () => tab.run(() => document.querySelector('link[rel="manifest"]')?.href ?? null);
+    if (!tab.against) return assert.equal(await given(), null);
+    assert.equal(await given(), `${s.url}app.webmanifest`);
+    await until("nothing against it", async () => (await tab.against()).join() === "");
+    await tab.open(`${s.url}plan/#plan=${encode(maya)}`);
+    assert.equal(await given(), `${s.url}app.webmanifest`); // from a page in a folder too
+  },
+
+  async "an iPhone's icon brings the plan and its counts, and works on court every day after"(phone, s) {
+    s.from = P;
+    const safari = await phone.tab();
+    await safari.open(`${s.url}plan/#plan=${encode(maya)}`);
+    await see(safari, "Reach up");
+    await safari.run(press, "Count 20 balls");
+    await balls(safari, 20);
+    await until("the count to be saved", async () => (await stored(safari, MINE))?.plans[0].counts.length === 2);
+    await safari.run(press, "Close");
+    await safari.run(press, "Put it on your Home Screen");
+    await see(safari, "the 2 counts you've made go with it");
+    const icon = await safari.run(() => location.href);
+    assert.ok(icon.startsWith(`${s.url}#icon=`), icon);
+    await safari.run(empty); // the Home Screen version can't see any of it
+    await safari.close();
+
+    const home = await phone.tab();
+    await home.open(icon);
+    await see(home, "Reach up");
+    assert.equal((await stored(home, MINE)).plans[0].counts.length, 2);
+    await holds(home, P);
+    await controlled(home);
+    await home.close();
+    s.signal = "down";
+    const court = await phone.tab();
+    await court.open(icon);
+    await see(court, "Reach up");
+    await court.run((now) => void (Date.now = () => now), Date.now() + 3_600_000); // two counts in one minute are one count
+    await court.run(press, "Count 20 balls");
+    await balls(court, 20);
+    await until("the third count", async () => (await stored(court, MINE)).plans[0].counts.length === 3);
+    await court.open(`${s.url}blank`).catch(() => {});
+    await court.open(icon);
+    await see(court, "Reach up");
+    assert.equal((await stored(court, MINE)).plans[0].counts.length, 3); // the icon's own two aren't added again
+    await court.run(press, "Remove me");
+    await court.run(press, "Tap again");
+    await see(court, "off this phone");
+    await court.open(`${s.url}blank`).catch(() => {});
+    await court.open(icon);
+    await see(court, "It starts empty"); // and the icon doesn't bring them back
+  },
+
+  async "the Home Screen version of an iPhone opens a link that's pasted into it"(phone, s) {
+    s.from = P;
+    const tab = await phone.tab();
+    await tab.open(`${s.url}blank`);
+    await tab.run(empty);
+    await tab.open(`${s.url}#/app`); // where a coach's icon was made
+    await see(tab, "It starts empty");
+    await tab.run(() => (window.copied = "Hello from Sam"));
+    await tab.run(press, "Paste a link");
+    await see(tab, "no Regroove link in that");
+    await tab.run((m) => (window.copied = m), `Coach Sam: here it is. ${s.url}plan/#plan=${encode(maya)}`);
+    await tab.run(press, "Paste a link");
+    await see(tab, "Reach up");
+    await tab.open(s.url); // the next day, by the icon, without having counted a ball
+    await see(tab, "Your practice");
+    await see(tab, "From Coach Sam");
+    // A phone that won't hand over what was copied gives a box to paste it in.
+    await tab.run((k, v) => localStorage.setItem(k, JSON.stringify(v)), PLANS, { coach: "Coach Sam", plans: [maya], open: null });
+    await tab.open(s.url);
+    await see(tab, "Maya");
+    await tab.run(press, "Paste a count");
+    await see(tab, "Hold down in the box");
+    await tab.run((m) => {
+      const box = document.querySelector("main input:not([type=file])");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(box, m);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    }, `Maya: 15 of 20 in. ${s.url}count/#counts=${encode({ ...maya, counts: [...maya.counts, { at: NOW, kind: "practice", hit: 15, of: 20 }] })}`);
+    await until("the count to go in", async () => (await stored(tab, PLANS)).plans[0].counts.length === 2);
+  },
+
+  async "a part that can't load with no signal goes back, not to the browser's error page"(phone, s) {
+    s.from = OFF; // a phone that keeps nothing
+    const tab = await phone.tab();
+    await tab.open(`${s.url}#/play`);
+    await see(tab, "Make your practice count");
+    s.signal = "down";
+    await tab.run(() => {
+      Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+      dispatchEvent(new Event("offline"));
+    });
+    await see(tab, "Counting and saving still work");
+    await tab.run(() => (location.hash = "#/film"));
+    await see(tab, "You have no signal");
+    await tab.run(press, "Go back");
+    await see(tab, "Make your practice count");
   },
 
   async "a picture or a PDF opened in a tab of its own arrives whole"(phone, s) {

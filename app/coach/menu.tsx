@@ -1,8 +1,9 @@
 "use client";
 
 // The way to everything else, from every screen: the header that stays at the top, and the menu it opens. The name goes
-// to the front page, whoever's phone it is. The menu opens over the screen, so a form half filled in or a video half
-// marked is still there when it's closed. A new part of the site that a person can open by itself gets a line here.
+// to the front page, whoever's phone it is, or to their own page when it was opened from a Home Screen icon. The menu
+// opens over the screen, so a form half filled in or a video half marked is still there when it's closed. A new part of
+// the site that a person can open by itself gets a line here.
 
 import { useCallback, useId, useState, type ReactNode } from "react";
 import { ArrowLeft, Menu as MenuIcon, X } from "lucide-react";
@@ -25,18 +26,20 @@ type Props = {
   mine: Store;
   /** The plan opened last, which this phone may not have kept yet. */
   seen: Plan | null;
+  /** Opened from an icon on the Home Screen, where the plain address is their own page and not the front page. */
+  inside: boolean;
 };
 
 const need = (n: number) => `${n} ${n === 1 ? "needs" : "need"} you`;
 
 /** Stays in reach on a long page. Tapping the name when it has nowhere to go still goes to the top. */
-export function Header({ players, waiting, due, mine, seen }: Props) {
+export function Header({ players, waiting, due, mine, seen, inside }: Props) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   return (
     <header className="sticky top-0 z-20 bg-black pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex h-14 w-full max-w-[1240px] items-center justify-between gap-3 px-(--ghost-gutter) sm:h-16">
-        <a href={pageHref("front")} onClick={() => window.scrollTo(0, 0)} className="site-brand" aria-label={`${BRAND}, front page`}>
+        <a href={inside ? "#" : pageHref("front")} onClick={() => window.scrollTo(0, 0)} className="site-brand" aria-label={`${BRAND}, ${inside ? "home" : "front page"}`}>
           {BRAND.toUpperCase()}
         </a>
         <nav aria-label="Main" className="flex shrink-0 items-center gap-4 max-[380px]:gap-0 sm:gap-7">
@@ -52,12 +55,12 @@ export function Header({ players, waiting, due, mine, seen }: Props) {
           </button>
         </nav>
       </div>
-      {open && <Menu players={players} waiting={waiting} mine={mine} seen={seen} onClose={close} />}
+      {open && <Menu players={players} waiting={waiting} mine={mine} seen={seen} inside={inside} onClose={close} />}
     </header>
   );
 }
 
-function Menu({ players, waiting, mine, seen, onClose }: Omit<Props, "due"> & { onClose: () => void }) {
+function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "due"> & { onClose: () => void }) {
   const title = useId();
   // The browser's own dialog: it keeps the keyboard inside, and gives it back to the button when it closes.
   const show = useCallback((box: HTMLDialogElement | null) => {
@@ -103,6 +106,7 @@ function Menu({ players, waiting, mine, seen, onClose }: Omit<Props, "due"> & { 
             {(["coach", "play", "team"] as const).map((id) => (
               <Line key={id} href={pageHref(id)}>{PAGES[id].title.replace(`${BRAND} for`, "For")}</Line>
             ))}
+            {!inside && <Line href="#/app">Put it on your Home Screen</Line>}
             {KEPT_HREF && <Line href={KEPT_HREF}>What stays on your phone</Line>}
           </Group>
         </nav>

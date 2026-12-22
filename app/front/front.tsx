@@ -22,12 +22,13 @@ const DOORS: [PageId, string, string][] = [
   ["team", "I run a team", "One link, and everyone counts."],
 ];
 
-const ASKED: [q: string, a: string, more?: string | null][] = [
+const ASKED: [q: string, a: string, more?: [words: string, href: string] | null][] = [
   ["What is it, exactly?", `A web page that keeps score of one shot. You say what counts as in, count ${TEST_BALLS}, work on one thing, and count ${TEST_BALLS} again.`],
   ["Who decides what went in?", `You do. Tap In or Out as you hit. Or film it: ${BRAND} listens for the hits, and you say In or Out. In a loud hall, or for soft shots, you mark them as the video plays. It doesn't follow the ball, and it never guesses a number.`],
   ["How does it know what's luck?", `Hit ${TEST_BALLS} balls twice and the count moves a little by itself. ${BRAND} only calls it up when a gap that size is rarely luck. That says the shot changed. It can't prove why.`],
   ["Which sports?", "Any shot you can call in or out. Squash targets are drawn on a court. For tennis, golf and the rest, you write the target in your own words."],
-  ["Where do videos and names go?", "A video never leaves the phone you open it on. Names and counts stay in your browser and in the links you send each other.", KEPT_HREF],
+  ["Where do videos and names go?", "A video never leaves the phone you open it on. Names and counts stay in your browser and in the links you send each other.", KEPT_HREF ? ["What stays on your phone", KEPT_HREF] : null],
+  ["Does it work with no signal?", "Yes, once you've opened it with some. It counts and saves on the phone, and you send the count when you're back in range.", ["Put it on your Home Screen", "#/app"]],
   ["What does it cost?", "Nothing. It's being tested, and it's free to use while it is. There's nothing to sign up for."],
   ["Who's behind it?", "Made by aryan, a squash player at Imperial College London."], // aryan's choice of words, 22 December 2026
   ["What do I need?", "A phone. A second phone or an Apple Watch adds more, but you can start without either."],
@@ -116,7 +117,7 @@ export function Front({ mine, seen, waiting }: { mine: Store; seen: Plan | null;
                 {more && (
                   <>
                     {" "}
-                    <a href={more} className="text-foreground underline underline-offset-4">What stays on your phone</a>
+                    <a href={more[1]} className="text-foreground underline underline-offset-4">{more[0]}</a>
                   </>
                 )}
               </p>

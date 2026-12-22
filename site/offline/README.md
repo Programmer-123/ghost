@@ -46,5 +46,6 @@ WebKitGTK is Safari's engine on Linux. It isn't Safari, and it isn't an iPhone. 
 1. Open the site with a signal, wait ten seconds, and close it. Turn on aeroplane mode and open it again. Count ten balls, close Safari completely, and open it once more. The ten should be there.
 2. Do the same from a player's link sent in WhatsApp.
 3. After a release has gone live, open the site once with a signal and check that the change is there.
+4. Open a player's link, count, tap **Put it on your Home Screen** and follow the steps. The icon should open that player's page with the count in it. Then do number 1 again from the icon. How this works is in [`app/install`](../../app/install/README.md).
 
 Two things can't be promised. Safari clears what a site saved after seven days of using Safari without opening that site, and that takes the kept pages and the counts with it. A site added to the Home Screen is spared. Links opened inside another app's own browser, such as Instagram's, may not keep anything.
