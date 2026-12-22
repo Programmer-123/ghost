@@ -28,6 +28,13 @@ export function urlOf(blob: Blob): string {
   return url;
 }
 
+/** The file is done with, so the browser can let go of it. Without this a page drawn on every pause in typing stays. */
+export function forget(blob: Blob) {
+  const url = urls.get(blob);
+  if (url) URL.revokeObjectURL(url);
+  urls.delete(blob);
+}
+
 /** Where the picture sits in the window, as percentages, so it needs no measuring. */
 function spot(view: View, size: Size) {
   const b = place(view, size, W, H);

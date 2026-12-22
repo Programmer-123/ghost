@@ -3,11 +3,14 @@
 //
 //   COACH_KEEP=on npm run build:coach && node site/keep/journey.mjs [folder for screenshots]
 //
-// CHROMIUM is the path of a browser, when it isn't the one Playwright downloaded. It gets a
-// made-up passkey holder. Then a shorter one in Safari's engine, with spare keys because it can't be given that, when
-// it's on this machine (tests/journeys/get-webkit.sh, or WEBKIT is its path). Every player here is made up too. THROUGH=http://127.0.0.1:8787 saves in a "wrangler dev" that
-// has the store, and THROUGH=https://getregroove.com in the real one, which it leaves empty again. Neither tries the
-// earlier days, which need a clock that can be moved on.
+// Or build the whole site, with "saving": true in site/address.json, and its security policy is in force as well.
+//
+// CHROMIUM is the path of a browser, when it isn't the one Playwright downloaded. It gets a made-up passkey holder. Then
+// comes a shorter run in Safari's engine, when it's on this machine (tests/journeys/get-webkit.sh, or WEBKIT is its path),
+// with spare keys, because it can't be given a passkey holder. Every player here is made up.
+//
+// THROUGH=http://127.0.0.1:8787 saves in a "wrangler dev" that has the store, and THROUGH=https://getregroove.com in the
+// real one, which it leaves empty again. Neither tries the earlier days, which need a clock that can be moved on.
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -18,6 +21,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit } from "@playwright/test";
 import { build } from "esbuild";
+import { headerRules } from "../../tests/journeys/serve.mjs";
 import { fakeStore } from "./fake.mjs";
 import { keep } from "./keep.mjs";
 
@@ -25,6 +29,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const SITE = path.join(ROOT, "out/coach");
 const SHOTS = process.argv[2];
 const THROUGH = process.env.THROUGH;
+const rules = headerRules(await readFile(path.join(SITE, "_headers"), "utf8").catch(() => "")); // the page's own security policy, when site/build.mjs built it
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".jpg": "image/jpeg", ".png": "image/png", ".ico": "image/x-icon" };
 const DAY = 86_400_000;
 const NOW = Math.round(Date.now() / 60_000) * 60_000;
@@ -45,7 +50,7 @@ const web = createServer(async (q, r) => {
   }
   const file = path.join(SITE, pathname.replace(/\/$/, "/index.html"));
   const found = await readFile(file).catch(() => null);
-  r.writeHead(found ? 200 : 404, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" }).end(found ?? "no");
+  r.writeHead(found ? 200 : 404, { ...rules(pathname), "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" }).end(found ?? "no");
 }).listen(0);
 await new Promise((done) => web.once("listening", done));
 const HOME = `http://localhost:${web.address().port}/`;
@@ -86,6 +91,21 @@ async function device(name, { wide = false, passkeys = true, on = browser } = {}
     has: (names) => page.waitForFunction((want) => JSON.parse(localStorage.getItem("ghost.coach.plans.v1") ?? '{"plans":[]}').plans.map((p) => p.player).sort().join() === want, names),
     /** The page is looked at again, which is when it asks what the others have done. */
     look: () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))),
+    /** The phone is locked, and picked up again. */
+    lock: () => page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }),
+    unlock: () => page.evaluate(() => {
+      delete document.visibilityState;
+      document.dispatchEvent(new Event("visibilitychange"));
+    }),
+    /** A newer release of the site is ready (site/offline/page.ts), and somebody comes back to the page. */
+    update: () => page.evaluate(() => {
+      window.before = true;
+      navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { regroove: "kept", id: "0123456789abcdef" } }));
+      document.dispatchEvent(new Event("visibilitychange"));
+    }),
     wipe: async () => {
       await page.goto(`${HOME}preview.png`);
       await page.evaluate(async () => {
@@ -130,8 +150,19 @@ try {
   await phone.shot("4-spare-key");
   const spare = await phone.page.locator("main p", { hasText: "#key=" }).last().textContent();
   await phone.tap("Copy");
+  const updates = await phone.page.locator("meta[name=regroove-release]").count(); // the whole site, and not only the coach page
+  if (updates) {
+    await phone.update();
+    await phone.page.waitForTimeout(500);
+    assert.ok(await phone.page.evaluate(() => window.before), "a newer release took a spare key off the screen before it was kept");
+  }
   await phone.tap("I've kept it");
   await phone.sees("All saved.");
+  if (updates) {
+    await phone.look();
+    await phone.page.waitForFunction(() => !window.before);
+    await phone.sees("All saved.");
+  }
   await phone.top("Saved");
   await phone.page.waitForTimeout(400);
   await phone.shot("5-saved");
@@ -201,6 +232,19 @@ try {
     });
   }
   step("a count on one and new words on the other both reach both");
+
+  await phone.open("#/p/player02/report");
+  await phone.page.getByLabel("Your note").fill("Great length on the last ten");
+  await phone.lock();
+  const arrived = () => laptop.page.evaluate(() => localStorage.getItem("ghost.coach.plans.v1").includes("Great length on the last ten"));
+  for (let i = 0; i < 25 && !(await arrived()); i += 1) {
+    await laptop.look();
+    await laptop.page.waitForTimeout(200);
+  }
+  await phone.unlock();
+  await laptop.open("#/p/player02");
+  await laptop.sees("Great length on the last ten");
+  step("a lesson report is on the laptop too, even when the phone was locked straight after the last word");
 
   server.down = true;
   await phone.open("#/p/player03/edit");

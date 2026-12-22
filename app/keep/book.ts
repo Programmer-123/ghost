@@ -175,9 +175,16 @@ export function together(base: Book | null, mine: Book, theirs: Book, { wrote = 
   };
 }
 
+/** What an earlier day can add to a player who is still here. */
+const LISTS = ["counts", "lessons"];
+
 /** What the browser has with an earlier day's book added to it. Nothing that is there now is taken away or reworded. */
 export function broughtBack(now: Omit<Book, "pics">, then: Book): Omit<Book, "pics"> {
-  const add = (l: Raw[], old: Raw[]) => [...l.map((p) => taken({ ...p, counts: lists([], (p.counts ?? []) as unknown[], ((old.find((o) => o.id === p.id)?.counts as unknown[]) ?? [])) })), ...old.filter((o) => !l.some((p) => p.id === o.id))];
+  const both = (p: Raw, o: Raw | undefined): Raw => {
+    const more = LISTS.flatMap((k) => (Array.isArray(o?.[k]) ? [[k, lists([], Array.isArray(p[k]) ? p[k] : [], o[k])]] : []));
+    return taken({ ...p, ...Object.fromEntries(more) });
+  };
+  const add = (l: Raw[], old: Raw[]) => [...l.map((p) => both(p, old.find((o) => o.id === p.id))), ...old.filter((o) => !l.some((p) => p.id === o.id))];
   const [plans, teams] = [add(now.plans, then.plans), add(now.teams, then.teams)];
   return { coach: now.coach || then.coach, plans, teams, gone: removed(now.gone, plans, teams) };
 }

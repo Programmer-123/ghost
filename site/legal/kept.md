@@ -15,6 +15,10 @@ An iPhone clears a page you haven't tapped for a week, and a private tab forgets
 
 [saved]
 
+## These pages
+
+Your browser keeps a copy of the pages themselves, so they open with no signal. It's the same copy for everyone, with nothing about you in it.
+
 ## Videos
 
 A video you open here is never uploaded. The page plays it from your phone. It keeps only still pictures: the one you choose, and one from each body check beside its measurements. The program that finds the body is downloaded from this site and runs on your phone.
