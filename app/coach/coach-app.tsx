@@ -81,6 +81,7 @@ export function CoachApp() {
   const teams = teamsOf(store);
   const any = store.plans.length + teams.length > 0;
   const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && any;
+  const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
   const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
 
   const screen = () => {
@@ -172,8 +173,8 @@ export function CoachApp() {
         </a>
         {nav && (
           <a href="#/players" className="ghost-inlineLink">
-            Players
-            {waiting > 0 && <span className="text-foreground tabular-nums">{waiting}</span>}
+            <span className={cn(due && "max-sm:sr-only")}>Players</span>
+            {due && <span className="text-foreground">{waiting} {waiting === 1 ? "needs" : "need"} you</span>}
           </a>
         )}
       </header>
