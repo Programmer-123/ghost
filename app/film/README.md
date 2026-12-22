@@ -41,6 +41,8 @@ Everything happens on the phone. No video leaves it: the page's security policy 
 
 - Real squash recordings (`scripts/film-check.mts`): 3 of 3 iPhone and iPad pairs lined up and nothing that shouldn't be was joined, 47 of 47 hand-marked drives found in one clip with 12 extra stops to skip, 4 of 4 watch recordings matched to the right clip and 0 of 4 to a wrong one.
 - The whole page in Chromium, phone and laptop size, with made-up clips and a made-up watch recording.
+- The same in WebKit, the engine Safari is built on (WebKitGTK 2.52 on Linux), with made-up clips in the formats an iPhone records: H.264 and HEVC video with AAC sound in a .MOV. A 1.4 GB, 240 fps file was read in under 3 seconds.
+- Not tried yet: an iPhone in a player's hand, or Safari itself.
 - Not tried: tennis or golf sound. The page says so when either is picked. A very quiet hit, such as a putt, may not be found; **Add one myself** is there for that.
 
 ## Checks
