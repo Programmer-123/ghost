@@ -4,9 +4,7 @@
 import type { Hand } from "../swing/measure";
 
 /** Only what the body check trusts (METRICS in app/swing/measure.ts) can be set. */
-// A link holds the place in this list, so only ever add to the end. Second is the lean, read however the body check reads
-// it today: the goal is always the player's own, so an older link asks for the same thing.
-export const WHATS = ["knee", "lean3d"] as const;
+export const WHATS = ["knee", "bodyLean"] as const; // a link holds the place in this list, so only ever add to the end
 export type What = (typeof WHATS)[number];
 export type Way = "more" | "less";
 export type Setup = { what: What; way: Way; /** What the phone says when it isn't there: the coach's own words. */ cue: string; hand: Hand; from: string };
@@ -17,8 +15,8 @@ export type Choice = { what: What; way: Way; title: string; cue: string; view: s
 export const CHOICES: readonly Choice[] = [
   { what: "knee", way: "more", title: "Bend the front knee more", cue: "Bend your front knee.", view: "front knee" },
   { what: "knee", way: "less", title: "Bend the front knee less", cue: "Front leg a little straighter.", view: "front knee" },
-  { what: "lean3d", way: "more", title: "Lean over more", cue: "Lean over a little more.", view: "lean" },
-  { what: "lean3d", way: "less", title: "Stay more upright", cue: "Stay upright.", view: "lean" },
+  { what: "bodyLean", way: "more", title: "Lean over more", cue: "Lean over a little more.", view: "lean" },
+  { what: "bodyLean", way: "less", title: "Stay more upright", cue: "Stay upright.", view: "lean" },
 ];
 export const choiceOf = (s: Pick<Setup, "what" | "way">) => CHOICES.find((c) => c.what === s.what && c.way === s.way)!;
 export const START: Setup = { what: "knee", way: "more", cue: CHOICES[0].cue, hand: "right", from: "" };
@@ -53,10 +51,8 @@ export type Past = { at: number; what: What; way: Way; hand: Hand; before: numbe
 export type Memory = { setup: Setup | null; past: Past[] };
 const MOST_PAST = 30;
 
-/** Older names for the lean in a kept setup. Practices finished under them are dropped: that lean was read off the flat
- *  picture, and must never be put beside today's. */
-const OLD_LEAN: readonly unknown[] = ["lean", "bodyLean"];
-const known = (what: unknown): What | undefined => WHATS.find((w) => w === what);
+/** Phones that practised before the body check's lean was renamed kept it as "lean". */
+const known = (what: unknown): What | undefined => WHATS.find((w) => w === (what === "lean" ? "bodyLean" : what));
 
 export function parseMemory(raw: string | null): Memory {
   try {
@@ -66,7 +62,7 @@ export function parseMemory(raw: string | null): Memory {
       const ok = p && what && [p.at, p.before, p.after].every((n) => Number.isFinite(n));
       return ok ? [{ at: p.at!, what, way: p.way === "less" ? "less" : "more", hand: p.hand === "left" ? "left" : "right", before: p.before!, after: p.after!, real: p.real === true }] : [];
     });
-    const what = OLD_LEAN.includes(v?.setup?.what) ? "lean3d" : known(v?.setup?.what);
+    const what = known(v?.setup?.what);
     return { setup: what ? decodeSetup(encodeSetup({ ...START, ...v!.setup, what })) : null, past: past.slice(-MOST_PAST) };
   } catch {
     return { setup: null, past: [] };

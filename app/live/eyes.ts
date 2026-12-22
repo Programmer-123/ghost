@@ -185,7 +185,9 @@ export class Eyes {
       }
       if (sameBody(poses, round, aspect)) {
         const s = readSwing(poses, found.t, this.watch.hand, aspect), v = s?.values[this.watch.what];
-        got = v !== undefined ? { value: v } : { why: s?.why[this.watch.what] ?? "unseen" };
+        // The body check's lean is minus to the left of the picture. Here plus is towards where the ball goes, so that
+        // "lean over more" is never answered by leaning back.
+        got = v !== undefined ? { value: this.watch.what === "bodyLean" ? v * found.way : v } : { why: s?.why[this.watch.what] ?? "unseen" };
       } else if (poses.length) got = { why: "lost" };
       this.watch.onSwing({ way: found.way, got, moved: this.knocked(this.frames[near]), took: performance.now() - began });
     } catch {

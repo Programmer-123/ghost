@@ -5,7 +5,7 @@
 
 import { lineUp, type Body } from "../swing/body";
 import { FEWEST, compare, notAlike, wordFor, type Change, type NotAlike } from "../swing/compare";
-import { metric, sidesOf, type MetricId } from "../swing/measure";
+import { LM, metric, sidesOf, type MetricId } from "../swing/measure";
 import { practiceNow } from "./practice";
 import { practiceLine, stepAim } from "./practice-words";
 import { LIMITS, PRACTICE_BALLS, ballsFor, between, clean, cleanLines, daysBetween, firstOf, lessonOn, nextRetest, stamp, theirNext, type Lesson, type Plan, type Side } from "./plan";
@@ -74,7 +74,7 @@ export const changeWords = (c: Change) => `${metric(c.id).name} at the hit. ${ca
 
 /** The body check says the same of a knee. */
 const COARSE = " The knee is a coarse number, and usually reads a little straighter than it really is.";
-/** Drawn flat, a body can look less bent than its number says. */
+/** Its lines aren't drawn on the body either (`angleOf`): on a flat picture they would show less than the number says. */
 const SOLID = " This is the lean in 3D, so a picture can show less of it.";
 const tipped = ({ tilt = 0 }: Change) => (Math.round(Math.abs(tilt)) ? ` The phone was tipped ${Math.round(Math.abs(tilt))}° between the two videos, and that has been taken off.` : "");
 const swingsSaid = (n: number) => `${n} ${n === 1 ? "swing" : "swings"}`;
@@ -192,16 +192,22 @@ export function typical(b: Body, id: MetricId): boolean {
   return middle != null && drawn !== undefined && Math.abs(drawn - middle) <= metric(id).floor / 2;
 }
 
-/** The angle a number is, as lines on a body: `at` the joint, from the dashed line `from` to the limb `to`. */
+/** The angle a number is, as lines on a body: `at` the joint, from the dashed line `from` to the limb `to`. `tilt` is how far the figure is still tipped. */
 export type Angle = { at: Dot; from: Dot; to: Dot };
-export function angleOf(id: MetricId, { pts, forward }: Figure, hand: Plan["hand"]): Angle | null {
+export function angleOf(id: MetricId, { pts, forward }: Figure, hand: Plan["hand"], tilt = 0): Angle | null {
   const s = sidesOf(hand, pts, forward);
+  const mid = (a: number, b: number): Dot => ({ x: (pts[a].x + pts[b].x) / 2, y: (pts[a].y + pts[b].y) / 2, v: Math.min(pts[a].v, pts[b].v) });
   const sure = (a: Angle) => ([a.at, a.from, a.to].every((d) => d.v >= SEEN_ENOUGH) ? a : null);
   if (id === "knee") {
     // How far the shin turns from the line of the thigh carried on.
     const [hip, knee] = [pts[s.frontHip], pts[s.frontKnee]];
     return sure({ at: knee, from: { x: 2 * knee.x - hip.x, y: 2 * knee.y - hip.y, v: hip.v }, to: pts[s.frontAnkle] });
   }
-  // Body lean is an angle in 3D. Drawn on a flat picture it would show less than the number says, so it isn't drawn.
+  if (id === "elbowOut") return sure({ at: pts[s.shoulder], from: pts[s.hip], to: pts[s.elbow] });
+  if (id === "bodyLean") {
+    // From straight up, which leans in the picture when the phone did.
+    const hips = mid(LM.lHip, LM.rHip), up = (tilt * Math.PI) / 180;
+    return sure({ at: hips, from: { ...hips, x: hips.x + Math.sin(up), y: hips.y + Math.cos(up) }, to: mid(LM.lShoulder, LM.rShoulder) });
+  }
   return null;
 }

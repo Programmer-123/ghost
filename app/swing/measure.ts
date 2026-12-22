@@ -29,7 +29,7 @@ export const LM = {
 } as const;
 
 /** Every number the code knows how to read. Only those in METRICS are read, shown or compared; LEFT_OUT says why not. */
-export type MetricId = "knee" | "lean3d" | "bodyLean" | "armAway" | "elbow" | "ahead" | "ready";
+export type MetricId = "knee" | "bodyLean" | "lean3d" | "elbowOut" | "armAway" | "elbow" | "ahead" | "ready";
 export type Unit = "deg" | "leg" | "ms";
 
 export type MetricInfo = {
@@ -51,15 +51,32 @@ export type MetricInfo = {
    * this is an angle between two parts of the body, which a tipped phone doesn't change.
    */
   level?: number;
+  /**
+   * Only on a number that goes both ways from nothing: a body leaning left in the picture is minus, right is plus. It is
+   * kept and tested that way, so going from one side to the other isn't hidden, and shown by its size. This is what to
+   * say when it did change sides.
+   */
+  across?: string;
+  /** Only read from behind the player on their racket arm's side (`BEHIND`): from anywhere else the body hides the arm, or
+   *  the angle isn't across the picture. */
+  behind?: true;
 };
 
 export const METRICS: readonly MetricInfo[] = [
   { id: "knee", name: "Front knee bend", unit: "deg", more: "more bent", less: "straighter", floor: 10 },
-  // How far the shoulders are from straight above the hips in any direction, from the tracker's 3D points, so it doesn't
-  // hang on where the phone stood (docs/frontier/BODY3D.md). It isn't called leaning into the shot: which way they lean
-  // failed its test. It is read against the picture's own upright, so a phone tipped between the two videos moves it. 10
-  // covers a phone leant on a bag. 7 is 6 for the tracker and 1 for the worst error level.ts made in telling the tip (0.83°).
-  { id: "lean3d", name: "Body lean", unit: "deg", more: "leaning over more", less: "more upright", floor: 10, level: 7 },
+  // How far the shoulders are from straight above the hips in the picture, whichever way. It isn't called leaning into the
+  // shot, because one camera can't tell that from bending over the ball unless it is truly side on. Read against the
+  // picture's own upright, so a phone tipped 6° between the two videos moves it by 6° (seen on aryan's clip). 10 covers a
+  // phone leant on a bag. 7 is 6 for the tracker and 1 for the worst error level.ts made in telling the tip (0.83°).
+  { id: "bodyLean", name: "Body lean across the picture", unit: "deg", more: "leaning over more", less: "more upright", floor: 10, level: 7, across: "leaning the other way" },
+  // The same line in 3D, from the tracker's 3D points: how far over in any direction, so it doesn't hang on where the phone
+  // stood (docs/frontier/BODY3D.md). It has no direction, because which way failed that test. Each lean misses changes the
+  // other sees: the picture's one a bend towards or away from the camera, this one a sideways tip of a body already well over.
+  { id: "lean3d", name: "Body lean in 3D", unit: "deg", more: "leaning over more", less: "more upright", floor: 10, level: 7 },
+  // The angle at the shoulder between the upper arm and the side of the body. 10 is the worst two trackers were apart on
+  // aryan's 25 hits filmed from behind (4.7), a hit timed 17 ms late (2.6), and what filming from up to 25° further round
+  // adds past what VIEW_MOVES already asks for (2.4 at 15°).
+  { id: "elbowOut", name: "Elbow from the body", unit: "deg", more: "further from the body", less: "closer to the body", floor: 10, behind: true },
 ];
 /**
  * Held back: the page never reads, shows or compares these. Bodies kept before 22 Dec 2026 may still hold the first
@@ -69,16 +86,13 @@ export const METRICS: readonly MetricInfo[] = [
  *  - ahead: from the front quarter both trackers read it on 8, at most 0.04 of a leg apart. But from there a hand
  *    further out to the side looks just like one further in front, so it isn't where the ball was met. It needs a camera
  *    truly side on, and a way to know that it is.
- *  - armAway: on none from the front quarter, where his racket arm is on the far side. From behind, both trackers read all
- *    25 hits, within 4.7 degrees. It could come back for clips filmed from behind, on the racket arm's side.
+ *  - armAway: read from any side, which it can't be. From behind it is now `elbowOut`, with its own id so that no old
+ *    number is shown or compared as if it were one.
  *  - ready: both read it on 7 from the front quarter and 16 of 25 from behind, up to 217 ms apart, and two cameras on the
  *    same swing had it up to 0.8 s apart.
- *  - bodyLean: the lean as the picture shows it, on the page until 22 Dec 2026. The same swings read 5 or 6 degrees from the
- *    front quarter and 18 or 19 from behind. lean3d took its place under its own id, so the two are never compared.
  *  - elbow, the hitting elbow's bend: the arm is straightening by 8 to 13 degrees in the 17 ms the hit's time can be out.
  */
 export const LEFT_OUT: readonly MetricInfo[] = [
-  { id: "bodyLean", name: "Body lean in the picture", unit: "deg", more: "further right", less: "further left", floor: Infinity },
   { id: "ahead", name: "Hitting hand ahead of the front foot", unit: "leg", more: "further in front", less: "further back", floor: Infinity },
   { id: "armAway", name: "Elbow away from the body", unit: "deg", more: "further from the body", less: "closer to the body", floor: Infinity },
   { id: "ready", name: "Racket hand up before the hit", unit: "ms", more: "up earlier", less: "up later", floor: Infinity },
@@ -90,7 +104,7 @@ export const metric = (id: MetricId) => (METRICS.find((m) => m.id === id) ?? LEF
 export const NEVER = ["the racket's face", "the grip", "the wrist's angle", "how fast anything moved"] as const;
 
 /** Why a number wasn't read. */
-export type Why = "plane" | "unseen" | "wobble" | "slow" | "way" | "view" | "feet";
+export type Why = "plane" | "unseen" | "wobble" | "slow" | "way" | "view" | "feet" | "mixed" | "behind";
 export const WHY: Record<Why, string> = {
   plane: "points towards or away from the camera from here, so one phone can't see the angle",
   unseen: "wasn't clearly in the picture at the hit",
@@ -99,8 +113,10 @@ export const WHY: Record<Why, string> = {
   way: "couldn't be told, because which way they were hitting wasn't clear",
   view: "can't be told when the hit goes towards or away from the camera. From the side it can",
   feet: "couldn't be told from the back one at the hit",
+  mixed: "leans one way in some swings and the other way in others. Film one stroke at a time",
+  behind: "can only be read from behind them, on their racket arm's side",
 };
-const PART: Record<MetricId, string> = { knee: "front leg", elbow: "hitting arm", armAway: "hitting arm", lean3d: "body", bodyLean: "body", ahead: "hand and front foot", ready: "racket hand" };
+const PART: Record<MetricId, string> = { knee: "front leg", elbow: "hitting arm", elbowOut: "hitting arm", armAway: "hitting arm", bodyLean: "body", lean3d: "body", ahead: "hand and front foot", ready: "racket hand" };
 /** Why a number isn't shown, as the page says it after "Not shown:". */
 export function whyNot(id: MetricId, why: Why): string {
   if (why === "slow" || why === "wobble") return WHY[why];
@@ -358,6 +374,7 @@ function readOne(id: MetricId, pose: Pose, pts: readonly V[], s: Sides, forward:
       if (!flatEnough([s.shoulder, s.elbow], [s.elbow, s.wrist])) return { why: "plane" };
       return { value: 180 - between(sub(pts[s.shoulder], pts[s.elbow]), sub(pts[s.wrist], pts[s.elbow])) };
     }
+    case "elbowOut":
     case "armAway": {
       if (!need(s.shoulder, s.elbow, s.hip)) return { why: "unseen" };
       if (!flatEnough([s.shoulder, s.elbow], [s.shoulder, s.hip])) return { why: "plane" };
@@ -448,6 +465,7 @@ const BY_LEG = new Set<MetricId>(["knee", "ahead"]);
  * width over its height, and every hit in the clip, so that no picture of another swing is used. A picture's points are
  * only looked at when a number needs them. `which` is for trying the numbers in LEFT_OUT on new footage. `forward` is
  * which way the clip's hits go (wayOf); without it, this one swing has to say.
+ * Where the clip was filmed from isn't looked at here: a number only read from behind is taken out by `readSwings`.
  */
 export function readSwing(clip: readonly Pose[], t: number, hand: Hand, aspect: number, hits: readonly number[] = [], which: readonly MetricInfo[] = METRICS, forward = wayOf(clip, [t], hand, aspect)): SwingRead | null {
   const poses = around(clip, t, hits), at = nearest(poses, t);
@@ -490,8 +508,23 @@ export function readSwing(clip: readonly Pose[], t: number, hand: Hand, aspect: 
   return { t: t0, forward, values, why, ...(turn !== undefined && { turn }), ...(trunk && { trunk }) };
 }
 
-/** Every swing in a clip, all read the same way round. Hits with nobody in their pictures are left out. */
+/**
+ * Where the camera must be, in a clip's middle swing, for a number that is only read from behind: degrees from straight
+ * behind the chest round to the playing arm's side. aryan's six clips from behind are all at about 50, because his chest
+ * is turned to the side wall at the hit, and turning them 25 either way is as far as it has been tried.
+ */
+const BEHIND = { from: 25, to: 75 } as const;
+const fromBehind = (turn: number, hand: Hand) => { const round = hand === "right" ? -turn : turn; return round >= BEHIND.from && round <= BEHIND.to; };
+
+/** Every swing in a clip, all read the same way round and knowing where the clip was filmed from. Hits with nobody in
+ *  their pictures are left out. */
 export function readSwings(clip: readonly Pose[], hits: readonly number[], hand: Hand, aspect: number, which: readonly MetricInfo[] = METRICS): SwingRead[] {
+  const swings = readAll(clip, hits, hand, aspect, which), turns = swings.flatMap((s) => s.turn ?? []);
+  if (turns.length && fromBehind(middleTurn(turns), hand)) return swings;
+  for (const { id } of which.filter((m) => m.behind)) for (const s of swings) { delete s.values[id]; s.why[id] = "behind"; }
+  return swings;
+}
+function readAll(clip: readonly Pose[], hits: readonly number[], hand: Hand, aspect: number, which: readonly MetricInfo[]): SwingRead[] {
   const way = wayOf(clip, hits, hand, aspect), byLeg = which.filter((m) => BY_LEG.has(m.id));
   return hits.flatMap((t) => {
     const swing = readSwing(clip, t, hand, aspect, hits, which, way);
@@ -562,12 +595,21 @@ export type Summary = {
 
 /** Fewest readable swings for a clip's number, and the share of swings that must be readable. */
 export const ENOUGH = { swings: 3, share: 0.5 } as const;
+/**
+ * A clip leans both ways when at least two of its swings, and a quarter of them, lean this far left and as many this far
+ * right, degrees: forehands and backhands together, whose middle is neither. Two trackers put the same swing within half
+ * of this, and none of aryan's 60 swings leans the other way to the rest of its clip.
+ */
+const BOTH_WAYS = 5;
+const bothWays = (values: readonly number[]) => [1, -1].every((way) => values.filter((v) => v * way > BOTH_WAYS).length >= Math.max(2, values.length / 4));
+
 export function summarise(swings: readonly SwingRead[]): Summary[] {
-  return METRICS.map(({ id }) => {
+  return METRICS.map(({ id, across }) => {
     const values = swings.flatMap((s) => (s.values[id] === undefined ? [] : [s.values[id]!]));
     const reasons = swings.flatMap((s) => (s.why[id] ? [s.why[id]!] : []));
-    const enough = values.length >= ENOUGH.swings && values.length >= swings.length * ENOUGH.share;
-    const why = enough ? null : (usual(reasons) ?? "unseen");
+    const mixed = across !== undefined && bothWays(values);
+    const enough = !mixed && values.length >= ENOUGH.swings && values.length >= swings.length * ENOUGH.share;
+    const why = enough ? null : mixed ? "mixed" : (usual(reasons) ?? "unseen");
     const s = [...values].sort((a, b) => a - b), q = (f: number) => s[Math.min(s.length - 1, Math.max(0, Math.round(f * (s.length - 1))))];
     return { id, read: values.length, of: swings.length, middle: enough ? median(values) : null, spread: enough ? (q(0.75) - q(0.25)) / 2 : null, why, values };
   });

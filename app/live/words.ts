@@ -9,7 +9,7 @@ import type { Setup, What } from "./setup";
 type Tone = "tick" | "there" | "cue" | "plain";
 export type Heard = { tone: Tone; words: string };
 
-const PART: Record<What, string> = { knee: "your front leg", lean3d: "your body" };
+const PART: Record<What, string> = { knee: "your front leg", bodyLean: "your body" };
 
 export function unseenWords(what: What, why: Why | "lost"): string {
   if (why === "lost") return "I keep losing you. Only you in the picture, please.";
