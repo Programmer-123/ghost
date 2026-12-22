@@ -7,6 +7,10 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
+import { Front } from "../front/front";
+import type { PageId } from "../front/pages";
+import { Play } from "../front/play";
+import { Teams } from "../front/teams";
 import { BRAND } from "./brand";
 import { Home } from "./home";
 import { JoinScreen } from "./join";
@@ -47,19 +51,25 @@ function NotLoaded() {
   );
 }
 
-export function CoachApp() {
+export function CoachApp({ at }: { /** The page this address is for. The static site says, so it can be drawn before the script has started. */ at?: PageId }) {
   const hash = useHash();
   const now = useNow();
   const [store, setStore] = usePlayers();
   const [mine, setMine] = useMine();
   const main = useRef<HTMLElement>(null);
   const read = useRef<string | null>(null); // the counts link already added, so its own save doesn't add it twice
-  const route = useMemo(() => parseRoute(hash ?? ""), [hash]);
+  const route = useMemo(() => {
+    const r = parseRoute(hash ?? "");
+    return r.to === "home" && at && at !== "front" ? { to: "page" as const, page: at } : r;
+  }, [hash, at]);
   const opened = useMemo(() => ("code" in route ? decode(route.code) : null), [route]);
 
-  // A new screen starts at its top.
+  // A new screen starts at its top. The first one stays where it is, for someone who began reading before it woke up.
+  const last = useRef<string | null>(null);
   useEffect(() => {
-    window.scrollTo(0, 0);
+    if (hash === null) return;
+    if (last.current !== null && last.current !== hash) window.scrollTo(0, 0);
+    last.current = hash;
     main.current?.focus({ preventScroll: true });
   }, [hash]);
 
@@ -83,12 +93,16 @@ export function CoachApp() {
   const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
   const teams = teamsOf(store);
   const any = store.plans.length + teams.length > 0;
+  const own = teams.length > 0 || store.plans.some((p) => !p.sample); // a coach who has started, not one looking round
   const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && any;
   const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
   const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
 
   const screen = () => {
-    if (hash === null || route.to === "counts") return "code" in route && !opened ? <BadLink /> : null;
+    if (hash === null && !at) return null;
+    if (route.to === "page") return page(route.page);
+    if (route.to === "home" && !own) return page("front");
+    if (route.to === "counts") return opened ? null : <BadLink />;
     if (route.to === "plan") return opened ? <Practice plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
     if (route.to === "swing" && !route.id) {
@@ -185,9 +199,13 @@ export function CoachApp() {
         />
       );
     }
-    if (!any) return <Home onLookRound={lookRound} bringBack={<BringBack store={store} onStore={setStore} />} />;
+    if (!any) return page("coach");
     if (route.to === "record") return <Record store={store} now={now} />;
     return <Players store={store} now={now} onStore={setStore} onClearSamples={clearSamples} />;
+  };
+  const page = (id: PageId) => {
+    if (id === "coach") return <Home onLookRound={own ? undefined : lookRound} bringBack={<BringBack store={store} onStore={setStore} />} />;
+    return id === "play" ? <Play mine={mine} /> : id === "team" ? <Teams /> : <Front mine={mine} />;
   };
   const clearSamples = () => {
     void dropStills(store.plans.filter((p) => p.sample).map((p) => p.id));
@@ -198,7 +216,7 @@ export function CoachApp() {
   return (
     <div className="dark ghost-theme ghost-swing flex min-h-dvh flex-col">
       <header className="mx-auto flex h-16 w-full max-w-[1240px] shrink-0 items-center justify-between gap-4 px-(--ghost-gutter)">
-        <a href="#" className="site-brand" aria-label={`${BRAND} for coaches`}>
+        <a href="#" className="site-brand" aria-label={`${BRAND}, front page`}>
           {BRAND.toUpperCase()}
         </a>
         {nav && (

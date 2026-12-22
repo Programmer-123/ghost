@@ -204,7 +204,7 @@ await check("the terms and the privacy notice are one tap from the front page, w
     await shot(page, link.toLowerCase().replace(" ", "-"));
   }
   await page.goto(NEW);
-  await page.getByRole("link", { name: "Set up a player" }).first().waitFor();
+  await page.getByRole("link", { name: /^I coach/ }).first().waitFor();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   if (shots) await page.screenshot({ path: path.join(shots, "front-foot.png") });
 });
