@@ -44,7 +44,9 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm }: Props) 
       ? [`Count ${TEST_BALLS}.`, plan.solo ? "How many go in? That's the number to beat." : `How many go in? ${capital(coach)} gets the number when you send it.`]
       : next === "retest"
         ? [`Count ${TEST_BALLS} again.`, "Same shot, same target. See if it moved."]
-        : ["Now move it.", `${due === null ? "" : `You count ${TEST_BALLS} again around ${day(due)}. `}Practise in between, and count ${PRACTICE_BALLS} whenever you want to know how it's going.`]
+        : plan.solo && outcome(plan)?.means === "up"
+          ? ["It moved.", due === null ? "Pick your next shot whenever you like." : `Count ${TEST_BALLS} again around ${day(due)}, to see if it stuck.`]
+          : ["Now move it.", `${due === null ? "" : `You count ${TEST_BALLS} again around ${day(due)}. `}Practise in between, and count ${PRACTICE_BALLS} whenever you want to know how it's going.`]
     : next === "first"
       ? [`Film ${FILM_SWINGS}. Count ${TEST_BALLS}.`, `${capital(coach)} will watch your video and send you the one thing to work on.`]
       : waiting > 0

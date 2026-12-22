@@ -88,7 +88,7 @@ export function CountScreen({ id, kind, other, store, onStore, onLeave, after, m
         {ended ? (
           <div role="status" className="flex flex-1 flex-col justify-between gap-8 pt-4">
             <div className="flex flex-col gap-5">
-              <Big count={ended.count} label={`${who(plan)}, just now`} />
+              <Big count={ended.count} label={`${plan.solo ? "You" : who(plan)}, just now`} />
               <ByHand />
             </div>
             <div className="flex flex-col gap-3">
