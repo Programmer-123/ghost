@@ -64,3 +64,42 @@ On the 33 build players (seen while building, so not evidence): G0 passed (0.6 m
 - Hitters swing in one plane here, the feet and the forward move are left out, and the hips' muscles stand in for
   the legs.
 - Marker noise makes real slopes look smaller than they are.
+
+## 6. Result (one run on the 65 locked players, 438 swings, 22 Dec 2026)
+
+Plan committed in e2f825a, run after it. **Not useful: T1 and T2 both fail. Do not use it to pick or rank fixes.**
+
+| check | bar | result | verdict |
+|---|---|---|---|
+| G0 body fits | 1.5 mph, 10 deg | 0.7 mph, 6.9 deg | pass |
+| T1 swing-to-swing correlation | 0.20 | 0.01 (-0.12 to 0.12) | fail |
+| T1 error cut on top of the simple rule | 2% | -0.5% (-1.2 to 0.2) | fail |
+| T1 with relearned timing (cannot rescue) | same | 0.09; 1.1% (-1.0 to 3.1) | fail |
+| T2 right body beats swapped bodies | p below 0.05 | p 0.027, coefficient 0.48 | pass |
+| T2 error cut | 1% | 0.2% (-1.4 to 1.7) | fail |
+| T3 direction of named changes | 3 clear, 1 wrong | 3 clear, 1 wrong | pass, at the limit |
+| power for T2 | 80% | 60 of 60 planted worlds found | the no is a real no |
+
+A body can copy a player's average swing closely and still say nothing about what happens when the swing changes.
+
+The one wrong direction is the one coaches talk about most. In the real swings, 5 degrees more hip-shoulder gap at
+the start went with 1.0 mph more bat speed (0.5 to 1.5). The simulated bodies said about zero.
+
+The simple rule, one set of slopes for everyone, predicts unseen hitters' swing-to-swing changes with a correlation
+of 0.56 and 17% less error. Most of that is where the ball was (14% alone); the starting position alone gives 3%.
+
+### Looked at afterwards (not evidence, ideas only)
+
+- T2's right sign is fragile: leaving out one player takes its t value from 2.5 to 1.1.
+- Players do seem to differ in what helps them (p 0.003 on the 65, 0.22 on the 33). So "which fix for whom" looks like
+  a real question. Neither body size nor usual bat speed answers it: rules using them did worse than one rule for all.
+
+## 7. What it means
+
+- No simulated fixes for players or coaches, and no simulated swings as training data for the coach model.
+- Trying a change for a set of real swings and measuring stays the way to find out whom it helps.
+- Reopen only with data where people were asked to make a change and the result was measured. The 65 players are used
+  up: a new version needs new people.
+
+To repeat the run: `python -m simbody --help`. It needs numba, scipy and pandas (numba is not in requirements.txt;
+the tests skip without it), and `hitting_landmarks.zip` from the OpenBiomechanics release `dataset-v1`.

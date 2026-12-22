@@ -49,7 +49,8 @@ def average(swings, cue: str = "turn") -> Player:
 
     state = m("state")
     turn = np.maximum.accumulate(path[:, 1]) + 1e-4 * np.arange(n)
-    return Player(usual=turn if cue == "turn" else np.zeros(0), user=s[0].user, mean_speed=float(m("speed")), state=state, rate=m("rate"), path=path,
+    return Player(usual=turn if cue == "turn" else np.zeros(0), user=s[0].user, mean_speed=float(m("speed")),
+                  state=state, rate=m("rate"), path=path,
                   contact_bat=float(m("contact")[4]), t_contact=float(m("t_contact")), ss=float(m("ss_radius")),
                   consts=constants(m("mass"), m("height"), m("bat_mass"), m("bat_len"), m("tilt"), state),
                   size=float(m("mass") * m("height") / 144.0))

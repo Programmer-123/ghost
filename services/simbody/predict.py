@@ -47,7 +47,8 @@ def speed(pl: Player, state, rate, params=None) -> float:
 
     The passive tissue keeps the player's usual gaps, so launching with more gap stretches it.
     """
-    return run(state, rate, pl.params if params is None else params, pl.consts, pl.contact_bat, pl.ss, pl.usual)[0] * MPH
+    p = pl.params if params is None else params
+    return run(state, rate, p, pl.consts, pl.contact_bat, pl.ss, pl.usual)[0] * MPH
 
 
 def retimed_speed(pl: Player, state, rate) -> float:
