@@ -341,6 +341,21 @@ export const JOURNEYS = {
     await coach.heading("Maya");
     await coach.look();
     assert.deepEqual(counts(await coach.kept(PLANS), "Maya"), ["14/40"]);
+
+    await coach.link("Just write it").click();
+    await coach.fill(/^What you.ll say to them/, "Throw it higher.");
+    await coach.fill(/^Your name, as they know you/, "Coach Sam");
+    await coach.btn("Save Maya").click();
+    await maya.open(await coach.sendLink("Message Maya"));
+    await maya.says("Throw it higher.");
+    await maya.open("#/about"); // read once and closed, then back by the front page, and by the link from before the answer
+    await maya.link(/first serve/i).first().click();
+    await maya.says("Throw it higher.");
+    await maya.open(own);
+    await maya.says("Throw it higher.");
+    await maya.btn("Count 20 balls").click();
+    await maya.tap(20, 11);
+    await maya.says(/^Maya: 11 of 20 in/); // still for the coach
   },
 
   /** A phone two people share, and one of them taking their name off it. */
