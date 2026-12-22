@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "../ghost/colours";
 import { CourtView } from "../ghost/target/court-view";
 import { courtSide, firstOf, nextRetest, rate, retestsOf, targetOf, whole, type Count, type Plan } from "./plan";
+import { asSet, stepOf } from "./practice";
+import { stepWords } from "./practice-words";
 import { useCanShare } from "./use-page";
 import { KIND_WORDS, capital, day, outcome, retestName, shotWords, tapeWords, targetWords } from "./words";
 
@@ -83,7 +85,7 @@ const CHART = { w: 360, h: 176, left: 34, right: 14, top: 14, bottom: 26 };
 /** Every count over time. Tap or point at one to read it; the rows under it say the same in words. */
 export function CountsChart({ plan, now }: { plan: Plan; now: number }) {
   const [on, setOn] = useState<number | null>(null);
-  const counts = plan.counts.filter((c) => !c.other);
+  const counts = plan.counts.filter((c) => !c.other && asSet(c)); // one made easier or harder can't sit on the same line
   const first = firstOf(plan);
   if (!first || counts.length < 2) return null;
   const due = nextRetest(plan);
@@ -159,7 +161,8 @@ export function CountRows({ plan, onDrop }: { plan: Plan; /** The coach can take
             <span className="min-w-0">
               {name}
               <span className="text-(--soft)">
-                {c.other && ` · ${plan.other || "other shot"}`} · {day(c.at)}
+                {c.other && ` · ${plan.other || "other shot"}`}
+                {!asSet(c) && ` · ${stepWords(plan, stepOf(c)).name.toLowerCase()}`} · {day(c.at)}
               </span>
             </span>
             <span className={cn(mono.value, "shrink-0")}>

@@ -9,11 +9,12 @@ import { depthWords } from "../ghost/target/words";
 import { FIXES, FIX_IDS } from "./fixes";
 import {
   DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, clean, courtSide, decode, dropCount, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore, refresh, whole,
-  asTeam, reworded, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, dropPlayer, onThisPhone, type Count, type Kind, type Plan, type Store, type Team,
+  asTeam, applied, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, dropPlayer, onThisPhone, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
+import { countMessage } from "./practice-words";
 import { samplePlans } from "./sample";
 import { isLatest, type Still } from "./stills";
-import { capital, countMessage, countWords, lineFor, nextWords, nudge, outcome, planMessage, resultMessage, retestName, shotWords, sportOf, tapeWords, targetWords, teamMessage } from "./words";
+import { capital, countWords, lineFor, nextWords, nudge, outcome, planMessage, resultMessage, retestName, shotWords, sportOf, tapeWords, targetWords, teamMessage } from "./words";
 
 const T0 = 29_000_000 * 60_000; // a whole minute, as every kept time is
 const day = (n: number) => T0 + n * DAY_MS;
@@ -552,11 +553,11 @@ test("the sport is guessed from a shot in the coach's own words", () => {
 test("a form left open changes only what was changed in it", () => {
   const opened = plan({ player: "Theo", cue: "Watch the ball", drill: "Ten slow ones", gap: 2, remote: true });
   const now: Plan = { ...opened, cue: "Snap the wrist", counts: [{ at: 1_800_000_000_000, kind: "first" as const, hit: 9, of: 40 }], nameOff: true };
-  const kept = reworded(now, opened, { ...opened, player: "Theodore" });
+  const kept = applied(now, opened, { ...opened, player: "Theodore" });
   assert.deepEqual(kept, { ...now, player: "Theodore" }); // the phone's new cue, and its count, are still there
-  const words = reworded(now, opened, { ...opened, drill: "Twenty" });
+  const words = applied(now, opened, { ...opened, drill: "Twenty" });
   assert.deepEqual([words.cue, words.drill], ["Watch the ball", "Twenty"]); // a cue and its drill go together
-  const off = reworded(now, opened, { ...opened, remote: undefined });
+  const off = applied(now, opened, { ...opened, remote: undefined });
   assert.ok(!("remote" in off));
-  assert.deepEqual(reworded(now, opened, { ...opened }), now);
+  assert.deepEqual(applied(now, opened, { ...opened }), now);
 });

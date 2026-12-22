@@ -11,25 +11,25 @@ import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
-import { GAPS, LIMITS, START_GAP, TEST_BALLS, carryOver, clean, clock, newId, reworded, type Plan } from "./plan";
+import { GAPS, LIMITS, PRACTICE_BALLS, START_GAP, TEST_BALLS, applied, carryOver, clean, clock, newId, type Plan } from "./plan";
 import { ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
 import { FILM_SWINGS, capital } from "./words";
 
-type Draft = Omit<Plan, "id" | "made" | "counts" | "aim"> & ShotDraft;
+type Draft = Omit<Plan, "id" | "made" | "counts" | "aim" | "practice"> & ShotDraft & { changes: boolean };
 
 function draftOf(p: Plan | undefined, coach: string, next: boolean): Draft {
   return {
     coach: p?.coach || coach, player: p?.player ?? "", hand: p?.hand ?? "right",
     ...shotDraftOf(p),
-    fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? START_GAP, other: p?.other ?? "", remote: p?.remote ?? false,
+    fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? START_GAP, other: p?.other ?? "", changes: !p || next || Boolean(p.practice), remote: p?.remote ?? false,
   };
 }
 
 /** The plan a draft makes. A plan being reworded (`old`) keeps everything the form doesn't ask about. */
-function planFrom(d: Draft, old: Plan | undefined): Plan {
+function planFrom(d: Draft, old: Plan | undefined, at: number): Plan {
   const aim = aimOf(d);
   return {
-    ...(old ?? { id: newId(), made: clock(), counts: [] }),
+    ...(old ?? { id: newId(), made: at, counts: [] }),
     coach: clean(d.coach, LIMITS.coach),
     player: clean(d.player, LIMITS.name),
     hand: d.hand,
@@ -41,6 +41,7 @@ function planFrom(d: Draft, old: Plan | undefined): Plan {
     other: clean(d.other, LIMITS.shot),
     remote: d.remote || undefined,
     noVideo: (d.remote && old?.noVideo) || undefined,
+    practice: d.changes ? (old?.practice ?? { at, step: null }) : undefined,
   };
 }
 
@@ -67,12 +68,13 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
     const gap = !player ? ids.player : shotGap(aim, ids) ?? (!cue && !d.remote ? ids.cue : null);
     setMissing(gap);
     if (gap) return document.getElementById(gap)?.focus();
+    const at = clock();
     if (from && !next) {
-      const made = planFrom(d, from);
-      const same = planFrom(draftOf(opened ?? from, coach, false), from);
-      return onSave(reworded(from, same, locked ? { ...made, aim: same.aim } : made));
+      const made = planFrom(d, from, at);
+      const same = planFrom(draftOf(opened ?? from, coach, false), from, at);
+      return onSave(applied(from, same, locked ? { ...made, aim: same.aim } : made));
     }
-    onSave({ ...planFrom(d, undefined), counts: from ? carryOver(from, aim) : [], sample: from?.sample, team: from?.team });
+    onSave({ ...planFrom(d, undefined, at), counts: from ? carryOver(from, aim) : [], sample: from?.sample, team: from?.team });
   };
   const gone = (id: string) => (missing === id ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {});
   const need = (id: string, words: string) => needWords(missing, id, words);
@@ -116,7 +118,19 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
           </Part>
 
           <Part title="The one fix">
-            <FixFields court={d.sport === "squash"} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote && !noVideo} />
+            <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote && !noVideo} />
+          </Part>
+
+          <Part title="Practice in between">
+            <Segments aria-label="What decides their practice" className="[&>*]:flex-1">
+              <Segment pressed={d.changes} onClick={() => set({ changes: true })}>
+                Changes with counts
+              </Segment>
+              <Segment pressed={!d.changes} onClick={() => set({ changes: false })}>
+                Always the same
+              </Segment>
+            </Segments>
+            <p className="text-[14px] leading-relaxed text-(--soft)">{d.changes ? "It starts from their first count, then gets easier, harder or more varied. You can pick a step or hold one on their page." : `${PRACTICE_BALLS} balls at your target, twice a week.`}</p>
           </Part>
 
           <Part title="Count again in">

@@ -28,6 +28,8 @@ const ASKED: [q: string, a: string, more?: string | null][] = [
   ["How does it know what's luck?", `Hit ${TEST_BALLS} balls twice and the count moves a little by itself. ${BRAND} only calls it up when a gap that size is rarely luck. That says the shot changed. It can't prove why.`],
   ["Which sports?", "Any shot you can call in or out. Squash targets are drawn on a court. For tennis, golf and the rest, you write the target in your own words."],
   ["Where do videos and names go?", "A video never leaves the phone you open it on. Names and counts stay in your browser and in the links you send each other." + (KEEPING ? " A coach can save theirs to use on another phone, locked so that only they can read them." : ""), KEPT_HREF],
+  ["What does it cost?", "Nothing. It's being tested, and it's free to use while it is. " + (KEEPING ? "You don't have to sign up for anything." : "There's nothing to sign up for.")],
+  ["Who's behind it?", "Made by aryan, a squash player at Imperial College London."], // aryan's choice of words, 22 December 2026
   ["What do I need?", "A phone. A second phone or an Apple Watch adds more, but you can start without either."],
 ];
 
@@ -62,7 +64,7 @@ export function Front({ mine }: { mine: Store }) {
         <section className="flex min-w-0 flex-col gap-5 lg:gap-7">
           <h1 className={TITLE}>Is your practice working?</h1>
           <p className={LEAD}>
-            {BRAND} is a page on your phone that counts one shot before and after you work on it. It tells you if the number moved, or if it&apos;s probably luck.
+            {BRAND} is a page on your phone that counts one shot before and after you work on it. It tells you if the number moved, or if it could just be luck.
           </p>
           <Button onClick={toTry} className="h-14 px-7! sm:self-start lg:hidden">
             Try it, 30 seconds <ArrowDown aria-hidden />
@@ -83,7 +85,7 @@ export function Front({ mine }: { mine: Store }) {
             after={
               <div className="grid grid-cols-3 gap-2">
                 {(["coach", "play", "team"] as const).map((page, i) => (
-                  <LinkButton key={page} variant={i ? "outline" : "default"} href={pageHref(page)} className="h-13 px-1! text-[10px]! tracking-[0.06em]!">
+                  <LinkButton key={page} variant={i ? "outline" : "default"} href={pageHref(page)} className="h-13 min-w-0 px-1! text-[10px]! leading-snug tracking-[0.06em]! text-center whitespace-normal! text-balance">
                     {DOORS[i][1]}
                   </LinkButton>
                 ))}
@@ -93,7 +95,7 @@ export function Front({ mine }: { mine: Store }) {
         </div>
       </div>
 
-      <section className={cn(WRAP, "grid gap-8 pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20 lg:pb-24")}>
+      <section className={cn(WRAP, "grid grid-cols-[minmax(0,1fr)] gap-8 pb-16 lg:grid-cols-[1fr_1.4fr] lg:gap-20 lg:pb-24")}>
         <h2 className={HEADING}>Before you ask.</h2>
         <div className="flex flex-col">
           {ASKED.map(([q, a, more]) => (

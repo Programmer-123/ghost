@@ -9,7 +9,7 @@ import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
-import { GAPS, LIMITS, START_GAP, clean, clock, newId, reworded, type Plan, type Team } from "./plan";
+import { GAPS, LIMITS, START_GAP, applied, clean, clock, newId, type Plan, type Team } from "./plan";
 import { ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
 
 /** What the players are asked for besides their count, and what each choice means for the captain. */
@@ -49,7 +49,7 @@ export function TeamForm({ coach, from, onSave }: { coach: string; /** The team 
     const gap = !team.team.name ? ids.name : (shotGap(aim, ids) ?? (d.ask === "fix" && !team.cue ? ids.cue : null));
     setMissing(gap);
     if (gap) return document.getElementById(gap)?.focus();
-    onSave(from ? { ...reworded(from, teamFrom(draftOf(opened ?? from, coach), from.id), team), made: team.made } : team);
+    onSave(from ? { ...applied(from, teamFrom(draftOf(opened ?? from, coach), from.id), team), made: team.made } : team);
   };
   return (
     <form onSubmit={save} noValidate className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-9 px-(--ghost-gutter) pt-6">
@@ -76,7 +76,7 @@ export function TeamForm({ coach, from, onSave }: { coach: string; /** The team 
               ))}
             </Segments>
             <p className="text-[14px] leading-relaxed text-(--soft)">{ASKS[d.ask][1]}</p>
-            {d.ask === "fix" && <FixFields court={d.sport === "squash"} fix={d} onFix={set} missing={missing} ids={ids} tucked />}
+            {d.ask === "fix" && <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} tucked />}
           </Part>
           <Part title="Count again in">
             <Segments aria-label="Weeks until the re-test" className="[&>*]:flex-1">

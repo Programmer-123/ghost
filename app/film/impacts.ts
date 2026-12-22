@@ -12,6 +12,9 @@ const BEFORE_S = 0.02;
 const SKIP_S = 0.001;
 export const THRESHOLD_DB = 9;
 const MIN_GAP_S = 0.03;
+/** Saving a video smears a little sound in front of a hit, and the picker can land on that, up to 6 ms early. So how loud a
+ *  hit was is read from its loudest 3 ms, starting anywhere from the pick to this long after it, s. */
+const SMEAR_S = 0.006;
 /** Steps a second in `Heard.rise`, the curve two clips are lined up by. */
 export const RISE_HZ = 500;
 
@@ -78,6 +81,18 @@ function pick(x: Float32Array, from: number, to: number): number {
   return from + at;
 }
 
+/** The power of the loudest stretch `long` samples long that starts from `from` to `to`. */
+function loudest(x: Float32Array, from: number, to: number, long: number): number {
+  let sum = 0;
+  for (let k = from; k < Math.min(x.length, from + long); k += 1) sum += x[k] * x[k];
+  let top = sum;
+  for (let k = from; k < Math.min(to, x.length - long); k += 1) {
+    sum += x[k + long] * x[k + long] - x[k] * x[k];
+    if (sum > top) top = sum;
+  }
+  return top / Math.max(1, Math.min(long, x.length - from));
+}
+
 export function middle(values: ArrayLike<number>): number {
   const v = Float64Array.from(values).sort();
   return v.length ? (v[(v.length - 1) >> 1] + v[v.length >> 1]) / 2 : NaN;
@@ -126,10 +141,7 @@ export function impactsIn(x: Float32Array, start = 0, rate = RATE): Heard {
   for (const p of taken.sort((a, b) => a - b)) {
     const at = p * step;
     const s = pick(x, Math.max(0, at - Math.round(0.012 * rate)), Math.min(x.length, at + Math.round(0.004 * rate)));
-    let sum = 0;
-    const end = Math.min(x.length, s + next);
-    for (let k = s; k < end; k += 1) sum += x[k] * x[k];
-    impacts.push({ t: start + s / rate, sharp: score[p], loud: 10 * Math.log10(sum / Math.max(1, end - s) / quiet + 1e-20) });
+    impacts.push({ t: start + s / rate, sharp: score[p], loud: 10 * Math.log10(loudest(x, s, s + Math.round(SMEAR_S * rate), next) / quiet + 1e-20) });
   }
   const per = Math.round(1 / STEP_S / RISE_HZ);
   const rise = new Float32Array(Math.floor(blocks / per));
