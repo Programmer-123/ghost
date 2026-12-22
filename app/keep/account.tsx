@@ -4,13 +4,14 @@
 // what is saved. There is no email and no password, so the page says plainly what opens their players and what doesn't.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Check, Copy, Download, Plus, Send, Trash2 } from "lucide-react";
+import { Check, Copy, Download, Plus, Send, Trash2 } from "lucide-react";
 import { Summary } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { DISPLAY, Label, LinkButton } from "../coach/bits";
 import { BRAND, BRAND_FILE } from "../coach/brand";
+import { Back } from "../coach/menu";
 import { sendFile } from "../coach/picture";
 import { DAY_MS, EMPTY_STORE, parseStore, type Store } from "../coach/plan";
 import { qrOf } from "../coach/qr";
@@ -87,11 +88,7 @@ function Frame({ label, title, back = true, children }: { label: string; title: 
     <div className="mx-auto w-full max-w-[1240px] flex-1 px-(--ghost-gutter) pt-2 pb-14">
       <div className="flex max-w-[640px] flex-col gap-8">
         <header className="flex flex-col gap-3">
-          {back && (
-            <a href="#/players" className="ghost-inlineLink self-start">
-              <ArrowLeft aria-hidden className="size-4" /> Players
-            </a>
-          )}
+          {back && <Back href="#/players">Players</Back>}
           <Label>{label}</Label>
           <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,64px)] leading-none text-balance")}>{title}</h1>
         </header>

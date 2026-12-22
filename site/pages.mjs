@@ -103,7 +103,7 @@ export async function legalPages(dir, seller, css, { pay = false, contact = sell
   return Promise.all(legalFor(seller, keep).map(async ({ at, file, link }) => {
     const all = (await read(file)).replace(/^\[saved\]$/m, () => saved.trim());
     const words = html(fill(only(all, { pay, email: contact.email, name: contact.name, keep }), seller ?? contact));
-    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n${footer(seller, { more, up: "../", keep })}` }) };
+    return { at, page: shell({ title: `${link} | Regroove`, up: "../", css, body: `<a class="mark" href="../#/about" aria-label="Regroove, front page">REGROOVE</a>\n<main class="words">\n${words}\n</main>\n${footer(seller, { more, up: "../", keep })}` }) };
   }));
 }
 
