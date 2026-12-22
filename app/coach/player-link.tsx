@@ -116,7 +116,7 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
               <NextPractice plan={plan} now={step} />
               <section className="flex flex-col gap-3">
                 <Label>What the re-test is</Label>
-                <PlanWords plan={plan} />
+                <PlanWords plan={{ ...plan, drill: "" }} />
               </section>
             </>
           ) : (
