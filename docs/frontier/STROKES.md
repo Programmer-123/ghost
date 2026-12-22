@@ -157,3 +157,20 @@ either would help anybody. THETIS is research only, so no target or limit in the
 1. Time contact from the picture (`feat/swing-contact`), then run gate 7 again on the same 22 hits.
 2. Tennis on the page: lead with the lean. Show the knee and elbow when readable, as now, and expect them often missing.
 3. Say on the elbow's refusal, for a backhand, that it can't be read on that side from behind. A wording change only.
+
+## 10. The contact step tried on these hits (added later the same evening; replaces point 1 of section 9)
+
+`feat/swing-contact` (9c44ceb) asks the player's hand which sound was the racket. It was made on squash, to tell the strings from
+the front wall. On the 22 real tennis hits, given the contact moment by eye so that sound and picture are in step, it
+**accepted 8 and refused 14**: 8 as "the hand wasn't swinging" and 6 as "after the hit". All 22 are real hits. The hand's burst ended anywhere from
+200 ms before contact to 72 ms after. **It must not be used on tennis.** It would throw away most real hits, and tennis has no front wall
+to be fooled by.
+
+**Is the late sound the phone's or the website's?** Probably mostly the website's, not proven. Over the filming thread's 43 labelled hits
+(chips, golf and tennis) the contact is out by 54 ms (standard deviation) from hit to hit, but by 33 ms between hits in the same clip, and in
+6 of the 9 clips with two or more hits they agree within 20 ms. A late sound that belongs to the clip points to how the clip was
+re-saved. aryan's own clips, filmed from behind, were within 6 ms in the middle and 17 at worst after allowing for the sound's travel.
+Three clips don't fit, by 35 to 105 ms.
+
+So gate 7 stays failed on web clips, and is **open** for a phone's own video. What settles it is ten tennis hits straight off a phone,
+with contact marked by eye. Until then a lean change under about 10° on tennis is not to be trusted.
