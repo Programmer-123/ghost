@@ -71,6 +71,7 @@ export const JOURNEYS = {
     await coach.btn(/^Close/).click();
     await coach.heading("Maya");
     const link = await coach.sendLink("Message Maya");
+    assert.match(link, /\/plan\/#plan=/); // its own address, so a chat shows a preview for a player and not for a coach
 
     const maya = await phone("player", { at: START + DAY, small });
     await maya.open(link);
@@ -80,6 +81,7 @@ export const JOURNEYS = {
     await maya.says("9 of 20 in");
     await maya.look();
     const sent = await maya.sendLink(/^Send it to/);
+    assert.match(sent, /\/count\/#counts=/);
     await maya.btn(/^Close/).click();
     await maya.btn("Send my count").waitFor(); // still there for a phone that closed the count too soon
     await maya.look();
@@ -107,6 +109,7 @@ export const JOURNEYS = {
     await coach.says("29 of 40 in");
     await coach.look();
     const result = await coach.sendLink("Send it");
+    assert.match(result, /\/result\/#result=/);
 
     await setUp(coach, { name: "Omar" }); // a second player asks for less, and the list sorts them apart
     assert.equal((await coach.kept(PLANS)).plans.find((p) => p.player === "Omar").coach, "Coach Sam");
