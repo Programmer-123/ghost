@@ -576,6 +576,17 @@ def test_players_see_only_approved_wording(tmp_path, monkeypatch):
     doc["cards"][0]["fix"] = "Get the racket back late"
     assert cl.card_id("squash", "forehand drive", doc["cards"][0]) != card["id"]  # new words need a new approval
 
+    def answer(verdict, words=""):
+        (tmp_path / "answers.json").write_text(json.dumps([{"id": card["id"], "verdict": verdict, "words": words}]))
+        return cl.main(["verdicts", str(tmp_path / "answers.json"), "--by", "a coach"])
+
+    assert answer("changed", "Racket up early") == 0
+    assert [c["fix"] for c in cl.load_cards(for_player=True)] == ["Racket up early"]
+    assert cl.approvals()[card["id"]]["was"] == card["fix"]
+    assert answer("wrong") == 0
+    assert cl.load_cards(for_player=True) == cl.load_cards(for_player=False) == []  # refused: nobody is offered it
+    assert answer("maybe") == 1
+
 
 def test_library_answers_are_cached_so_a_stopped_build_resumes(tmp_path, monkeypatch):
     from strokebank import cuelibrary as cl, planclaude
@@ -1089,3 +1100,56 @@ def test_inside_pairs_need_one_person_and_both_descriptions(tmp_path, monkeypatc
     by = {r["key"]: r["frames"] for r in rows}
     assert all(c["frames"] == o["frames"] != by[c["key"]] and c["video"] != o["video"] for c, o in ip.others(rows))
     assert "fault first" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- the short list a coach picks from
+def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch):
+    from strokebank import cuelibrary as cl
+    from strokebank import regroove as rg
+
+    monkeypatch.setattr(cl, "WORK", tmp_path)
+    monkeypatch.setattr(cl, "APPROVALS", tmp_path / "none.json")
+
+    def library(cards):  # (id, fix, coaches, cues)
+        doc = {"schema": cl.SCHEMA, "cards": [{
+            "id": i, "sport": "squash", "stroke": "drive", "fault": "f", "fix": fix, "scope": "shot_specific",
+            "applies_to": "drive", "conditions": "", "phase": "contact", "disagreement": "",
+            "support": {"channels": n, "videos": n}} for i, fix, n, _ in cards]}
+        (tmp_path / "cuelibrary.json").write_text(json.dumps(doc))
+        (tmp_path / "cuelibrary_members.json").write_text(json.dumps({i: cues for i, *_, cues in cards}))
+
+    asked = []
+
+    def ask(system, text, out):
+        if out is rg.Clashes:
+            n = text.count("\n")
+            return rg.Clashes(clashes=[rg.Clash(a=0, b=1, a_when="near the wall", b_when="mid court"),
+                                       rg.Clash(a=1, b=2, a_when="", b_when="")] if n > 2 else [])
+        asked.append(text)
+        again = "did not fit" in text
+        rows = []
+        for line in text.split("\n\n")[0].splitlines()[1:]:
+            i, fix = int(line.split()[1]), line.split("| do: ")[1].split(" |")[0]
+            rows.append(rg.Entry(card=i, keep=fix != "vague", fault="Late racket", shots=["straight-drive"], words=[],
+                                 side="either", when="", tag="racket up",
+                                 cue=fix if again or fix != "long" else "Bend your left knee " * 6))
+        return rg.Entries(entries=rows)
+
+    library([("aa", "early", 5, ["1", "2", "3"]), ("bb", "long", 3, ["4", "5"]), ("cc", "low", 2, ["6"]),
+             ("dd", "vague", 2, ["7"]), ("ee", "alone", 1, ["8"])])
+    assert rg.make(["squash"], 30, tmp_path / "out", ask) == 0
+    assert len(asked) == 2 and "left or right" in asked[1] and "at most 90" in asked[1]
+    doc = json.loads((tmp_path / "out" / "squash.json").read_text())
+    got = [(c["id"], c["cue"], c["when"], c["coaches"]) for c in doc["cards"]]
+    # vague and one-coach cards are out; of two that cannot be told apart the one with fewer coaches goes
+    assert got == [("sq-racket-up-1", "early", "near the wall", 5), ("sq-racket-up-2", "long", "mid court", 3)]
+    assert set(doc["cards"][0]) == {"id", "fault", "shots", "words", "side", "cue", "when", "drill", "coaches"}
+
+    # a rebuild: new wording and new card ids, the same cues behind them, and one new card
+    library([("zz", "new", 9, ["9"]), ("b2", "longer", 4, ["4", "5", "10"]), ("a2", "earlier", 2, ["1", "2", "11"])])
+    monkeypatch.setattr(rg, "settle_clashes", lambda rows, sport, ask: rows)
+    rg.make(["squash"], 30, tmp_path / "out", ask)
+    doc = json.loads((tmp_path / "out" / "squash.json").read_text())
+    assert [(c["id"], c["cue"]) for c in doc["cards"]] == [
+        ("sq-racket-up-3", "new"), ("sq-racket-up-2", "longer"), ("sq-racket-up-1", "earlier")]
+    assert "youtube" not in json.dumps(doc).lower()

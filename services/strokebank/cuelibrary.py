@@ -19,6 +19,8 @@ Steps (each resumes; the answers are cached in cuelibrary_cache.jsonl):
         blind check: are two cues from one card really the same advice, and did cards that belong together stay apart?
     python -m strokebank.cuelibrary show --sport squash [--stroke forehand] [--top 10]
     python -m strokebank.cuelibrary approve <card id> ... --by <name>
+    python -m strokebank.cuelibrary verdicts <answers.json> --by <name>
+        answers from the approval page: [{"id": card id, "verdict": approved | changed | wrong, "words": ...}, ...]
 
 cuelibrary.json and CUELIBRARY.md hold no video ids, links, channel names or stills. Which cues are behind which card
 is in cuelibrary_members.json, which stays on the Mac so YouTube-derived advice can be traced and taken out.
@@ -40,6 +42,7 @@ import threading
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from pathlib import Path
 from typing import Callable, Literal, TypeVar
 
 from pydantic import BaseModel, Field
@@ -417,30 +420,43 @@ def markdown(doc: dict) -> str:
     return "\n".join(out) + "\n"
 
 
-def approvals() -> dict[str, dict]:
-    return json.loads(APPROVALS.read_text())["approved"] if APPROVALS.exists() else {}
+def approvals(which: str = "approved") -> dict[str, dict]:
+    """which: approved or refused."""
+    return json.loads(APPROVALS.read_text()).get(which, {}) if APPROVALS.exists() else {}
 
 
 def load_cards(for_player: bool, path=None) -> list[dict]:
-    """The way other code reads the library. for_player=True: only wording a person has approved may be shown."""
+    """The way other code reads the library. for_player=True: only wording a person has approved may be shown. Where
+    that person changed the instruction, theirs is the one that comes back. A card a person called wrong never does."""
     doc = json.loads(path.read_text()) if path else _load()
-    ok = approvals()
-    cards = [{**c, "status": "approved" if c["id"] in ok else "candidate"} for c in doc.get("cards", [])]
+    ok, refused = approvals(), approvals("refused")
+    cards = [{**c, "fix": ok.get(c["id"], c)["fix"], "status": "approved" if c["id"] in ok else "candidate"}
+             for c in doc.get("cards", []) if c["id"] not in refused]
     return [c for c in cards if c["status"] == "approved"] if for_player else cards
 
 
 def approve(ids: list[str], by: str) -> int:
     """A person has read these cards and stands behind the wording. Kept in git, so it survives a rebuild."""
-    cards, ok = {c["id"]: c for c in _load().get("cards", [])}, approvals()
-    for i in ids:
-        if i not in cards:
-            print(f"no card {i}")
+    return take_verdicts([{"id": i, "verdict": "approved"} for i in ids], by)
+
+
+def take_verdicts(answers: list[dict], by: str) -> int:
+    cards = {c["id"]: c for c in _load("cuelibrary_all.json").get("cards", [])}
+    ok, refused = approvals(), approvals("refused")
+    for a in answers:
+        if a["id"] not in cards or a["verdict"] not in ("approved", "changed", "wrong"):
+            print(f"no card {a['id']}" if a["id"] not in cards else f"unknown verdict {a['verdict']}")
             return 1
-        c = cards[i]
-        ok[i] = {"by": by, "on": date.today().isoformat(), "sport": c["sport"], "stroke": c["stroke"], "fix": c["fix"],
-                 "applies_to": c["applies_to"]}
-    APPROVALS.write_text(json.dumps({"approved": ok}, indent=1) + "\n")
-    print(f"{len(ids)} approved by {by}")
+        c, words = cards[a["id"]], str(a.get("words") or "").strip()
+        row = {"by": by, "on": date.today().isoformat(), "sport": c["sport"], "stroke": c["stroke"], "fix": c["fix"],
+               "applies_to": c["applies_to"]}
+        if a["verdict"] == "changed" and words and words != c["fix"]:
+            row |= {"fix": words, "was": c["fix"]}
+        into, out_of = (refused, ok) if a["verdict"] == "wrong" else (ok, refused)
+        into[a["id"]] = row
+        out_of.pop(a["id"], None)
+    APPROVALS.write_text(json.dumps({"approved": ok, "refused": refused}, indent=1) + "\n")
+    print(f"{len(answers)} answers from {by}: {len(ok)} approved and {len(refused)} refused in all")
     return 0
 
 
@@ -492,9 +508,9 @@ def audit(n: int, ask: Callable) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m strokebank.cuelibrary")
-    ap.add_argument("step", choices=("build", "audit", "show", "approve"))
-    ap.add_argument("ids", nargs="*", help="approve only: card ids")
-    ap.add_argument("--by", help="approve only: the person who read the cards")
+    ap.add_argument("step", choices=("build", "audit", "show", "approve", "verdicts"))
+    ap.add_argument("ids", nargs="*", help="approve: card ids; verdicts: the answers file")
+    ap.add_argument("--by", help="approve and verdicts: the person who read the cards")
     ap.add_argument("--sports", nargs="*", default=list(SPORT_ORDER))
     ap.add_argument("--model", default=OPUS)
     ap.add_argument("--effort", default="xhigh")
@@ -512,6 +528,10 @@ def main(argv: list[str] | None = None) -> int:
         return audit(a.n, Asker(a.model, a.effort, a.workers))
     if a.step == "approve":
         return approve(a.ids, a.by) if a.ids and a.by else ap.error("approve needs card ids and --by NAME")
+    if a.step == "verdicts":
+        if len(a.ids) != 1 or not a.by:
+            ap.error("verdicts needs one answers file and --by NAME")
+        return take_verdicts(json.loads(Path(a.ids[0]).read_text()), a.by)
     cards = [c for c in load_cards(for_player=False) if a.sport in (None, c["sport"]) and a.stroke in c["stroke"]]
     for c in sorted(cards, key=lambda c: (-c["support"]["channels"], -c["support"]["videos"]))[:a.top]:
         print(f"{c['id']} {c['sport']}/{c['stroke']} {line(c)}")

@@ -1,0 +1,239 @@
+"""Cue cards in the short form the Regroove coach page offers a coach: what is wrong, one instruction, when it applies.
+Built from strokebank.cuelibrary; YouTube-derived, so no video id, link, channel name or still goes in.
+
+    python -m strokebank.regroove make --out DIR [--sports squash tennis ...] [--per-stroke 30]   # -> DIR/<sport>.json
+
+Only cards taught by two or more channels go in, best supported first. Claude shortens the words and names the shots;
+code counts the coaches, checks every length and list, and asks again for the entries that do not fit. A last question
+looks for two entries that would tell a coach opposite things. The coach who picks an entry, and may edit it, is the
+person who approves its words for a player.
+
+An id never changes and is never used twice: regroove_ids.json in the strokebank folder remembers which cues stood
+behind each id, and a rebuilt card that rests mostly on the same cues keeps the id it had.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from collections import defaultdict
+from datetime import date
+from pathlib import Path
+from typing import Callable, Literal
+
+from pydantic import BaseModel, Field
+
+from strokebank import cuelibrary as cl
+from strokebank.cuejudge import SPORT_ORDER
+from strokebank.planclaude import OPUS, PlanLimit
+
+IDS = "regroove_ids.json"
+SQUASH_SHOTS = ("straight-drive", "cross-court-drive", "drop", "boast", "lob", "volley-drive", "volley-drop", "any")
+MAX = {"fault": 48, "cue": 90, "when": 90}
+SHORT = {"squash": "sq", "tennis": "te", "badminton": "ba", "golf": "go", "cricket": "cr", "boxing": "bo",
+         "baseball": "bb", "softball": "so"}
+CHUNK = 30
+TRIES = 3
+
+
+class Entry(BaseModel):
+    card: int = Field(description="The card's number")
+    keep: bool = Field(description="False if a coach could not use it: vague, about kit, tactics or fitness, or the "
+                                   "shot is not on the list")
+    fault: str = Field(description="What the coach sees go wrong, as a coach would say it, at most 48 characters")
+    shots: list[str] = Field(description="The shots it is for")
+    words: list[str] = Field(description="Other names a coach might type for those shots, lower case, at most 6")
+    side: Literal["forehand", "backhand", "either"]
+    cue: str = Field(description="One instruction said to the player, at most 90 characters")
+    when: str = Field(description="When it applies, or when not to use it, at most 90 characters, or ''")
+    tag: str = Field(description="Two or three plain words for this change, lower case, e.g. 'toss height'")
+
+
+class Entries(BaseModel):
+    entries: list[Entry]
+
+
+class Clash(BaseModel):
+    a: int
+    b: int
+    a_when: str = Field(description="When entry a is the right one, at most 90 characters; '' if nothing tells them "
+                                    "apart")
+    b_when: str = Field(description="The same for entry b")
+
+
+class Clashes(BaseModel):
+    clashes: list[Clash]
+
+
+SYSTEM = """You write the short list a sports coach picks from on a phone after watching a player's swing. You get
+cards made from what many coaches teach. For each card write one entry, using only what the card says.
+fault: what the coach sees, as a coach would say it courtside: "Toss too far behind". At most 48 characters.
+cue: one instruction said to the player, warm and plain, at most 90 characters. No jargon a club player would not know;
+name the feeling or the position. It must be true for left-handers and right-handers, so say front foot, hitting arm,
+other hand, never left or right.
+when: the shot or situation the advice depends on, or when not to use it, at most 90 characters. A cue for one shot is
+not general advice: if the card is only for a kick serve, the shots or this line must say so. If other coaches disagree,
+say in a few words when the other way is used. '' only if it always holds for the shots listed.
+shots: {shots}
+side: forehand or backhand if the card is only for that side, else either.
+Do not say who teaches it or how many. No numbers unless the card has them. No exclamation marks.
+Answer for every card once."""
+SHOTS = {"squash": "only from " + ", ".join(SQUASH_SHOTS) + ". any means every shot. A card about a serve, a return or "
+                   "anything else not on this list: keep false."}
+OTHER_SHOTS = 'short lower-case names a coach would type, e.g. "first serve", "7-iron", "clear"; "any" for every shot.'
+CLASH_SYSTEM = """A coach picks one entry from this list after seeing a player's fault. Find pairs that would tell a
+player opposite things about the same moment of the same shot. Different advice is fine; only opposite instructions
+count. For each pair write for both when that one is right, from what the entries say or what the difference between the
+two plainly is (another shot, grip, spin, level or situation), at most 90 characters each. If nothing tells them apart,
+leave both ''. Return an empty list if there are none."""
+
+
+def problems(e: Entry, sport: str) -> list[str]:
+    """What code can check. An empty list means it fits."""
+    out = [f"{f} is {len(getattr(e, f))} characters, at most {n}" for f, n in MAX.items() if len(getattr(e, f)) > n]
+    out += [f"{f} is empty" for f in ("fault", "cue", "shots") if not getattr(e, f)]
+    if sport == "squash" and (bad := [s for s in e.shots if s not in SQUASH_SHOTS]):
+        out.append(f"shots not on the list: {', '.join(bad)}")
+    if any(s != s.lower().strip() or len(s) > 30 for s in e.shots + e.words):
+        out.append("shots and words are short and lower case")
+    if re.search(r"\b(left|right)[ -](hand|arm|foot|leg|knee|hip|shoulder|elbow|side|wrist)", f"{e.fault} {e.cue} {e.when}", re.I):
+        out.append("says left or right, which is wrong for half the players")
+    if re.search(r"https?:|www\.|youtube|channel|video", f"{e.fault} {e.cue} {e.when}", re.I):
+        out.append("names a source")
+    return out
+
+
+def card_text(i: int, c: dict) -> str:
+    return (f"card {i} | stroke: {c['stroke']} | do: {c['fix']} | fault: {c['fault'] or '-'} | for: {c['applies_to']} | "
+            f"when: {c['conditions'] or '-'} | scope: {c['scope']} | phase: {c['phase']} | "
+            f"others say: {c['disagreement'] or '-'}")
+
+
+def write_entries(sport: str, cards: list[dict], ask: Callable) -> dict[int, Entry]:
+    """Card number -> an entry that fits. Entries with a problem are asked for again; after TRIES they are left out."""
+    system = SYSTEM.format(shots=SHOTS.get(sport, OTHER_SHOTS))
+
+    def some(part: list[int]) -> dict[int, Entry]:
+        good, todo, said = {}, list(part), ""
+        for _ in range(TRIES):
+            text = f"Sport: {sport}.\n" + "\n".join(card_text(i, cards[i]) for i in todo) + said
+            wrong = {}
+            for e in ask(system, text, Entries).entries:
+                if e.card in todo and e.card not in good and e.card not in wrong:
+                    if e.keep and (bad := problems(e, sport)):
+                        wrong[e.card] = f"card {e.card}: {'; '.join(bad)}. You wrote: {e.fault} / {e.cue} / {e.when}"
+                    else:
+                        good[e.card] = e
+            todo = [i for i in todo if i not in good]
+            if not todo:
+                break
+            said = "\n\nYour last answer for these did not fit:\n" + "\n".join(wrong.get(i, f"card {i}: no answer")
+                                                                              for i in todo)
+        return good
+
+    parts = cl.chunks(list(range(len(cards))), CHUNK)
+    return {i: e for got in cl.together(ask, some, parts) for i, e in got.items() if e.keep}
+
+
+def settle_clashes(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
+    """Two entries that say opposite things must be told apart by `when`, or the one fewer coaches teach goes."""
+    if len(entries) < 2:
+        return entries
+    text = f"Sport: {sport}.\n" + "\n".join(
+        f"{i} | {', '.join(e['shots'])} | {e['side']} | {e['fault']} | {e['cue']} | {e['when'] or '-'}"
+        for i, e in enumerate(entries))
+    out = set()
+    for x in ask(CLASH_SYSTEM, text, Clashes).clashes:
+        if x.a == x.b or not all(0 <= i < len(entries) for i in (x.a, x.b)) or out & {x.a, x.b}:
+            continue
+        if x.a_when and x.b_when and max(len(x.a_when), len(x.b_when)) <= MAX["when"]:
+            entries[x.a] = {**entries[x.a], "when": x.a_when}
+            entries[x.b] = {**entries[x.b], "when": x.b_when}
+        else:
+            out.add(max(x.a, x.b, key=lambda i: (-entries[i]["coaches"], i)))
+    return [e for i, e in enumerate(entries) if i not in out]
+
+
+def give_ids(sport: str, rows: list[tuple[str, str, list[str]]], known: dict[str, dict]) -> dict[str, str]:
+    """rows: (library card id, tag, the cues behind it), best first -> library card id -> short id. A card keeps an old
+    id when more than half of the smaller side's cues are shared. known is added to in place."""
+    out: dict[str, str] = {}
+    old = {i: set(k["cues"]) for i, k in known.items() if k["sport"] == sport}
+    for card, _, cues in rows:
+        near = [(len(set(cues) & o) / min(len(cues), len(o)), i) for i, o in old.items()
+                if o and cues and i not in out.values()]
+        if near and max(near)[0] > 0.5:
+            out[card] = max(near)[1]
+    for card, tag, cues in rows:
+        if card not in out:
+            base = "-".join([SHORT.get(sport, sport[:2]), *re.findall(r"[a-z0-9]+", tag.lower())[:3]])
+            n = 1
+            while f"{base}-{n}" in known:
+                n += 1
+            out[card] = f"{base}-{n}"
+        known[out[card]] = {"sport": sport, "cues": sorted(set(cues) | set(known.get(out[card], {}).get("cues", [])))}
+    return out
+
+
+def best_cards(sport: str, per_stroke: int) -> list[dict]:
+    by: dict[str, list[dict]] = defaultdict(list)
+    for c in cl.load_cards(for_player=False):
+        if c["sport"] == sport and c["support"]["channels"] >= 2:
+            by[c["stroke"]].append(c)
+    best = [c for cs in by.values() for c in sorted(cs, key=rank)[:per_stroke]]
+    return sorted(best, key=rank)
+
+
+def rank(c: dict) -> tuple:
+    return -c["support"]["channels"], -c["support"]["videos"], c["id"]
+
+
+def make(sports: list[str], per_stroke: int, out: Path, ask: Callable) -> int:
+    members = json.loads((cl.WORK / "cuelibrary_members.json").read_text())
+    ids_file = cl.WORK / IDS
+    known = json.loads(ids_file.read_text()) if ids_file.exists() else {}
+    out.mkdir(parents=True, exist_ok=True)
+
+    def one(sport: str) -> tuple[str, list[dict], list[dict]] | None:
+        cards = best_cards(sport, per_stroke)
+        try:
+            got = write_entries(sport, cards, ask)
+            rows = [{"from": cards[i]["id"], "tag": e.tag, "coaches": cards[i]["support"]["channels"],
+                     **{f: getattr(e, f) for f in ("fault", "shots", "words", "side", "cue", "when")}}
+                    for i, e in sorted(got.items())]
+            return sport, cards, settle_clashes(rows, sport, ask)
+        except PlanLimit as exc:
+            print(f"STOPPED on the plan's limit or login: {exc}. Run it again to go on.", flush=True)
+            return None
+
+    done = cl.together(ask, one, sports)
+    for got in done:
+        if not got or not got[2]:
+            continue
+        sport, cards, rows = got
+        ids = give_ids(sport, [(r["from"], r["tag"], members.get(r["from"], [])) for r in rows], known)
+        doc = {"sport": sport, "made": date.today().isoformat(), "cards": [
+            {"id": ids[r["from"]], "fault": r["fault"], "shots": r["shots"], "words": r["words"], "side": r["side"],
+             "cue": r["cue"], "when": r["when"], "drill": "", "coaches": r["coaches"]} for r in rows]}
+        ids_file.write_text(json.dumps(known, indent=0))
+        (out / f"{sport}.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+        print(f"{sport}: {len(rows)} entries from {len(cards)} cards", flush=True)
+    return 0 if all(done) else 3
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m strokebank.regroove")
+    ap.add_argument("step", choices=("make",))
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--sports", nargs="*", default=list(SPORT_ORDER))
+    ap.add_argument("--per-stroke", type=int, default=30)
+    ap.add_argument("--model", default=OPUS)
+    ap.add_argument("--effort", default="xhigh")
+    ap.add_argument("--workers", type=int, default=4)
+    a = ap.parse_args(argv)
+    return make(a.sports, a.per_stroke, a.out, cl.Asker(a.model, a.effort, a.workers))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
