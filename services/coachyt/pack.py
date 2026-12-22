@@ -62,7 +62,7 @@ def pack_clip(pose: dict, look: dict | None = None) -> tuple[np.ndarray, np.ndar
     order = np.argsort(t, kind="stable")
     p, t = p[order], t[order]
     if look is not None:
-        side = pose["img"][:, JOINTS, :2].astype(float)[ok][order] * np.array([pose["size"][0] / pose["size"][1], 1.0])
+        side = pose["img"][:, JOINTS, :2].astype(float)[ok][order] / pose["size"][1]  # the files hold pixels
         extra = np.nan_to_num(np.c_[side.reshape(len(t), -1), pose["vis"][:, JOINTS].astype(float)[ok][order]])
         n = len(JOINTS)
         look |= {"facing": np.zeros(FRAMES, np.float32), "flat": np.zeros((FRAMES, n, 2), np.float32),
