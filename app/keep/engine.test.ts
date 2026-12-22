@@ -196,6 +196,13 @@ test("signing in on a phone that already has players adds them to the others", a
   for (const d of [phone, other]) assert.deepEqual([d.names, d.store.coach, planOf(d.store, maya.id)!.counts.length], [["Maya", "Priya", "Theo"], "Sam", maya.counts.length + 1]);
 });
 
+test("the rest of our server is told which coach this is, the same one on every device", async () => {
+  assert.equal(await device(world()).e.bearer(), null);
+  const { phone, laptop } = await signedIn();
+  assert.match((await phone.e.bearer())!, /^Bearer [\w-]{43}$/);
+  assert.equal(await laptop.e.bearer(), await phone.e.bearer());
+});
+
 test("made-up players stay on the phone they're on", async () => {
   const w = world();
   const phone = device(w, { plans: samplePlans(NOW, "") });

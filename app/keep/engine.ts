@@ -320,6 +320,13 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
       await addWay(kind, secret, kind === "device" ? LINK_MINUTES : undefined);
       return secretText(secret);
     },
+    /** The `Authorization` header that says which coach this is, for the rest of our own server, or null. Only ever sent to
+     *  our own address: whoever has it can save over the box, though not read it. */
+    async bearer(): Promise<string | null> {
+      const s = await disk.load();
+      return s && !s.making ? `Bearer ${(await keysOf(s.master)).token}` : null;
+    },
+
     ways: async (): Promise<Way[]> => (await mustBe()).ask.ways(),
     dropWay: async (name: string) => void (await (await mustBe()).ask.dropDoor(name)),
 
