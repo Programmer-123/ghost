@@ -287,6 +287,8 @@ export type Route =
   | { to: "count"; id: string; kind: Kind; other: boolean }
   /** Two videos measured on this phone: a player's (`id`), or any two. */
   | { to: "swing"; id?: string }
+  /** Cues while they swing; `setup` = what a coach's link asks for (app/live/setup.ts reads it). */
+  | { to: "live"; setup?: string }
   | { to: "plan" | "counts" | "result" | "join"; code: string };
 
 export function parseRoute(hash: string): Route {
@@ -295,11 +297,14 @@ export function parseRoute(hash: string): Route {
   if (link) return { to: link[1] as "plan" | "counts" | "result", code: link[2] };
   const join = /^team=([\w-]+)$/.exec(h);
   if (join) return { to: "join", code: join[1] };
+  const live = /^live=([\w-]+)$/.exec(h);
+  if (live) return { to: "live", setup: live[1] };
   const [a, b, c, d, e] = h.replace(/^\//, "").split("/");
   if (a === "players") return { to: "players" };
   if (a === "record") return { to: "record" };
   if (a === "film") return { to: "film" };
   if (a === "swing") return { to: "swing" };
+  if (a === "live") return { to: "live" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
   if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };
   if (a === "new") return { to: "new", ...(b ? { from: b } : {}) };

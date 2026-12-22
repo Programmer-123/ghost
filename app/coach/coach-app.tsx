@@ -25,6 +25,7 @@ import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
 import { dropStills, getStill, putStill } from "./stills";
+import { decodeSetup } from "../live/setup";
 import { LOOSE, dropBodies } from "../swing/store";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
 import { askWords, coachName, countMessage, planMessage, shotWords, sportOf, who } from "./words";
@@ -33,6 +34,7 @@ import { askWords, coachName, countMessage, planMessage, shotWords, sportOf, who
 const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: NotLoaded })));
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
+const LiveApp = lazy(() => import("../live/live-app").then((m) => ({ default: m.LiveApp })).catch(() => ({ default: NotLoaded })));
 
 /** The page has been replaced since this phone opened it, or the signal went. */
 function NotLoaded() {
@@ -83,7 +85,7 @@ export function CoachApp() {
   const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
   const teams = teamsOf(store);
   const any = store.plans.length + teams.length > 0;
-  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && any;
+  const nav = route.to !== "plan" && route.to !== "result" && route.to !== "join" && !(route.to === "live" && route.setup) && any;
   const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
   const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
 
@@ -91,6 +93,10 @@ export function CoachApp() {
     if (hash === null || route.to === "counts") return "code" in route && !opened ? <BadLink /> : null;
     if (route.to === "plan") return opened ? <Practice plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
+    if (route.to === "live") {
+      const setup = route.setup ? decodeSetup(route.setup) : undefined;
+      return setup === null ? <BadLink /> : <Suspense><LiveApp key={hash} linked={setup} /></Suspense>;
+    }
     if (route.to === "swing" && !route.id) {
       return (
         <Suspense>
