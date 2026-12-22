@@ -156,7 +156,7 @@ function Steps({ kit }: { kit: Kit }) {
     ["Camera", `Normal video with the sound on, not slow motion, which stretches the sound ${BRAND} listens to.`],
     ["Hold it", several ? "Tripods, a bag, a fence or a friend's hand. Any mix will do." : "Lean it on a bag, or give it to a friend. It doesn't need a tripod."],
     ...(kit.watch ? ([["Watch", "On your hitting wrist. Start it recording before the first ball, in the Sensor Logger app."]] as [string, string][]) : []),
-    ["Record", several ? `Start every phone, whenever you like, and leave them all running. ${BRAND} lines them up by the sound of the ball.` : `Start it and leave it running until you've finished. ${BRAND} finds each ball by its sound.`],
+    ["Record", several ? `Start every phone, whenever you like, and leave them all running. ${BRAND} lines them up by the sound of the hits.` : `Start it and leave it running until you've finished. ${BRAND} finds each hit by its sound.`],
     ...(several ? ([["After", "Send every video to one phone. AirDrop is quickest, and WhatsApp works too."]] as [string, string][]) : []),
   ];
   return (
@@ -191,6 +191,13 @@ function Watch() {
   );
 }
 
+/** How far to trust the listening, in the sports where it misses more. The counts behind these are in the README. */
+const HEARD: Record<Sport, string> = {
+  squash: "",
+  tennis: ` ${BRAND} misses more hits in tennis than in squash. You can add any it doesn't hear.`,
+  golf: ` ${BRAND} hears most drives, but only about half of putts, so tap your putts instead of filming them. You can add any hit it misses.`,
+  other: " Finding hits by sound has only been tried on squash, tennis and golf. If it misses some, you can add them.",
+};
 function Gets({ kit, sport }: { kit: Kit; sport: Sport }) {
   const rows: [boolean, string][] = [
     [true, "Your hits found by their sound, ready to mark In or Out"],
@@ -210,7 +217,7 @@ function Gets({ kit, sport }: { kit: Kit; sport: Sport }) {
           </li>
         ))}
       </ul>
-      <p className="text-[14px] leading-relaxed text-(--soft)">You decide what went in. {BRAND} doesn&apos;t follow the ball or measure its speed.{sport !== "squash" && " Finding hits by sound has only been tested on squash so far. If it misses some, you can add them."}</p>
+      <p className="text-[14px] leading-relaxed text-(--soft)">You decide what went in. {BRAND} doesn&apos;t follow the ball or measure its speed.{HEARD[sport]}</p>
     </section>
   );
 }

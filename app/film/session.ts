@@ -11,8 +11,9 @@ import { lineUpWatch, onClip, onTake, paired, sortTakes, type LineUp, type Place
 import { asHeard, type Watch } from "./watch";
 
 /** Two shots are at least this far apart, s: a ball has to come back before it can be hit again. */
-const APART: Record<Sport, number> = { squash: 1.1, tennis: 1.5, golf: 4, other: 1.1 };
-export const findingFor = (sport: Sport, reach: number = REACH.usual): Finding => ({ apart: APART[sport], reach });
+const APART: Record<Sport, number> = { squash: 1.1, tennis: 1.5, golf: 3, other: 1.1 };
+/** In golf a sound also has to start and stop like a struck ball. Tennis was tried too and lost a hit, so it doesn't. */
+export const findingFor = (sport: Sport, reach: number = REACH.usual): Finding => ({ apart: APART[sport], reach, struck: sport === "golf" });
 
 export type Mark = "in" | "out" | "not";
 /** Kept by clip and by that clip's own time, so finding more shots or adding a phone never moves an answer. */
@@ -119,6 +120,12 @@ export function answer(marks: readonly Marked[], takes: readonly Take[], shot: P
 
 export type ByHand = { clip: number; with: number; shift: number };
 export type Added = { clip: number; t: number };
+/** One more added by hand. Placed where there is one already, it takes that one's place, so a ball is never counted twice. */
+export function addOne(added: readonly Added[], takes: readonly Take[], one: Added): Added[] {
+  const at = (x: Added) => takes.flatMap((t, take) => t.clips.filter((p) => p.clip === x.clip).map((p) => ({ take, t: onTake(p, x.t) })))[0];
+  const here = at(one);
+  return [...added.filter((x) => { const there = at(x); return !there || !here || there.take !== here.take || Math.abs(there.t - here.t) > NEAR_S; }), one];
+}
 /** What the player has said about their clips. */
 export type Said = { marks: Marked[]; added: Added[]; byHand: ByHand[] };
 export const NOTHING: Said = { marks: [], added: [], byHand: [] };

@@ -76,10 +76,10 @@ export async function clips(root, engine) {
   };
   const [film, body] = await Promise.all([
     make("three-balls", [1.5, 5.4, 9.5], 12, ["-f", "lavfi", "-i", "testsrc=size=320x240:rate=30"]),
-    // One hit near the start, so there are few frames to read: the tracker takes seconds a frame without a graphics
-    // chip. The page measures nothing unless the player's hand is moving fast until the hit, so the picture is turned
-    // round on the player's own hips for a tenth of a second and back just before it, which moves the hand across them.
-    make("a-swing", [0.5], 2, ["-loop", "1", "-framerate", "30", "-i", path.join(root, "public/coach/example-swing.jpg")], "crop=1000:912:70:0,hflip=enable='between(t,0.36,0.44)'"),
+    // One hit near the start and 15 pictures a second, the fewest the body check reads: the tracker takes seconds a picture
+    // without a graphics chip. The page measures nothing unless the player's hand moves fast until the hit, so the picture
+    // is turned round on the player's own hips for two pictures and back just before it, which moves the hand across them.
+    make("a-swing-15", [0.5], 2, ["-loop", "1", "-framerate", "15", "-i", path.join(root, "public/coach/example-swing.jpg")], "crop=1000:912:70:0,hflip=enable='between(t,0.3,0.45)'"),
   ]);
   return { film, body };
 }

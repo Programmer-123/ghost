@@ -8,10 +8,11 @@ import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { BRAND } from "../coach/brand";
 import { LinkButton, RowLink } from "../coach/bits";
-import { TEST_BALLS, encode, type Store } from "../coach/plan";
+import { TEST_BALLS, type Plan, type Store } from "../coach/plan";
 import { capital, coachName, shotWords } from "../coach/words";
 import { HEADING, LEAD, TITLE, WRAP } from "./look";
 import { KEPT_HREF, pageHref, type PageId } from "./pages";
+import { pickUps } from "./pick-up";
 import { Pages, Send } from "./share";
 import { Try } from "./try-it";
 
@@ -32,16 +33,23 @@ const ASKED: [q: string, a: string, more?: string | null][] = [
   ["What do I need?", "A phone. A second phone or an Apple Watch adds more, but you can start without either."],
 ];
 
-/** A player's own plans on this phone, so the plain address takes them back to it. */
-export function PickUp({ mine }: { mine: Store }) {
-  const plans = mine.plans.filter((p) => !p.ended).slice(-3).reverse();
-  if (plans.length === 0) return null;
+/** What this phone already has: a coach's players, and a player's own plans. */
+export function PickUp({ mine, seen, waiting = null }: { mine: Store; /** The plan opened last. */ seen: Plan | null; /** How many players need this coach. Null on a phone that isn't a coach's. */ waiting?: number | null }) {
+  const plans = pickUps(mine, seen);
+  if (plans.length === 0 && waiting === null) return null;
+  const row = "min-h-14! py-2.5!";
   return (
     <section aria-label="Pick up where you left off" className={cn(WRAP, "pt-2 pb-4")}>
       <div className="flex flex-col">
-        {plans.map((p) => (
-          // Without the counts: this phone has them, and a link that holds them says the coach has been sent them.
-          <RowLink key={p.id} href={`#plan=${encode({ ...p, counts: [] })}`} className="min-h-14! py-2.5!">
+        {waiting !== null && (
+          <RowLink href="#/players" className={row}>
+            <span className="text-[16px]">
+              Your players {waiting > 0 && <span className="text-(--soft)">{waiting === 1 ? "1 needs you" : `${waiting} need you`}</span>}
+            </span>
+          </RowLink>
+        )}
+        {plans.map(({ plan: p, href }) => (
+          <RowLink key={p.id} href={href} className={row}>
             <span className="text-[16px]">
               {capital(shotWords(p))} <span className="text-(--soft)">from {p.team ? p.team.name : coachName(p)}</span>
             </span>
@@ -55,10 +63,10 @@ export function PickUp({ mine }: { mine: Store }) {
 const TRY = "try";
 export const toTry = () => document.getElementById(TRY)?.scrollIntoView({ block: "start" });
 
-export function Front({ mine }: { mine: Store }) {
+export function Front({ mine, seen, waiting }: { mine: Store; seen: Plan | null; waiting: number | null }) {
   return (
     <div className="flex flex-col">
-      <PickUp mine={mine} />
+      <PickUp mine={mine} seen={seen} waiting={waiting} />
       <div className={cn(WRAP, "grid grid-cols-[minmax(0,1fr)] gap-10 pt-5 pb-16 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.08fr_1fr] lg:items-center lg:gap-20 lg:py-8")}>
         <section className="flex min-w-0 flex-col gap-5 lg:gap-7">
           <h1 className={TITLE}>Is your practice working?</h1>
@@ -79,7 +87,7 @@ export function Front({ mine }: { mine: Store }) {
             ))}
           </nav>
         </section>
-        <div id={TRY} className="mx-auto w-full max-w-[560px] scroll-mt-3 lg:mr-0 lg:w-[min(100%,calc((100svh-420px)*1.2))] lg:min-w-[440px]">
+        <div id={TRY} className="mx-auto w-full max-w-[560px] lg:mr-0 lg:w-[min(100%,calc((100svh-420px)*1.2))] lg:min-w-[440px]">
           <Try
             after={
               <div className="grid grid-cols-3 gap-2">

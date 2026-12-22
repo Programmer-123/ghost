@@ -6,21 +6,23 @@
 // them. It says what moved. It never says the change made the count go up, or that the fix made the change.
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Video, X } from "lucide-react";
+import { Video, X } from "lucide-react";
 import { Segment, Segments, Summary as Disclosure, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
+import { Back } from "../coach/menu";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
-import { BONES, bodyOf, lineUp, shownOf, type Body } from "./body";
-import { refusedWords } from "./contact";
-import { FEWEST, compare, show, showBy, wordFor, type Change } from "./compare";
 import { useWakeLock } from "../ghost/target/on-court";
+import { BONES, DRAWN, asksWay, bodyOf, lineUp, numberOf, readBefore, shownOf, withWay, type Body } from "./body";
+import { FEWEST, NOT_ALIKE, WHY_NOT_CALLED, compare, moved, notAlike, show, wordFor, type Change } from "./compare";
+import { refusedWords } from "./contact";
 import { DOWNLOAD_MB, isReady } from "./files";
-import { ENOUGH, METRICS, NEVER, WHY, metric, type Hand, type Pose } from "./measure";
+import { ENOUGH, METRICS, NEVER, metric, whyNot, type Hand, type MetricId, type Pose, type Summary, type Told } from "./measure";
+import { LOOSE, cutShort, dropBodies, getBody, markReading, putBody, type Kept, type Side } from "./store";
+import { tiltOf } from "./tilt";
 import { ClipError, Stopped, closeTracker, readClip, type Clip, type Step } from "./tracker";
 import { TROUBLE } from "./trouble";
-import { LOOSE, cutShort, dropBodies, getBody, markReading, putBody, type Kept, type Side } from "./store";
 
 const DISPLAY = "ghost-swing-display";
 const COLOUR: Record<Side, string> = { before: YOU_COLOUR, after: GHOST_COLOUR };
@@ -48,8 +50,9 @@ type Props = {
   children?: ReactNode;
 };
 
-/** The two counts as words, and whether they moved by more than luck usually gives (`verdict` in plan.ts). */
-export type Counts = { before: string; after: string; moved: boolean };
+/** The two counts as words, whether they moved by more than luck usually gives (`verdict` in plan.ts), and when the second
+ *  was counted, ms since 1970. */
+export type Counts = { before: string; after: string; moved: boolean; at: number };
 
 export function SwingCheck({ id, hand: known, title, back, counts, children }: Props) {
   const [hand, setHand] = useState<Hand>(known ?? "right");
@@ -90,9 +93,7 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-8 px-(--ghost-gutter) pt-2 pb-14">
       <header className="flex flex-col gap-3">
-        <a href={back.href} className="ghost-inlineLink self-start">
-          <ArrowLeft aria-hidden className="size-4" /> {back.label}
-        </a>
+        <Back href={back.href}>{back.label}</Back>
         <h1 className={cn(DISPLAY, "text-[clamp(34px,9.4vw,56px)] leading-none text-balance")}>{title}</h1>
         <p className="flex flex-wrap items-center gap-2 text-[14px] leading-relaxed text-(--soft)">
           <TestingTag /> Checked on one player and a research set so far, not yet on a real phone.
@@ -109,7 +110,7 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
         )}
       </header>
 
-      {both && <Changes before={both.before.body} after={both.after.body} counts={counts ?? null} />}
+      {both && <Changes before={both.before} after={both.after} counts={counts ?? null} />}
 
       <DownloadNote reads={reads} />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 md:grid-cols-2 md:gap-x-14">
@@ -179,7 +180,7 @@ function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
     onReading(true);
     setTrouble(null);
     setStep(null);
-    const measure = (c: Clip, poses: Pose[]): Body => ({ ...bodyOf(poses, c.hits, hand, c.aspect, c.fps, c.byHand), refused: c.refused });
+    const measure = (c: Clip, poses: Pose[]): Body => bodyOf(poses, c.hits, hand, c.aspect, c.fps, c.byHand, Date.now(), c.refused);
     try {
       const clip = await readClip(file, setStep, { hand, stop: mine.signal, draw: (c) => (c.heldBack ? null : (measure(c, c.poses).shown?.t ?? c.hits[0])) });
       if (clip.heldBack) throw new ClipError("others");
@@ -207,7 +208,7 @@ function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
         {kept && <Label>{swingsWords(kept.body)}</Label>}
       </div>
       <input ref={input} id={inputId} type="file" accept="video/*" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => void open(e.target.files?.[0])} />
-      {kept && !busy && <Swing kept={kept} side={side} />}
+      {kept && !busy && <Swing kept={kept} side={side} onTold={(told) => onKept({ ...kept, body: withWay(kept.body, told) })} />}
       {!busy && refused && <p className="text-[15px] leading-relaxed text-(--soft)">{refused}</p>}
       {kept && !busy && !!kept.left && (
         <p className="text-[15px] leading-relaxed text-(--soft)">
@@ -222,9 +223,10 @@ function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
       )}
       {!kept && !busy && (
         <p className="text-[15px] leading-relaxed text-(--soft)">
-          {side === "before" ? "Their video from before the fix." : "Their video since."} Film about ten swings from the side, at normal speed and not in slow motion. Up to {12} hits are measured.
+          {side === "before" ? "Their video from before the fix." : "Their video since, filmed from the same spot as the first."} Film about ten swings from the side, at normal speed and not in slow motion. Up to {12} hits are measured.
         </p>
       )}
+      {kept && !busy && !kept.body.view && kept.body.swings.length > 0 && <p className="text-[15px] leading-relaxed text-(--soft)">Open this video again to compare it. It was read before the page checked where a video was filmed from.</p>}
       {trouble && (
         <p role="alert" className="text-[15px] leading-relaxed text-destructive">
           {trouble}
@@ -245,13 +247,27 @@ function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
 
 const swingsWords = (b: Body) => (b.byHand ? "1 swing" : `${b.swings.length} ${b.swings.length === 1 ? "swing" : "swings"}`);
 
+const FILM_IT = "Film from the side, so the hit goes across the picture, with the whole body in it and in good light.";
+
+/** The numbers a video doesn't have, each with its reason. */
+const Unread = ({ them }: { them: readonly Summary[] }) =>
+  them.map((s) => (
+    <div key={s.id} className="flex flex-col gap-1 border-b py-2.5 text-[15px]">
+      <dt className="text-(--soft)">{metric(s.id).name}</dt>
+      <dd className="text-[13.5px] leading-relaxed text-muted-foreground">Not shown: {whyNot(s.id, s.why ?? "unseen")}.</dd>
+    </div>
+  ));
+
 /** The frame the numbers sit closest to, with the body drawn on it, and the clip's numbers. */
-function Swing({ kept, side }: { kept: Kept; side: Side }) {
+function Swing({ kept, side, onTold }: { kept: Kept; side: Side; onTold: (told: Told) => void }) {
   const url = useMemo(() => URL.createObjectURL(kept.frame), [kept.frame]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   const { body } = kept;
   const shown = shownOf(body);
-  const noWay = body.swings.filter((s) => !s.forward).length > body.swings.length / 2;
+  // What couldn't be read, and why. While the page is still asking which way they were hitting, the question says it.
+  const missing = METRICS.flatMap((m) => numberOf(body, m.id) ?? []).filter((s) => s.middle === null && s.why && !(s.why === "way" && !body.told && asksWay(body)));
+  // Too few swings for a clip's number: each swing's own is shown, and nothing is compared.
+  const few = body.swings.length < ENOUGH.swings ? body.summary.filter((s) => s.values.length && METRICS.some((m) => m.id === s.id)) : [];
   return (
     <div className="flex flex-col gap-4">
       <figure className="relative border">
@@ -261,12 +277,13 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
           <svg aria-hidden viewBox={`0 0 ${body.aspect} 1`} preserveAspectRatio="none" className="absolute inset-0 size-full">
             {BONES.map(([a, b]) => {
               const p = body.shown!.points;
-              if (p[a].v < 0.3 || p[b].v < 0.3) return null;
+              if (p[a].v < DRAWN || p[b].v < DRAWN) return null;
               return <line key={`${a}-${b}`} x1={p[a].x * body.aspect} y1={p[a].y} x2={p[b].x * body.aspect} y2={p[b].y} stroke={COLOUR[side]} strokeWidth={0.004} strokeLinecap="round" />;
             })}
           </svg>
         )}
       </figure>
+      {asksWay(body) && <WhichWay told={body.told} onTold={onTold} />}
       {shown.length ? (
         <dl className="flex flex-col">
           {shown.map((s) => (
@@ -278,53 +295,108 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
               </dd>
             </div>
           ))}
+          <Unread them={missing} />
+          <AsSeen ids={shown.map((s) => s.id)} className="pt-3" />
         </dl>
+      ) : few.length ? (
+        <div className="flex flex-col gap-3">
+          <dl className="flex flex-col">
+            {few.map((s) => (
+              <div key={s.id} className="flex items-baseline justify-between gap-4 border-b py-2.5 text-[15px]">
+                <dt className="text-(--soft)">{metric(s.id).name}</dt>
+                <dd className={cn(mono.value, "shrink-0")}>{s.values.map((v) => show(s.id, v)).join(" · ")}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-[14px] leading-relaxed text-(--soft)">{body.swings.length === 1 ? "One swing, as it was read." : "Each swing, as it was read."} It takes at least {ENOUGH.swings} swings for a video&apos;s number, and {FEWEST} in each video to call a change.</p>
+        </div>
+      ) : body.swings.length >= ENOUGH.swings && missing.length ? (
+        <div className="flex flex-col gap-3">
+          <dl className="flex flex-col">
+            <Unread them={missing} />
+          </dl>
+          {/* Only what a better video would fix is put down to the filming. */}
+          {missing.some((s) => s.why === "unseen" || s.why === "plane" || s.why === "view" || s.why === "wobble") && <p className="text-[15px] leading-relaxed text-(--soft)">{FILM_IT}</p>}
+        </div>
       ) : (
         <p className="text-[15px] leading-relaxed text-(--soft)">
           {body.swings.length < ENOUGH.swings
             ? `Too few swings to give a number: ${body.swings.length} could be read. It takes ${ENOUGH.swings}, and at least ${FEWEST} in each video to call a change. About ten is right.`
-            : noWay
-              ? "It couldn't tell which way they were hitting in most of these swings, so the front leg and the lean aren't given. Filming may be fine: backhands are often read this way for now."
-              : "Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light."}
+            : `Nothing could be read clearly from this video. ${FILM_IT}`}
         </p>
       )}
     </div>
   );
 }
 
-// ---- the two together -----------------------------------------------------------------------------------------------
-
-function Changes(props: { before: Body; after: Body; counts: Counts | null }) {
-  // The front leg and the hitting arm depend on the hand, so the same clip read both ways looks like a change.
-  if (props.before.hand !== props.after.hand)
-    return (
-      <section className="ghost-hud p-6 sm:p-10" aria-label="What changed">
-        <p className="text-[17px] leading-relaxed text-pretty">One video was read as right-handed and the other as left-handed, so they can&apos;t be compared. Choose the hand they play with, then open both videos again.</p>
-      </section>
-    );
-  const old = (["before", "after"] as const).filter((side) => !props[side].refused);
-  if (old.length)
-    return (
-      <section className="ghost-hud p-6 sm:p-10" aria-label="What changed">
-        <p className="text-[17px] leading-relaxed text-pretty">
-          {old.length === 2 ? "Both videos were" : `The ${old[0]} video was`} read before the page could tell the racket&apos;s sound from the ball hitting the wall, so {old.length === 2 ? "their" : "its"} swings may have been measured too late. Open {old.length === 2 ? "both" : "it"} again to compare the two.
-        </p>
-      </section>
-    );
-  return <Compared {...props} />;
+const WAYS: readonly [Told, string][] = [["left", "Left"], ["right", "Right"], ["neither", "Towards or away from the camera"]];
+/** Asked when the pictures don't show it plainly. It says which leg is in front, so only the knee hangs on it. */
+function WhichWay({ told, onTold }: { told?: Told; onTold: (told: Told) => void }) {
+  return (
+    <div className="flex flex-col gap-3 border p-4">
+      <p className="text-[15px] leading-relaxed">Which way were they hitting?</p>
+      {/* Left and right side by side, and the long answer on a row of its own. */}
+      <Segments aria-label="Which way they were hitting" className="flex-wrap [&>*]:flex-1 [&>:last-child]:-mt-px [&>:last-child]:ml-0! [&>:last-child]:basis-full">
+        {WAYS.map(([way, words]) => (
+          <Segment key={way} pressed={told === way} onClick={() => onTold(way)} className="py-2 text-center whitespace-normal!">
+            {words}
+          </Segment>
+        ))}
+      </Segments>
+      <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+        {told ? "Your answer is used for every swing in this video. Tap another to change it." : "Left or right as you see it in this picture. The page couldn't tell, and it needs it to know which leg is in front, for the knee."}
+      </p>
+    </div>
+  );
 }
 
-function Compared({ before, after, counts }: { before: Body; after: Body; counts: Counts | null }) {
-  const changes = useMemo(() => compare(before.summary, after.summary), [before, after]);
+/** What the numbers are and aren't, beside them. */
+function AsSeen({ ids, className }: { ids: readonly MetricId[]; className?: string }) {
+  if (!ids.length) return null;
+  return (
+    <p className={cn("text-[13.5px] leading-relaxed text-muted-foreground", className)}>
+      As this camera sees {ids.length > 1 ? "them" : "it"}, for comparing two videos filmed from the same spot. {ids.includes("knee") && "The knee is a coarse number, and usually reads a little straighter than it really is."}
+    </p>
+  );
+}
+
+// ---- the two together -----------------------------------------------------------------------------------------------
+
+/** Degrees the scene is turned in the second video against the first, clockwise +, from what is behind the player. Null when that can't be told, undefined while it's being worked out. */
+function useTilt(before: Kept, after: Kept): number | null | undefined {
+  const [found, setFound] = useState<{ before: Kept; after: Kept; tilt: number | null } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const tell = (tilt: number | null) => live && setFound({ before, after, tilt });
+    void tiltOf(before, after).then(tell);
+    return () => {
+      live = false;
+    };
+  }, [before, after]);
+  return found?.before === before && found.after === after ? found.tilt : undefined;
+}
+
+function Changes({ before: b, after: a, counts }: { before: Kept; after: Kept; counts: Counts | null }) {
+  const tilt = useTilt(b, a);
+  // Held for the moment it takes, so a change never shows up on a page that had just said there was none.
+  return tilt === undefined ? <p role="status" className="ghost-hud p-6 text-[15px] text-(--soft) sm:p-10">Comparing the two videos</p> : <Compared before={b.body} after={a.body} tilt={tilt} counts={counts} />;
+}
+
+function Compared({ before, after, tilt, counts }: { before: Body; after: Body; tilt: number | null; counts: Counts | null }) {
+  const changes = useMemo(() => compare(before, after, tilt), [before, after, tilt]);
+  // Filmed from different places, say: the numbers are shown and nothing is compared, not even the two drawings.
+  const unlike = notAlike(before, after);
   const real = changes.filter((c) => c.real);
   const quiet = changes.filter((c) => !c.real);
   const missing = METRICS.filter((m) => !changes.some((c) => c.id === m.id));
   const swings = Math.min(before.swings.length, after.swings.length);
-  const few = swings < ENOUGH.swings || (changes.length > 0 && changes.every((c) => c.few));
+  // The video stays when another re-test is counted, so the count beside it can be from a later visit.
+  const newer = counts !== null && readBefore(after, counts.at);
+  const few = swings < ENOUGH.swings || (changes.length > 0 && changes.every((c) => c.why === "few"));
   return (
     <section className="ghost-hud flex flex-col gap-8 p-6 sm:p-10" aria-label="What changed">
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-14">
-        <LinedUp before={before} after={after} />
+      <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-8", !unlike && "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-14")}>
+        {!unlike && <LinedUp before={before} after={after} tilt={tilt ?? 0} />}
         <div className="flex flex-col gap-6">
           <div className="flex flex-wrap items-center gap-3">
             <Label>What changed at the hit</Label>
@@ -335,10 +407,11 @@ function Compared({ before, after, counts }: { before: Body; after: Body; counts
               {real.slice(0, 3).map((c) => (
                 <BigChange key={c.id} c={c} />
               ))}
+              <AsSeen ids={real.slice(0, 3).map((c) => c.id)} />
             </ul>
           ) : (
             <p className="text-[17px] leading-relaxed text-pretty">
-              {few ? "Too few swings to say what changed." : !changes.length ? "Nothing could be read in both videos." : "Nothing changed by enough to be sure of."}
+              {unlike ? NOT_ALIKE[unlike] : few ? "Too few swings to say what changed." : changes.length ? "Nothing changed by enough to be sure of." : "No number could be read in both videos, so there's nothing to compare."}
             </p>
           )}
           {counts && (
@@ -348,25 +421,25 @@ function Compared({ before, after, counts }: { before: Body; after: Body; counts
                 <span style={{ color: YOU_COLOUR }}>{counts.before}</span> → <span style={{ color: GHOST_COLOUR }}>{counts.after}</span>
               </p>
               <p className="text-[14px] leading-relaxed text-(--soft)">
-                {!real.length ? "The count is from your taps; the swing numbers are from the videos." : counts.moved ? "The swing changed and so did the count. That's worth showing them, but it doesn't prove one caused the other." : "The swing changed. The count hasn't clearly moved."}
+                {newer ? "This count is newer than the after video, so the two don't belong together. Open their newest video below to compare." : !real.length ? "The count is from your taps; the swing numbers are from the videos." : counts.moved ? "The swing changed and so did the count. That's worth showing them, but it doesn't prove one caused the other." : "The swing changed. The count hasn't clearly moved."}
               </p>
             </div>
           )}
-          {few && <p className="text-[14px] leading-relaxed text-(--soft)">Each video needs at least {FEWEST} swings that can be read before a change is called, because swings differ from each other anyway. Film about ten each time.</p>}
+          {few && !unlike && <p className="text-[14px] leading-relaxed text-(--soft)">Each video needs at least {FEWEST} swings that can be read before a change is called, because swings differ from each other anyway. Film about ten each time.</p>}
         </div>
       </div>
       <details className="border-t">
         <Disclosure>Every number, both videos</Disclosure>
         <div className="flex flex-col pb-2">
           {[...real.slice(3), ...quiet].map((c) => (
-            <Row key={c.id} c={c} />
+            <Row key={c.id} c={c} compared={!unlike && c.why !== "tilt"} />
           ))}
           {missing.map((m) => {
-            const why = after.summary.find((s) => s.id === m.id)?.why ?? before.summary.find((s) => s.id === m.id)?.why ?? "unseen";
+            const why = numberOf(after, m.id)?.why ?? numberOf(before, m.id)?.why ?? "unseen";
             return (
               <div key={m.id} className="flex flex-col gap-1 border-b py-3 text-[15px]">
                 <span>{m.name}</span>
-                <span className="text-[13.5px] leading-relaxed text-muted-foreground">Not shown: {m.id === "ready" ? WHY[why] : `the ${partOf(m.id)} ${WHY[why]}`}.</span>
+                <span className="text-[13.5px] leading-relaxed text-muted-foreground">Not shown: {unlike === "old" ? "one of these videos was read by an older version of the page" : swings < ENOUGH.swings ? `it takes at least ${ENOUGH.swings} swings in each video` : whyNot(m.id, why)}.</span>
               </div>
             );
           })}
@@ -375,8 +448,6 @@ function Compared({ before, after, counts }: { before: Body; after: Body; counts
     </section>
   );
 }
-
-const partOf = (id: string) => ({ knee: "front leg", elbow: "hitting arm", armAway: "hitting arm", lean: "body", ahead: "hand and front foot", ready: "hand" })[id] ?? "body";
 
 function BigChange({ c }: { c: Change }) {
   const m = metric(c.id);
@@ -391,27 +462,39 @@ function BigChange({ c }: { c: Change }) {
         </span>
         <span className="text-[16px]">{wordFor(c)}</span>
       </span>
+      <Tipped c={c} />
     </li>
   );
 }
 
-function Row({ c }: { c: Change }) {
+/** Says so when a number isn't quite the one under the second video, because the phone's tip was taken off it. */
+function Tipped({ c }: { c: Change }) {
+  const by = Math.round(Math.abs(c.tilt ?? 0));
+  return by ? <span className="text-[13.5px] text-muted-foreground">corrected for the phone, which was tipped {by}° between the two videos</span> : null;
+}
+
+function Row({ c, compared }: { c: Change; compared: boolean }) {
   return (
     <div className="flex items-baseline justify-between gap-4 border-b py-3 text-[15px]">
       <span className="flex flex-col">
         <span>{metric(c.id).name}</span>
-        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : c.few ? "too few swings to call" : "too small a change to call"}</span>
+        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : WHY_NOT_CALLED[c.why ?? "small"]}</span>
+        <Tipped c={c} />
       </span>
       <span className={cn(mono.value, "shrink-0 text-right")}>
-        {show(c.id, c.before)} → {show(c.id, c.after)} <span className="text-muted-foreground">({showBy(c.id, c.by)})</span>
+        {show(c.id, c.before)} {compared ? "→" : "and"} {show(c.id, c.after)}
+        {compared && <span className="text-muted-foreground"> ({moved(c)})</span>}
       </span>
     </div>
   );
 }
 
 /** The two bodies at the hit, hips on top of each other and the same size, facing the same way. */
-function LinedUp({ before, after }: { before: Body; after: Body }) {
-  const bodies = ([["before", before], ["after", after]] as const).flatMap(([side, b]) => (b.shown ? [{ side, pts: lineUp(b.shown.points, b.aspect, b.shown.forward) }] : []));
+function LinedUp({ before, after, tilt }: { before: Body; after: Body; tilt: number }) {
+  // Turned to face right only when both videos show which way that is. They see the player from the same place, so as
+  // filmed they face the same way anyway.
+  const told = [before, after].every((b) => b.shown?.forward);
+  const bodies = ([["before", before], ["after", after]] as const).flatMap(([side, b]) => (b.shown ? [{ side, pts: lineUp(b.shown.points, b.aspect, told ? b.shown.forward : 0, side === "after" ? tilt : 0) }] : []));
   if (!bodies.length) return null;
   const all = bodies.flatMap((b) => b.pts.filter((_, i) => BONES.some(([x, y]) => x === i || y === i)));
   const pad = 0.4;
@@ -422,7 +505,7 @@ function LinedUp({ before, after }: { before: Body; after: Body }) {
       <svg role="img" aria-label="The two swings at the hit, laid over each other: before in orange, after in cyan" viewBox={`${minX} ${-maxY} ${maxX - minX} ${maxY - minY}`} className="aspect-4/5 w-full border">
         {bodies.map(({ side, pts }) =>
           // A part the tracker couldn't see at the hit isn't drawn, rather than drawn where it guessed.
-          BONES.filter(([a, b]) => pts[a].v >= 0.3 && pts[b].v >= 0.3).map(([a, b]) => (
+          BONES.filter(([a, b]) => pts[a].v >= DRAWN && pts[b].v >= DRAWN).map(([a, b]) => (
             <line key={`${side}-${a}-${b}`} x1={pts[a].x} y1={-pts[a].y} x2={pts[b].x} y2={-pts[b].y} stroke={COLOUR[side]} strokeWidth={0.016} strokeLinecap="round" opacity={side === "before" ? 0.9 : 1} />
           )),
         )}
@@ -430,7 +513,7 @@ function LinedUp({ before, after }: { before: Body; after: Body }) {
       <figcaption className="flex flex-wrap gap-x-5 gap-y-1 text-[13.5px] text-(--soft)">
         <span><span style={{ color: YOU_COLOUR }}>—</span> before</span>
         <span><span style={{ color: GHOST_COLOUR }}>—</span> after</span>
-        <span>At the hit, hips lined up, same size, facing right. Parts the tracker couldn&apos;t see aren&apos;t drawn.</span>
+        <span>At the hit, hips lined up, same size{told ? ", facing right" : ""}. Parts the tracker couldn&apos;t see aren&apos;t drawn.</span>
       </figcaption>
     </figure>
   );
@@ -441,9 +524,11 @@ function HowItWorks() {
     <details className="border-t">
       <Disclosure>How this is measured</Disclosure>
       <div className="flex max-w-[68ch] flex-col gap-3 pb-4 text-[15px] leading-relaxed text-(--soft)">
-        <p>Each hit is found by its sound. A body tracker made by Google runs on this phone and finds the joints in the pictures round each one. Nothing is uploaded.</p>
-        <p>A number is only read where both body parts it joins face across the camera, and it holds still either side of the hit. Each video&apos;s number is the middle of its swings, and a change is only called when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
-        <p>Lean is measured against the edge of the picture, so keep the phone level, and the same way up in both videos. Have only the player in the picture: with somebody else there, the tracker can follow the wrong person.</p>
+        <p>Each hit is found by its sound, and the player&apos;s hand shows which sound was the racket and not the ball on the wall. A body tracker made by Google runs on this phone and finds the joints in the pictures round each one. Nothing is uploaded.</p>
+        <p>A knee is only read where the thigh and the shin both lie across the picture, near enough, and it holds still either side of the hit. It is the bend as this camera sees it, not the true angle: a leg turned a little towards the camera looks straighter than it is. Which leg is in front comes from the way the hit goes across the picture. When the pictures don&apos;t show it plainly the page asks you, and when the hit goes towards or away from the camera there is no knee number. Each video&apos;s number is the middle of its swings, and a change is only called with at least {FEWEST} readable swings in each video, and when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
+        <p>Two videos are only compared when both see the player from about the same angle, judged by how their shoulders and hips face the camera. The same swing filmed from further round gives different numbers.</p>
+        <p>Body lean is how far the shoulders are from straight above the hips in the picture, whichever way. From the side that is mostly leaning into the shot, and from behind mostly bending over the ball: one camera can&apos;t split the two. It is measured against the edge of the picture, so keep the phone level, and the same way up in both videos. What&apos;s behind the player shows how far the phone was tipped between the two, and that is taken off the second video before the two are compared. When it can&apos;t be told, the lean must change by {metric("bodyLean").floor}° before it&apos;s called, instead of {metric("bodyLean").level}°.</p>
+        <p>Have only the player in the picture: with somebody else there, the tracker can follow the wrong person.</p>
         <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. Other numbers, like where the ball was met, how far the elbow was from the body and how early the racket hand got up, are left out until they&apos;ve been checked properly on real videos.</p>
         <p>Early version: checked on one squash player&apos;s filmed forehands and a public set of tennis players&apos; swings, not yet against a lab. Treat it as a second pair of eyes, not the final word.</p>
       </div>
