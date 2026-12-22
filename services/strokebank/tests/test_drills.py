@@ -4,6 +4,7 @@ faked everywhere."""
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -279,11 +280,31 @@ def test_links_name_only_drills_that_exist_and_the_audit_is_blind(bank, monkeypa
     drills.link(ask)
     assert stroke == "straight forehand drive"
     assert json.loads((bank / "cue_drills.json").read_text()) == {"c1": [fit[2]["id"], fit[0]["id"]]}
-    drills.audit(4, ask)
+    drills.audit(4, ask, ["squash"])
     res = json.loads((bank / "drills_audit.json").read_text())
     assert res["drill"] == {"from this video": {"taught": 2}, "from another video": {"taught": 2}}
     assert res["link"]["linked wins"] + res["link"]["random wins"] == 1
-    assert not any(w in t for t in asked for w in ("another video", "linked", "random"))
+    assert not any(w in t for t in asked for w in ("another video", "linked", "random")) and not res["called wrong"]
+
+
+def test_the_audit_lists_what_it_finds_wrong_and_does_not_check_links_older_than_the_book(bank, monkeypatch):
+    read_bank(bank)
+    (bank / "cue_drills.json").write_text('{"c1": ["gone"]}')
+    os.utime(bank / "cue_drills.json", (1, 1))
+    drills.build(["squash"], library(monkeypatch, bank, join=False))
+    monkeypatch.setattr(cl, "load_cards", lambda for_player: pytest.fail("the links are old"))
+
+    def ask(system, text, out):
+        n = text.count("--- item ")
+        return out(items=[{"item": i, "answer": "taught_but_wrong" if i else "taught"} for i in range(n)])
+
+    assert drills.audit(4, ask, ["tennis"]) == 0
+    assert json.loads((bank / "drills_audit.json").read_text())["drill"] == {}  # only the sports asked for
+    drills.audit(4, ask, ["squash"])
+    res = json.loads((bank / "drills_audit.json").read_text())
+    assert "run link first" in res["link"]
+    assert len(res["called wrong"]) == res["drill"]["from this video"].get("taught_but_wrong", 0) > 0
+    assert all(w["drill"] and w["video"].startswith("Title: ") for w in res["called wrong"])
 
 
 def test_cues_out_leaves_out_moments_already_judged(bank, monkeypatch):
@@ -318,7 +339,7 @@ def test_a_long_list_is_cut_so_that_the_same_drill_from_many_coaches_meets(bank,
     seen = []
 
     def ask(system, text, out):
-        seen.append([next(k for k in kinds if k in line) for line in text.splitlines() if any(k in line for k in kinds)])
+        seen.append([k for line in text.splitlines() for k in kinds if k in line][::2])
         return out(cards=[])
 
     rows = [{**drill(steps=f"{kinds[i % 3]}. Way {i}", name=kinds[i % 3], fault=f"fault {i}").model_dump(),

@@ -319,10 +319,11 @@ def link(ask: Callable) -> int:
 
 
 # ---------------------------------------------------------------- 4 audit
-def audit(n: int, ask: Callable) -> int:
-    """Two blind checks. Claude is not told which items are real, or that some are not."""
+def audit(n: int, ask: Callable, sports: list[str]) -> int:
+    """Two blind checks. Claude is not told which items are real, or that some are not. The drills it finds wrong are
+    listed in drills_audit.json."""
     rng, vs = random.Random(0), videos()
-    rows = [d for d in drill_rows() if d["video"] in vs]
+    rows = [d for d in drill_rows() if d["video"] in vs and d["sport"] in sports]
     items = []
     for i, d in enumerate(rng.sample(rows, min(n, len(rows)))):
         src = d
@@ -337,13 +338,17 @@ def audit(n: int, ask: Callable) -> int:
         more = " ".join(f"{k.capitalize()}: {d[k]}" for k in EXTRAS if d[k])
         items.append(("from this video" if d is src else "from another video",
                       f"Title: {v['title']}\nCaptions: {near}\nDrill: {say_drill(own_card(d))} {more}"))
-    res = {"drill": asked(items, 4, TAUGHT_SYSTEM, TaughtAnswers, ask)}
-    path, pairs = WORK / "cue_drills.json", []
-    links = json.loads(path.read_text()) if path.exists() else {}
+    said = asked(items, 4, TAUGHT_SYSTEM, TaughtAnswers, ask)
+    res = {"sports": sports, "drill": tally(said),
+           "called wrong": [{"answer": a, "video": x.split("\n")[0], "drill": x.split("\nDrill: ")[-1]}
+                            for kind, x, a in said if kind == "from this video" and a != "taught"]}
+    path, book, pairs = WORK / "cue_drills.json", WORK / "drillbook_all.json", []
+    fresh = path.exists() and book.exists() and path.stat().st_mtime >= book.stat().st_mtime
+    links = json.loads(path.read_text()) if fresh else {}
     for _, _, cues, ds in choices(ask) if links else []:
         by = {d["id"]: d for d in ds}
         pairs += [(c, by[ok[0]], [d for d in ds if d["id"] not in ok]) for c in cues
-                  if (ok := links.get(c["id"])) and ok[0] in by]
+                  if c["sport"] in sports and (ok := links.get(c["id"])) and ok[0] in by]
     items = []
     for c, best, others in rng.sample(pairs, min(n, len(pairs))):
         if others:
@@ -352,28 +357,34 @@ def audit(n: int, ask: Callable) -> int:
             items.append(("linked is A" if first else "linked is B",
                           f"Sport: {c['sport']}. Fix: {say_cue(c)}\nA: {say_drill(ab[not first])}\n"
                           f"B: {say_drill(ab[first])}"))
-    got = asked(items, 10, CHOICE_SYSTEM, Choices, ask)
+    got = tally(asked(items, 10, CHOICE_SYSTEM, Choices, ask))
     a, b = got.get("linked is A", {}), got.get("linked is B", {})
     res["link"] = {"linked wins": a.get("A", 0) + b.get("B", 0), "random wins": a.get("B", 0) + b.get("A", 0),
                    **{k: a.get(k, 0) + b.get(k, 0) for k in ("both", "neither")}}
+    if not fresh:
+        res["link"] = "not checked: the drills were built after the links, so run link first"
     put(WORK / "drills_audit.json", json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
     return 0
 
 
-def asked(items: list[tuple[str, str]], size: int, system: str, out: type[BaseModel], ask: Callable) -> dict[str, dict]:
-    """{what the item really is: {answer: how often}}, asked in shuffled groups."""
+def asked(items: list[tuple[str, str]], size: int, system: str, out: type[BaseModel], ask: Callable) -> list[tuple]:
+    """(what the item really is, its text, the answer), asked in shuffled groups."""
     random.Random(1).shuffle(items)
-    got: dict[str, Counter] = defaultdict(Counter)
 
     def one(part: list) -> list:
         text = "\n\n".join(f"--- item {i} ---\n{x}" for i, (_, x) in enumerate(part))
         first = {a.item: a.answer for a in reversed(ask(system, text, out).items)}
-        return [(kind, first[i]) for i, (kind, _) in enumerate(part) if i in first]
+        return [(kind, x, first[i]) for i, (kind, x) in enumerate(part) if i in first]
 
-    for pairs in cl.together(ask, one, cl.chunks(items, size)) if items else []:
-        for kind, answer in pairs:
-            got[kind][answer] += 1
+    return [a for part in cl.together(ask, one, cl.chunks(items, size)) for a in part] if items else []
+
+
+def tally(said: list[tuple]) -> dict[str, dict]:
+    """{what the item really is: {answer: how often}}"""
+    got: dict[str, Counter] = defaultdict(Counter)
+    for kind, _, answer in said:
+        got[kind][answer] += 1
     return {k: dict(v) for k, v in got.items()}
 
 
@@ -426,7 +437,8 @@ def main(argv: list[str] | None = None) -> int:
         return approve(a.ids, a.by) if a.ids and a.by else ap.error("approve needs drill ids and --by NAME")
     ask = cl.Asker(a.model, a.effort or "xhigh", a.workers, "drills_cache.jsonl")
     try:
-        return build(a.sports, ask) if a.step == "build" else link(ask) if a.step == "link" else audit(a.n, ask)
+        return build(a.sports, ask) if a.step == "build" else link(ask) if a.step == "link" else audit(
+            a.n, ask, a.sports)
     except PlanLimit as exc:
         print(f"STOPPED on the plan's limit or login: {exc}. Every answer so far is kept; run it again to go on.")
         return 3
