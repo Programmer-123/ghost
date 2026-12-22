@@ -22,10 +22,10 @@ test("a coach's link says where the counts go, and an older page can still read 
   const before = JSON.parse(Buffer.from(encode(maya), "base64url").toString()) as unknown[];
   assert.deepEqual(asked.slice(0, before.length), before, "everything an older page reads is where it was");
   assert.ok(code.length - encode(maya).length <= 48);
-  // One with a team, a practice step and a count taken out holds all four.
-  const all: Plan = { ...link, team: { id: "team0001", name: "First team" }, practice: { at: NOW, step: 2 }, out: [{ at: NOW, kind: "practice" }] };
+  // One with a team, a practice step, a count taken out and the coach's own details holds all five.
+  const all: Plan = { ...link, team: { id: "team0001", name: "First team" }, practice: { at: NOW, step: 2 }, out: [{ at: NOW, kind: "practice" }], by: { phone: "447700900123" } };
   assert.deepEqual(decode(encode(all)), decode(encode({ ...all, news: 3 })));
-  assert.deepEqual([decode(encode(all))!.post, decode(encode(all))!.practice?.step, decode(encode(all))!.out?.length], [HERE, 2, 1]);
+  assert.deepEqual([decode(encode(all))!.post, decode(encode(all))!.practice?.step, decode(encode(all))!.out?.length, decode(encode(all))!.by?.phone], [HERE, 2, 1, "447700900123"]);
 });
 
 test("nobody else's address stays in a link, and a made-up player's has none", () => {

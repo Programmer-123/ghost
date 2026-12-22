@@ -63,10 +63,43 @@ test("a removed player who is added back stays", () => {
 });
 
 test("an earlier day adds what has gone since, and changes nothing that is here", () => {
-  const now = { coach: "Sam", plans: [raw({ ...theo, cue: "Now" })], teams: [], gone: [maya.id] };
+  const now = { ...EMPTY_BOOK, coach: "Sam", plans: [raw({ ...theo, cue: "Now" })], teams: [], gone: [maya.id] };
   const got = broughtBack(now, book([maya, plus({ ...theo, cue: "Then" }, count(1))]));
   assert.deepEqual([got.plans.map((p) => [p.player, p.cue]), got.gone], [[["Theo", "Now"], ["Maya", maya.cue]], []]);
   assert.equal((got.plans[0].counts as unknown[]).length, theo.counts.length + 1);
+});
+
+test("the coach's own details: what each device changed stays, and what one took off is off both", () => {
+  const was = book([maya], { by: { line: "Coach", phone: "447700900123", book: "https://a.example/x" } });
+  const got = together(was, book([maya], { by: { line: "Head coach", phone: "447700900123", book: "https://a.example/x" } }), book([maya], { by: { line: "Coach", phone: "447700900456" } }));
+  assert.deepEqual(got.by, { line: "Head coach", phone: "447700900456" });
+  const joined = together(null, book([], { coach: "", by: { line: "Mine", phone: "447700900123" } }), book([maya], { by: { line: "Saved" } }), { joining: true });
+  assert.deepEqual([joined.coach, joined.by], ["Sam", { line: "Saved", phone: "447700900123" }]);
+  const gone = together(was, book([maya], { coach: "" }), was);
+  assert.deepEqual([gone.coach, gone.by, gone.was], ["", {}, []]);
+});
+
+test("a name the coach went by is remembered, so their players' links still come to them", () => {
+  const sam = book([maya]);
+  const named = (coach: string, was: string[]) => book([maya], { coach, was });
+  assert.deepEqual(together(sam, sam, named("Coach Sam", ["Sam"])).was, ["Sam"]);
+  // Another name on each at once: this device's stands, and the other's is still theirs.
+  const got = together(sam, named("Samuel", ["Sam"]), named("Coach Sam", ["Sam"]));
+  assert.deepEqual([got.coach, got.was], ["Samuel", ["Sam", "Coach Sam"]]);
+  // A phone that had players under another name signs in.
+  const met = together(null, named("S. Lee", []), sam, { joining: true });
+  assert.deepEqual([met.coach, met.was], ["Sam", ["S. Lee"]]);
+  assert.deepEqual(together(null, named("sam", []), sam, { joining: true }).was, []);
+});
+
+test("an earlier day brings back players, and not a number the coach has taken off", () => {
+  const got = broughtBack(book([theo], { coach: "" }), book([maya], { by: { phone: "447700900123" }, was: ["Sammy"] }));
+  assert.deepEqual([got.coach, got.by, got.was, got.plans.length], ["", {}, [], 2]);
+});
+
+test("the coach's own photo needs no player, and a picture of somebody who isn't there goes", () => {
+  const pics = { "m:me:photo": "a".repeat(22), [`s:${maya.id}:before`]: "b".repeat(22), "s:nobody1:before": "c".repeat(22) };
+  assert.deepEqual(Object.keys(together(null, book([maya], { pics }), EMPTY_BOOK).pics), ["m:me:photo", `s:${maya.id}:before`]);
 });
 
 test("a player added on each device: both there", () => {
@@ -177,13 +210,13 @@ test("the browser's own store: made-up players never leave it, and the set being
   assert.deepEqual([left.open, left.held], [null, undefined]);
   assert.equal(readLocal(null), null);
   assert.equal(readLocal("not json"), null);
-  assert.deepEqual(readLocal('{"coach":"","plans":[],"open":null}'), { coach: "", plans: [], teams: [], gone: [] });
+  assert.deepEqual(readLocal('{"coach":"","plans":[],"open":null}'), { coach: "", by: {}, was: [], plans: [], teams: [], gone: [] });
 });
 
 test("a book is checked as it comes out of its lock", () => {
   assert.equal(readBoxed(null), null);
   assert.equal(readBoxed({ plans: [] }), null);
-  assert.deepEqual(readBoxed({ v: 1, n: 3, coach: 5, plans: [{ id: "a" }, { id: "a" }, 7, null], pics: { x: "no", y: "p".repeat(22) } }), { v: 1, n: 3, coach: "", plans: [{ id: "a" }], teams: [], gone: [], pics: { y: "p".repeat(22) } });
+  assert.deepEqual(readBoxed({ v: 1, n: 3, coach: 5, plans: [{ id: "a" }, { id: "a" }, 7, null], pics: { x: "no", y: "p".repeat(22) } }), { v: 1, n: 3, coach: "", by: {}, was: [], plans: [{ id: "a" }], teams: [], gone: [], pics: { y: "p".repeat(22) } });
 });
 
 test("a thousand devices' worth of random changes: every device ends up the same", () => {

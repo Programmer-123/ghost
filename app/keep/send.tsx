@@ -56,7 +56,7 @@ async function post(p: Plan, ready?: Letter): Promise<void> {
 }
 
 /** Does this plan's coach get its counts by themselves? */
-export const goes = (p: Plan): p is Plan & { post: string } => POSTING && Boolean(p.post) && !p.sample;
+export const goes = (p: Plan): p is Plan & { post: string } => POSTING && Boolean(p.post) && !p.sample && !p.solo;
 
 const useCount = (p: Plan, link: Plan): number | null => {
   const [posted] = usePosted();
@@ -116,7 +116,7 @@ export const SendIt: typeof Finished | typeof Nothing = process.env.COACH_POST =
 
 const AGAIN_MS = 30_000;
 /** On the player's page: how their last count is getting on, and the message for when it can't go. */
-function OnItsWay({ plan, link, coach, message, after }: { plan: Plan; /** The plan as it came. */ link: Plan; coach: string; message: string; /** What they do next. */ after?: string }) {
+function OnItsWay({ plan, link, coach, message, to, after }: { plan: Plan; /** The plan as it came. */ link: Plan; coach: string; message: string; /** Their coach's number, when they gave it. */ to?: string; /** What they do next. */ after?: string }) {
   const [posted] = usePosted();
   const how = useSyncExternalStore(watch, () => going.get(plan.id), () => undefined);
   const left = unsent(plan, link, posted);
@@ -163,12 +163,12 @@ function OnItsWay({ plan, link, coach, message, after }: { plan: Plan; /** The p
           <Send aria-hidden /> Send my count
         </Button>
       )}
-      {(stuck || (sent && how.away)) && <SendBox text={message} label={sent ? `Tell ${coach}` : "Send my count"} quiet={due} />}
+      {(stuck || (sent && how.away)) && <SendBox text={message} label={sent ? `Tell ${coach}` : "Send my count"} quiet={due} to={to} />}
       {sent && !how.away && (
         <details>
           <Summary>Send it as a message too</Summary>
           <div className="pt-3">
-            <SendBox text={message} label="Send my count" quiet />
+            <SendBox text={message} label="Send my count" quiet to={to} />
           </div>
         </details>
       )}

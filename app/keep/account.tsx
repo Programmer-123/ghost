@@ -15,7 +15,7 @@ import { Back } from "../coach/menu";
 import { sendFile } from "../coach/picture";
 import { DAY_MS, EMPTY_STORE, parseStore, type Store } from "../coach/plan";
 import { qrOf } from "../coach/qr";
-import { dropStills } from "../coach/stills";
+import { dropPhoto, dropStills } from "../coach/stills";
 import { Code } from "../coach/team";
 import { go, swap, useCanShare, usePlayers } from "../coach/use-page";
 import { day } from "../coach/words";
@@ -47,13 +47,13 @@ function wordsFor(e: unknown): string {
   return tappedWords(why ?? (navigator.onLine ? "later" : "offline"));
 }
 
-/** Marks <html> with data-hold, so a newer release waits instead of reloading this away (site/offline/page.ts): a key
+/** Marks <html> with data-only-here, so a newer release waits instead of reloading this away (site/offline/page.ts): a key
  *  that is shown once, or a passkey made and not used yet, is only on this page. */
 let holding = 0;
 function useHold(on: boolean) {
   useEffect(() => {
     if (!on) return;
-    const count = (by: number) => document.documentElement.toggleAttribute("data-hold", (holding += by) > 0);
+    const count = (by: number) => document.documentElement.toggleAttribute("data-only-here", (holding += by) > 0);
     count(1);
     return () => void count(-1);
   }, [on]);
@@ -295,7 +295,7 @@ function SignIn({ store, onNew }: { store: Store; /** Saved for the first time, 
 function Status({ store, now }: { store: Store; now: number }) {
   const keep = useKeep();
   const n = real(store);
-  const lines = [keep.trouble && TROUBLE_WORDS[keep.trouble], keep.pictures > 0 && !keep.trouble && `${keep.pictures === 1 ? "1 swing picture is" : `${keep.pictures} swing pictures are`} still on the way.`, keep.shutting && "Your other devices are being shut out. It carries on by itself."].filter(Boolean);
+  const lines = [keep.trouble && TROUBLE_WORDS[keep.trouble], keep.pictures > 0 && !keep.trouble && `${keep.pictures === 1 ? "1 picture is" : `${keep.pictures} pictures are`} still on the way.`, keep.shutting && "Your other devices are being shut out. It carries on by itself."].filter(Boolean);
   return (
     <div role="status" className="flex flex-col gap-2">
       <p className="text-[16.5px] leading-relaxed">
@@ -468,7 +468,7 @@ function Earlier() {
 async function clearHere() {
   const ids = parseStore(usePlayers.raw()).plans.map((p) => p.id);
   usePlayers.put(JSON.stringify(EMPTY_STORE));
-  await Promise.all([dropStills(ids), dropBodies([...ids, LOOSE])]);
+  await Promise.all([dropPhoto(), dropStills(ids), dropBodies([...ids, LOOSE])]);
 }
 
 /** Is this coach paying, by the month or by the year? "No" whenever that can't be known, such as while nothing is sold (site/pay). */

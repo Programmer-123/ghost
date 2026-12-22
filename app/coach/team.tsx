@@ -15,7 +15,7 @@ import { fileOf, sendFile } from "./picture";
 import { Back } from "./menu";
 import { encode, hasTwin, membersOf, peopleIn, sameAim, sortPlans, type Plan, type Store, type Team } from "./plan";
 import { PlayerRow } from "./players";
-import { qrOf, qrPath } from "./qr";
+import { easiest, qrPath } from "./qr";
 import { ENOUGH, headline, totalOf } from "./record";
 import { Slopes } from "./record-page";
 import { useAddress } from "../keep/address";
@@ -36,14 +36,20 @@ export function Code({ squares, label }: { squares: boolean[][]; label: string }
 
 export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; store: Store; now: number; /** The player whose count has just come in. */ from?: string; onDrop: () => void }) {
   const [sure, setSure] = useState(false);
-  const url = useLink()("team", encode(team));
+  const link = useLink();
+  const url = link("team", encode(team));
   const members = useMemo(() => sortPlans(membersOf(store, team.id), now), [store, team.id, now]);
   // How it's going is said about the shot they're on now. The ones before it are on the page of every re-test.
   const onIt = members.filter((p) => sameAim(p.aim, team.aim));
   const counted = peopleIn(onIt);
   const [on, before] = [members.filter((p) => !p.ended), members.filter((p) => p.ended)];
   const total = totalOf(onIt, now);
-  const squares = useMemo(() => qrOf(url), [url]);
+  // A long booking page can make a code too fine to scan, so it goes without one first. The link that's sent has it all.
+  const squares = useMemo(() => {
+    const { by } = team;
+    const less = [by, { phone: by?.phone }, undefined];
+    return easiest(less.map((d) => link("team", encode({ ...team, by: d }))));
+  }, [team, link]);
   const make = useCallback(async () => (squares ? fileOf(await drawPoster(team, squares), `${BRAND_FILE}-${team.team.name.toLowerCase().replace(/\W+/g, "-")}`, false) : null), [team, squares]);
   const poster = usePicture(make);
   const name = team.team.name;

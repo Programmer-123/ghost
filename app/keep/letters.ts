@@ -3,7 +3,7 @@
 // can come from anybody who has a link of the coach's, so it never starts a player the coach hasn't got, unless they
 // joined one of the coach's teams, and never brings back one who was removed. No React, so letters.test.ts can run it.
 
-import { LIMITS, decode, gained, membersOf, merge, planOf, takeIn, teamsOf, wasRemoved, type Store } from "../coach/plan";
+import { LIMITS, decode, gained, membersOf, merge, planOf, takeIn, teamsOf, unsigned, wasRemoved, type Store } from "../coach/plan";
 
 /** One team's link can be on a noticeboard. More people than this, and the coach adds them from their messages. */
 export const TEAM_MOST = 200;
@@ -16,7 +16,7 @@ export function takeLetters(was: Store, letters: readonly string[]): { store: St
   let store = was;
   const keep = letters.map((words) => {
     const p = decode(words);
-    if (!p || p.sample || wasRemoved(store, p)) return false;
+    if (!p || p.sample || p.solo || wasRemoved(store, p)) return false;
     const known = planOf(store, p.id);
     if (!known) {
       if (!p.team || !p.player || !teamsOf(store).some((t) => t.id === p.team!.id)) return true;
@@ -27,5 +27,5 @@ export function takeLetters(was: Store, letters: readonly string[]): { store: St
     if (more) store = takeIn(store, { ...next, news: (known?.news ?? 0) + more });
     return false;
   });
-  return { store, keep };
+  return { store: store === was ? was : unsigned(store), keep };
 }

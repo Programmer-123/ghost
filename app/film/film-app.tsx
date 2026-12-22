@@ -2,7 +2,7 @@
 
 // Counting a practice from video: any number of phones, with or without a watch. The player says what they have, films,
 // chooses the clips, and then goes through their balls one at a time, tapping In or Out while every angle plays
-// together. Everything happens in this browser. No clip, sound or answer is sent anywhere.
+// together. Where the sound can't be trusted they mark them as the video plays instead. Everything happens in this browser. No clip, sound or answer is sent anywhere.
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Trash2, Video, Watch as WatchIcon, X } from "lucide-react";
@@ -17,6 +17,7 @@ import type { Sport } from "../coach/words";
 import { YOU_COLOUR } from "../ghost/colours";
 import { storedHook, useWakeLock } from "../ghost/target/on-court";
 import { Angles, clipName, type Seen, type Zooms } from "./angles";
+import { AsItPlays } from "./by-hand";
 import { REACH } from "./hits";
 import { KIT_KEY, KitScreen, parseKit, type Court } from "./kit";
 import { onClip, paired, type Take } from "./line-up";
@@ -24,7 +25,7 @@ import { listen, type Listened } from "./listen";
 import { foundWords, harder, hits, maybeMissed, parseEars, reachFor, remember, wasAsked, type More } from "./missed";
 import { FindMoment } from "./moment";
 import { ResultScreen } from "./result";
-import { NOTHING, addOne, answer, anglesAt, findingFor, guess, keep, lettersOf, parseKept, recall, shotsOf, takesOf, without, wornFor, type Added, type Clip, type Mark, type Said, type Shot } from "./session";
+import { NOTHING, addOne, answer, anglesAt, findingFor, guess, isOwn, keep, lettersOf, markPlaying, ownOf, parseKept, recall, shotsOf, takeBack, takesOf, without, wornFor, type Added, type Clip, type Mark, type Said, type Shot, type Tap } from "./session";
 import { openWatch, type Watch } from "./watch";
 
 const useKit = storedHook(KIT_KEY, parseKit);
@@ -32,7 +33,7 @@ const useKept = storedHook(FILM_KEY, parseKept);
 const useEars = storedHook(EARS_KEY, parseEars);
 
 type Item = { id: number; file: File; state: "waiting" | "listening" | "done"; clip: Clip; why: Listened["why"] };
-type Step = "kit" | "clips" | "balls" | "result";
+type Step = "kit" | "clips" | "balls" | "playing" | "result";
 type Where = Pick<Shot, "take" | "t">;
 /** A file this browser can't show. `film` when it is one all the same, in a kind this browser lacks, as an iPhone's is on some laptops. */
 type NotShown = { name: string; film: boolean };
@@ -98,7 +99,7 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
   const left = useRef(false);
   const ids = useRef(0);
   const listening = items.some((i) => i.state !== "done");
-  useWakeLock(listening || step === "balls");
+  useWakeLock(listening || step === "balls" || step === "playing");
 
   useEffect(() => {
     left.current = false;
@@ -115,24 +116,24 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
   const felt = watch && watch !== "reading" ? watch.read : null;
   const worn = useMemo(() => (felt && !listening ? wornFor(felt, takes, clips) : []), [felt, listening, takes, clips]);
   const byWatch = useMemo(() => new Set(worn.map((w) => w.take)), [worn]);
-  const shots = useMemo(() => shotsOf({ takes, clips, finding: findingFor(sport, reach), marks: said.marks, added: said.added, worn }), [takes, clips, sport, reach, said, worn]);
+  const shots = useMemo(() => shotsOf({ takes, clips, finding: findingFor(sport, reach), marks: said.marks, added: said.added, tapped: said.tapped, worn }), [takes, clips, sport, reach, said, worn]);
 
   const sizes = items.map((i) => i.file.size);
   const say = (next: Said) => {
     setSaid(next);
     setKept(keep(kept, sizes, next));
   };
-  /** Kept with the clips, so hits marked after listening harder are there again next time, and nobody is asked twice. */
+  /** Kept with the clips, so hits marked after listening harder are there again next time. `asked` = whether there were more has been settled. */
   const listenAt = (r: number, asked: boolean) => {
     setReach(r);
     setEars(remember(ears, sizes, { reach: r, asked }));
   };
   const listenHarder = () => {
-    const more = harder({ takes, clips, marks: said.marks, added: said.added, worn }, sport, reach);
-    listenAt(more?.reach ?? reach, true);
+    const more = harder({ takes, clips, marks: said.marks, added: said.added, tapped: said.tapped, worn }, sport, reach);
+    listenAt(more?.reach ?? reach, more === null);
     return more;
   };
-  const show = (next: "balls" | "result", why: Sent | null = null) => {
+  const show = (next: "balls" | "playing" | "result", why: Sent | null = null) => {
     setSent(why);
     setStep(next);
   };
@@ -182,7 +183,7 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
       put([...already, ...more]);
       setShut([]);
       setReach(reachFor(ears, fresh.map((f) => f.size), already.length ? reach : null));
-      setSaid((s) => ({ ...s, marks: [...s.marks, ...before.flatMap((b) => b.marks)], added: [...s.added, ...before.flatMap((b) => b.added)] }));
+      setSaid((s) => ({ ...s, marks: [...s.marks, ...before.flatMap((b) => b.marks)], added: [...s.added, ...before.flatMap((b) => b.added)], tapped: [...s.tapped, ...before.flatMap((b) => b.tapped)] }));
       queue.current.push(...more);
       void work();
     }
@@ -202,26 +203,41 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
 
   const files = items.map((i) => i.file);
   const film = { takes, clips, files, shots };
-  if (step === "balls") return <Balls film={film} question={question} said={said} onSay={say} reach={reach} onSofter={() => listenAt(reach - REACH.step, false)} onHarder={listenHarder} felt={byWatch} sent={sent} onClose={() => setStep("clips")} onEnd={() => show("result")} />;
-  const missed = maybeMissed({ takes, clips, shots, felt: byWatch }, (c) => wasAsked(ears, sizes[c]));
+  /** The player marked these while they watched, so that's what there is to go back to. */
+  const own = ownOf(said);
+  const byThem = takes.length > 0 && takes.every((t) => isOwn(t, own));
+  const tapped = (tap: Tap, mark: "in" | "out") => {
+    const next = markPlaying(said, takes, shots, sport, tap, mark);
+    say(next.said);
+    return next.ball;
+  };
+  const back = () => show(byThem ? "playing" : "balls");
+  if (step === "playing")
+    return (
+      <Over wide title="Mark them as it plays." onClose={() => setStep("clips")}>
+        <AsItPlays film={film} question={question} sport={sport} from={carryOn(film, own)} onMark={tapped} onTakeBack={(s) => say(takeBack(said, takes, s))} onDone={() => show("result")} />
+      </Over>
+    );
+  if (step === "balls") return <Balls film={film} question={question} said={said} onSay={say} reach={reach} onSofter={() => listenAt(reach - REACH.step, false)} onHarder={listenHarder} felt={byWatch} sent={sent} onClose={() => setStep("clips")} onEnd={() => show("result")} onPlaying={() => show("playing")} />;
+  const missed = maybeMissed({ takes, clips, shots, felt: byWatch, own }, (c) => wasAsked(ears, sizes[c]));
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-6 px-(--ghost-gutter)">
       <div className="flex min-h-11 items-center justify-between gap-4">
-        <Button type="button" variant="ghost" onClick={step === "kit" ? onLeave : step === "clips" ? () => setStep("kit") : () => show("balls")} className="px-0!">
+        <Button type="button" variant="ghost" onClick={step === "kit" ? onLeave : step === "clips" ? () => setStep("kit") : back} className="px-0!">
           <ArrowLeft aria-hidden /> Back
         </Button>
         {shot && <Label className="truncate">{shot.words}</Label>}
       </div>
       <div className="flex-1 pb-10">
         {step === "kit" && <KitScreen sport={sport} court={shot?.court} onSport={shot ? undefined : setSport} kit={kit} onKit={setKit} />}
-        {step === "clips" && <Clips items={items} shut={shut} takes={takes} shots={shots} share={share} kitWatch={kit.watch} watch={watch} felt={byWatch} listening={listening} onAdd={add} onDrop={drop} onDropWatch={() => setWatch(null)} onMatch={(byHand) => setSaid({ ...said, byHand: [...said.byHand.filter((h) => h.clip !== byHand.clip), byHand] })} />}
+        {step === "clips" && <Clips items={items} shut={shut} takes={takes} shots={shots} own={own} byThem={byThem} onPlaying={() => show("playing")} share={share} kitWatch={kit.watch} watch={watch} felt={byWatch} listening={listening} onAdd={add} onDrop={drop} onDropWatch={() => setWatch(null)} onMatch={(byHand) => setSaid({ ...said, byHand: [...said.byHand.filter((h) => h.clip !== byHand.clip), byHand] })} />}
         {step === "result" && (
           <ResultScreen
             film={film}
             goal={goal ?? null}
             most={most}
             onUse={onUse}
-            onBack={() => show("balls")}
+            onBack={back}
             missed={missed}
             onHarder={() => {
               const more = listenHarder();
@@ -239,9 +255,13 @@ export default function FilmApp({ shot, question = "Did it go in?", goal, most =
             <Button type="button" onClick={() => setStep("clips")} className="h-14 w-full text-[12px]! sm:max-w-sm">
               I&apos;ve filmed it
             </Button>
+          ) : listening ? (
+            <Button type="button" disabled className="h-14 w-full text-[12px]! sm:max-w-sm">
+              Listening for hits
+            </Button>
           ) : (
-            <Button type="button" disabled={listening} onClick={() => show("balls")} className="h-14 w-full text-[12px]! sm:max-w-sm">
-              {listening ? "Listening for hits" : shots.length ? `Go through ${hits(shots.length)}` : "Mark them by hand"}
+            <Button type="button" onClick={() => show(!shots.length ? "playing" : byThem ? "result" : "balls")} className="h-14 w-full text-[12px]! sm:max-w-sm">
+              {!shots.length ? "Mark as it plays" : byThem ? "See the count" : `Go through ${hits(shots.length)}`}
             </Button>
           )}
         </div>
@@ -268,6 +288,10 @@ type ClipsProps = {
   shut: readonly NotShown[];
   takes: readonly Take[];
   shots: readonly Shot[];
+  /** Clips the player marked while they played, and whether that's all of them. */
+  own: readonly number[];
+  byThem: boolean;
+  onPlaying: () => void;
   share: number;
   kitWatch: boolean;
   watch: { name: string; read: Watch | null } | "reading" | null;
@@ -280,7 +304,7 @@ type ClipsProps = {
   onMatch: (m: { clip: number; with: number; shift: number }) => void;
 };
 
-function Clips({ items, shut, takes, shots, share, kitWatch, watch, felt, listening, onAdd, onDrop, onDropWatch, onMatch }: ClipsProps) {
+function Clips({ items, shut, takes, shots, own, byThem, onPlaying, share, kitWatch, watch, felt, listening, onAdd, onDrop, onDropWatch, onMatch }: ClipsProps) {
   const [matching, setMatching] = useState<number | null>(null);
   const done = items.flatMap((i, n) => (i.state === "done" ? [n] : []));
   const ready = takes.map((t, n) => ({ t, n })).filter(({ t }) => t.clips.every((p) => done.includes(p.clip)));
@@ -315,7 +339,7 @@ function Clips({ items, shut, takes, shots, share, kitWatch, watch, felt, listen
               <h2 className="flex flex-wrap items-baseline justify-between gap-3 text-[18px] leading-tight">
                 {t.clips.length === 1 ? "One clip" : `${t.clips.length} clips of the same hits`}
                 <span className={cn(mono.value, "text-[14px]")} style={{ color: found.length ? YOU_COLOUR : undefined }}>
-                  {foundWords(found, felt.has(n))}
+                  {foundWords(found, felt.has(n), isOwn(t, own))}
                 </span>
               </h2>
               <ul className="flex flex-col">
@@ -348,6 +372,19 @@ function Clips({ items, shut, takes, shots, share, kitWatch, watch, felt, listen
         )}
         {items.length > 0 && shut.length > 0 && <Shut files={shut} leftOut />}
       </div>
+
+      {items.length > 0 && !listening && (
+        <section aria-label="Without the sound" className="flex flex-col items-start gap-4 border-t pt-6">
+          <p className="max-w-[34em] text-[15px] leading-relaxed text-pretty text-(--soft)">
+            {byThem ? "You marked these as they played, so nothing here was left to the sound." : !shots.length ? `${items.every((i) => i.why) ? "" : "Too soft to hear, or too loud a place. "}You can still count them: play the video through and tap In or Out as each ball lands.` : `${BRAND} goes by sound, so it can miss soft shots, and a loud hall or the next court adds some that aren't yours. If that looks wrong, play the video through and tap In or Out as each ball lands.`}
+          </p>
+          {shots.length > 0 && (
+            <Button type="button" variant="outline" onClick={onPlaying} className="h-12">
+              {byThem ? "Carry on marking" : "Mark as it plays"}
+            </Button>
+          )}
+        </section>
+      )}
 
       {(kitWatch || watch) && items.length > 0 && (
         <section className="flex flex-col gap-3 border-t pt-6">
@@ -504,10 +541,12 @@ type BallsProps = {
   sent: Sent | null;
   onClose: () => void;
   onEnd: () => void;
+  /** To marking them while the video plays, for when what was heard is no use. */
+  onPlaying: () => void;
 };
 
 /** The balls, one at a time. */
-function Balls({ film, question, said, onSay, reach, onSofter, onHarder, felt, sent, onClose, onEnd }: BallsProps) {
+function Balls({ film, question, said, onSay, reach, onSofter, onHarder, felt, sent, onClose, onEnd, onPlaying }: BallsProps) {
   const { takes, clips, files, shots } = film;
   const [where, setWhere] = useState<Where | null>(sent && "more" in sent ? sent.more.first : null);
   const [zooms, setZooms] = useState<Zooms>({});
@@ -614,9 +653,9 @@ function Balls({ film, question, said, onSay, reach, onSofter, onHarder, felt, s
           <Angles seen={seen} zooms={zooms} onZoom={(c, at) => setZooms({ ...zooms, [c]: at })} first={best} onFirst={(c) => setLiked([...liked.filter((x) => x !== c), c])} />
         ) : (
           <div className="flex flex-1 flex-col justify-center gap-4">
-            <p className="max-w-[34em] text-[16px] leading-relaxed text-(--soft)">{BRAND} listens for the sound of the hit, and didn&apos;t hear any in {files.length === 1 ? "this clip" : "these clips"}. You can still go through {files.length === 1 ? "it" : "them"} and pick out each hit yourself.</p>
-            <Button type="button" onClick={byHand} className="h-14 w-full sm:max-w-sm">
-              <Plus aria-hidden /> Add one myself
+            <p className="max-w-[34em] text-[16px] leading-relaxed text-(--soft)">{BRAND} listens for the sound of the hit, and didn&apos;t hear any in {files.length === 1 ? "this clip" : "these clips"}. You can still mark {files.length === 1 ? "it" : "them"} yourself.</p>
+            <Button type="button" onClick={onPlaying} className="h-14 w-full sm:max-w-sm">
+              Mark as it plays
             </Button>
           </div>
         )}
@@ -660,7 +699,7 @@ function Balls({ film, question, said, onSay, reach, onSofter, onHarder, felt, s
             <details className="border-t">
               <Summary>Hits missing, or too many stops?</Summary>
               <div className="flex flex-col gap-3 pb-3">
-                <p className="text-[14px] leading-relaxed text-(--soft)">{byWatch ? "These are the hits your watch felt." : `${BRAND} stops at loud, sharp sounds. Softer hits need it to listen harder, and then it stops at more things that aren't yours.`}</p>
+                <p className="text-[14px] leading-relaxed text-(--soft)">{byWatch ? "These are the hits your watch felt." : `${BRAND} stops at loud, sharp sounds. Softer hits need it to listen harder, and then it stops at more things that aren't yours. If the place was too loud for that, mark them as it plays instead: you watch it through and tap In or Out.`}</p>
                 <div className="flex flex-wrap gap-2">
                   {!byWatch && (
                     <>
@@ -695,6 +734,9 @@ function Balls({ film, question, said, onSay, reach, onSofter, onHarder, felt, s
                   <Button type="button" variant="outline" onClick={byHand}>
                     <Plus aria-hidden /> Add one myself
                   </Button>
+                  <Button type="button" variant="outline" onClick={onPlaying}>
+                    Mark as it plays
+                  </Button>
                 </div>
               </div>
             </details>
@@ -715,6 +757,15 @@ const newsOf = ({ more }: More) => `${more} more ${more === 1 ? "hit" : "hits"} 
 function startAt({ takes, clips, shots }: BallsProps["film"]): Added {
   const p = shots[0] && anglesAt(takes[shots[0].take], clips, shots[0].t)[0];
   return p ? { clip: p.clip, t: onClip(p, shots[0].t) } : { clip: 0, t: 0 };
+}
+/** Where to start marking as it plays: in the first clip that isn't finished, after the last ball that was marked. */
+function carryOn({ takes, clips, shots }: BallsProps["film"], own: readonly number[]): Added {
+  const on = (i: number) => shots.filter((s) => s.take === i);
+  const next = takes.findIndex((t, i) => !isOwn(t, own) && !(on(i).length && on(i).every((s) => s.mark)));
+  const last = (next < 0 ? shots : on(next)).filter((s) => s.mark === "in" || s.mark === "out").at(-1);
+  if (next >= 0 && !last) return { clip: takes[next].clips[0].clip, t: 0 };
+  const p = last && anglesAt(takes[last.take], clips, last.t)[0];
+  return p ? { clip: p.clip, t: Math.min(onClip(p, last.t) + 1.5, clips[p.clip].seconds) } : { clip: 0, t: 0 };
 }
 /** How far a ball is from a moment. Another take is further than anything in this one. */
 const gap = (s: Where, w: Where) => (s.take === w.take ? 0 : 1e6) + Math.abs(s.t - w.t);

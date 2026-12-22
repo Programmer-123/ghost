@@ -1,7 +1,8 @@
 // The swing pictures a coach has kept: one frame of a player's video, how it is framed and what is drawn on it. They
 // are kept in this browser's own database, and go when the player is removed. Where a browser has no database for the page
-// (some private windows) they last until it is closed. A coach who has signed in has them on their other devices too,
-// locked, which ../keep sees to: what is changed here is only written down for it (touched.ts).
+// (some private windows) they last until it is closed. The coach's own photo is kept beside them. A coach who has signed
+// in has them on their other devices too, locked, which ../keep sees to: what is changed here is only written down for it
+// (touched.ts).
 
 import { noteKept } from "../ghost/saving";
 import type { Mark, Size, View } from "./frame";
@@ -114,3 +115,40 @@ export const dropStill = (id: string, slot: Slot, sent = false): Promise<void> =
 
 /** Everything kept for these players, gone. */
 export const dropStills = (ids: readonly string[]) => Promise.all(ids.flatMap((id) => SLOTS.map((slot) => dropStill(id, slot))));
+
+// ---- the coach's own photo ----------------------------------------------------------------------------------------
+
+/** Where the photo is kept. No player's id is this short. */
+const PHOTO = "me:photo";
+/** Its name on the coach's other devices. */
+export const PHOTO_NAME = `m:${PHOTO}`;
+let unkept: Blob | null = null;
+
+/** The photo or badge as it was cropped: a small square with nothing see-through in it. */
+export const getPhoto = (): Promise<Blob | null> =>
+  inTurn(async () => {
+    const row = unkept ? undefined : await ask<{ image: ArrayBuffer; type: string } | undefined>("readonly", (s) => s.get(PHOTO)).catch(() => undefined);
+    return row ? new Blob([row.image], { type: row.type }) : unkept;
+  });
+
+/** False when this browser isn't keeping it, so it only lasts until the page is closed. */
+export const putPhoto = (photo: Blob, /** It came from another of the coach's devices. */ sent = false): Promise<boolean> =>
+  inTurn(async () => {
+    try {
+      const row = { image: await photo.arrayBuffer(), type: photo.type };
+      await ask("readwrite", (s) => s.put(row, PHOTO));
+      unkept = null;
+    } catch {
+      unkept = photo;
+    }
+    if (!sent) touched(PHOTO_NAME);
+    return noteKept("photo", unkept === null);
+  });
+
+export const dropPhoto = (sent = false): Promise<void> =>
+  inTurn(async () => {
+    unkept = null;
+    noteKept("photo", true);
+    await ask("readwrite", (s) => s.delete(PHOTO)).catch(() => {});
+    if (!sent) touched(PHOTO_NAME);
+  });

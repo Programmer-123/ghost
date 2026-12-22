@@ -1,14 +1,15 @@
 // The coach's players and pictures as they are in this browser, for the sync (engine.ts). What the device remembers of the
 // coach's box, its key with it, is in a database of its own; signing out empties it.
 
-import { jpegOf, readDrawn } from "../coach/copy";
-import { SLOTS, dropStill, getStill, putStill, stillName, type Slot } from "../coach/stills";
+import { PHOTO_TYPES, imageOf, readDrawn } from "../coach/copy";
+import { PHOTO_NAME, SLOTS, dropPhoto, dropStill, getPhoto, getStill, putPhoto, putStill, stillName, type Slot } from "../coach/stills";
 import { parseStore } from "../coach/plan";
 import { readTouched, sign, untouch, wrote } from "../coach/touched";
 import { usePlayers } from "../coach/use-page";
 import { readBody } from "../swing/read-kept";
 import { SIDES, bodyName, dropBody, getBody, putBody, type Side } from "../swing/store";
 import { setAddress } from "./address";
+import { ME } from "./book";
 import { SENT } from "./client";
 import type { Disk, Saved } from "./engine";
 import { takeLetters } from "./letters";
@@ -56,8 +57,12 @@ export const disk: Disk = {
   sign,
   touched: readTouched,
   untouch,
-  pictureKeys: (id) => [...SLOTS.map((slot) => stillName(id, slot)), ...SIDES.map((side) => bodyName(id, side))],
+  pictureKeys: (id) => (id === ME ? [PHOTO_NAME] : [...SLOTS.map((slot) => stillName(id, slot)), ...SIDES.map((side) => bodyName(id, side))]),
   async picture(name) {
+    if (name === PHOTO_NAME) {
+      const photo = await getPhoto();
+      return photo && pack({}, await bytesOf(photo));
+    }
     const [kind, id, part] = partsOf(name);
     if (kind === "s") {
       const still = await getStill(id, part as Slot);
@@ -71,20 +76,22 @@ export const disk: Disk = {
   async putPicture(name, payload, changed = false) {
     const [kind, id, part] = partsOf(name);
     const { about, jpeg } = unpack(payload);
-    const image = jpegOf(jpeg);
+    const image = imageOf(jpeg, name === PHOTO_NAME ? PHOTO_TYPES : undefined);
     const slot = SLOTS.find((s) => s === part);
     const side = SIDES.find((s) => s === part);
     // What another device sent is read as carefully as a file somebody gave them.
     const drawn = kind === "s" ? readDrawn(about) : null;
     const body = kind === "b" ? readBody(about) : null;
-    if (image && slot && drawn) await putStill(id, slot, { ...drawn, image }, !changed);
+    if (image && name === PHOTO_NAME) await putPhoto(image, !changed);
+    else if (image && slot && drawn) await putStill(id, slot, { ...drawn, image }, !changed);
     else if (image && side && body) await putBody(id, side, { body, frame: image }, !changed);
     else throw new Error("not a picture this page can show");
     window.dispatchEvent(new CustomEvent(SENT, { detail: name }));
   },
   async dropPicture(name) {
     const [kind, id, part] = partsOf(name);
-    if (kind === "s") await dropStill(id, part as Slot, true);
+    if (name === PHOTO_NAME) await dropPhoto(true);
+    else if (kind === "s") await dropStill(id, part as Slot, true);
     else await dropBody(id, part as Side, true);
     window.dispatchEvent(new CustomEvent(SENT, { detail: name }));
   },

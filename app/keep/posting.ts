@@ -54,12 +54,12 @@ export const withoutPosted = (posted: Posted, ids: readonly string[]): Posted =>
 
 /** A letter locked and ready to go, so that a phone being put away only has to let go of it. */
 export type Letter = { address: string; slot: string; body: string; plan: Plan };
-/** Every count this phone has for that coach. Something in it has to be due. */
+/** Every count this phone has for that coach, who knows their own details. Something in it has to be due. */
 export async function writeLetter(fetch: Fetch, posted: Posted, p: Plan): Promise<Letter> {
   const address = p.post!;
   const key = await api(fetch, null).postKey(address);
   if ((await addressOf(key)) !== address) throw new Trouble("gone"); // not the coach's own key, so nobody gets it
-  return { address, slot: posted[p.id].slot, body: await lockLetter(key, encode({ ...p, post: undefined })), plan: p };
+  return { address, slot: posted[p.id].slot, body: await lockLetter(key, encode({ ...p, post: undefined, by: undefined })), plan: p };
 }
 /** `away` = the coach hasn't looked for a week or more. */
 export const sendLetter = (fetch: Fetch, l: Letter, last = false): Promise<{ away: boolean }> => api(fetch, null).drop(l.address, l.slot, l.body, last);

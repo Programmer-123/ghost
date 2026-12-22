@@ -11,10 +11,11 @@ import { KEEPING } from "../keep/on";
 import { SIDES, getBody, putBody } from "../swing/store";
 import { LinkButton } from "./bits";
 import { BRAND_FILE } from "./brand";
-import { bring, copyDue, readCopy, writeCopy, type Owned, type OwnedBody } from "./copy";
+import { bring, copyDue, readCopy, sameOwner, writeCopy, type Owned, type OwnedBody } from "./copy";
+import { useApple, useInside } from "../install/phone";
 import { sendFile } from "./picture";
 import type { Store } from "./plan";
-import { SLOTS, getStill, putStill } from "./stills";
+import { SLOTS, getPhoto, getStill, putPhoto, putStill } from "./stills";
 import { go } from "./use-page";
 import { day } from "./words";
 
@@ -41,11 +42,11 @@ async function makeCopy(store: Store): Promise<File> {
     }
   }
   // Plain text, because that is a kind of file every phone will share.
-  return new File([await writeCopy(store, kept, checks)], `${BRAND_FILE}-players-${day(Date.now()).toLowerCase().replace(/\W+/g, "-")}.txt`, { type: "text/plain" });
+  return new File([await writeCopy(store, kept, checks, await getPhoto())], `${BRAND_FILE}-players-${day(Date.now()).toLowerCase().replace(/\W+/g, "-")}.txt`, { type: "text/plain" });
 }
 
 /** Opens a copy, and adds what is in it to this browser. */
-export function BringBack({ onStore }: Pick<Props, "onStore">) {
+export function BringBack({ store, onStore }: Props) {
   const [trouble, setTrouble] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const open = async (file: File | undefined) => {
@@ -54,6 +55,7 @@ export function BringBack({ onStore }: Pick<Props, "onStore">) {
     const some = copy && copy.store.plans.length + (copy.store.teams?.length ?? 0) > 0;
     setTrouble(!some);
     if (!some) return;
+    const own = sameOwner(store, copy.store); // while the page still says whose it was
     // The players first: a picture that belongs to nobody here is one that can go.
     onStore((was) => {
       // In an empty browser the file is the whole of it, so it counts as the last copy.
@@ -62,6 +64,7 @@ export function BringBack({ onStore }: Pick<Props, "onStore">) {
     });
     for (const { id, slot, still } of copy.stills) if (!(await getStill(id, slot))) await putStill(id, slot, still);
     for (const { id, side, kept } of copy.bodies) if (!(await getBody(id, side))) await putBody(id, side, kept);
+    if (copy.photo && own && !(await getPhoto())) await putPhoto(copy.photo);
     go("/players");
   };
   return (
@@ -107,7 +110,9 @@ export function CopyDue({ store, now }: { store: Store; now: number }) {
   );
 }
 
-export function KeepCopy({ store, onStore }: Props) {
+/** `brief` is the button alone, for a screen that has said what it's for. */
+export function KeepCopy({ store, onStore, brief = false }: Props & { brief?: boolean }) {
+  const [inside, apple] = [useInside(), useApple()];
   const [made, setMade] = useState<{ of: Store["plans"]; file: File } | null>(null);
   const [busy, setBusy] = useState(false);
   const signed = useKeep().signed;
@@ -121,6 +126,26 @@ export function KeepCopy({ store, onStore }: Props) {
     await sendFile(f);
     onStore((was) => ({ ...was, copied: Date.now() }));
   };
+  const button = file ? (
+    // Its own tap, because a phone only opens its share sheet straight from one.
+    <Button type="button" onClick={() => void save(file)} className="self-start max-sm:w-full">
+      <Download aria-hidden /> Save {store.plans.length ? people(store.plans.length) : "your team"}
+      {megabytes(file.size)}
+    </Button>
+  ) : (
+    <Button type="button" variant="outline" disabled={busy} onClick={() => void make()} className="self-start max-sm:w-full">
+      <Download aria-hidden /> {busy ? "Making it" : "Make a copy"}
+    </Button>
+  );
+  const last = store.copied && <p className="text-[14px] text-muted-foreground">Last copy: {day(store.copied)}</p>;
+  if (brief) {
+    return (
+      <div className="flex flex-col gap-2.5">
+        {button}
+        {last}
+      </div>
+    );
+  }
   return (
     <section id={SECTION} className="flex flex-col gap-4 border-t pt-7">
       <div className="flex flex-col gap-2">
@@ -128,25 +153,15 @@ export function KeepCopy({ store, onStore }: Props) {
         <p className="max-w-[44em] text-[15px] leading-relaxed text-pretty text-(--soft)">
           {signed
             ? "Your players are saved as you go. A copy is a file of your own as well, that opens without signing in."
-            : "Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven't tapped for a week. Save a copy each week, or to move to another phone or laptop."}{" "}
-          A copy holds their names, counts, swing pictures and body checks, never a video.
+            : `${inside ? `Your players are kept on this phone only${apple ? ", and deleting the icon deletes them" : ""}.` : "Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven't tapped for a week."} Save a copy each week, or to move to another phone or laptop.`}{" "}
+          A copy holds their names, counts, swing pictures and body checks, and your own details and photo, never a video.
         </p>
       </div>
       <div className="flex flex-col gap-2.5 sm:flex-row">
-        {file ? (
-          // Its own tap, because a phone only opens its share sheet straight from one.
-          <Button type="button" onClick={() => void save(file)} className="self-start max-sm:w-full">
-            <Download aria-hidden /> Save {store.plans.length ? people(store.plans.length) : "your team"}
-            {megabytes(file.size)}
-          </Button>
-        ) : (
-          <Button type="button" variant="outline" disabled={busy} onClick={() => void make()} className="self-start max-sm:w-full">
-            <Download aria-hidden /> {busy ? "Making it" : "Make a copy"}
-          </Button>
-        )}
-        <BringBack onStore={onStore} />
+        {button}
+        <BringBack store={store} onStore={onStore} />
       </div>
-      {store.copied && <p className="text-[14px] text-muted-foreground">Last copy: {day(store.copied)}</p>}
+      {last}
     </section>
   );
 }

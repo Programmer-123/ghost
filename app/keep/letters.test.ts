@@ -11,7 +11,7 @@ const count = (min: number, hit = 9): Count => ({ at: NOW + min * 60_000, kind: 
 const list = putPlan({ ...EMPTY_STORE, coach: "Sam" }, maya);
 
 test("a player's counts go in, once, and nothing else of theirs does", () => {
-  const theirs = addCount(addCount({ ...maya, cue: "Something rude", player: "Not Maya", post: "p".repeat(22) }, count(1)), count(2));
+  const theirs = addCount(addCount({ ...maya, cue: "Something rude", player: "Not Maya", post: "p".repeat(22), by: { phone: "447700900123" } }, count(1)), count(2));
   const { store, keep } = takeLetters(list, [encode(theirs)]);
   const now = planOf(store, maya.id)!;
   assert.deepEqual(now, { ...maya, counts: [count(1), count(2)], news: 2 });
@@ -38,9 +38,10 @@ test("somebody this device hasn't heard of waits, for the one that has", () => {
 test("somebody who joined a team is new on its list, with what the team is working on", () => {
   const s: Store = putTeam(list, { ...team, cue: "Finish high" });
   const zoe = addCount({ ...joined({ ...team, cue: "" }, "Zoë", "left"), made: NOW }, { ...count(1), kind: "first" });
-  const { store, keep } = takeLetters(s, [encode(zoe)]);
+  const { store, keep } = takeLetters(s, [encode({ ...zoe, by: { phone: "447700900123" } })]);
   const now = planOf(store, zoe.id)!;
   assert.deepEqual([now.player, now.cue, now.news, now.counts.length], ["Zoë", "Finish high", 1, 1]);
+  assert.equal(now.by, undefined, "the coach's own details are kept in one place, and a letter can't bring others");
   assert.deepEqual(keep, [false]);
   assert.equal(takeLetters(s, [encode({ ...zoe, player: "" })]).store, s, "nobody without a name");
   assert.equal(takeLetters(s, [encode({ ...zoe, team: { id: "team0002", name: "Another" } })]).store, s, "nor from a team that isn't theirs");
@@ -57,7 +58,7 @@ test("a team's link on a noticeboard can't push the coach's own players out", ()
 });
 
 test("junk, and a made-up player's count, are nothing", () => {
-  assert.deepEqual(takeLetters(list, ["", "junk", encode({ ...addCount(maya, count(1)), sample: true })]), { store: list, keep: [false, false, false] });
+  assert.deepEqual(takeLetters(list, ["", "junk", encode({ ...addCount(maya, count(1)), sample: true }), encode({ ...addCount(maya, count(1)), remote: true, noVideo: true, solo: true })]), { store: list, keep: [false, false, false, false] });
 });
 
 test("a plan as full as it gets settles, whatever order the counts come in", () => {

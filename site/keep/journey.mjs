@@ -160,7 +160,7 @@ async function arrives(it, id, n) {
 /** Players on phones of their own, and a coach with two. */
 async function counts() {
   const [court, office] = [await device("the coach's phone"), await device("the coach's laptop", { wide: true, passkeys: false })];
-  await court.put({ ...PLAYERS, plans: PLAYERS.plans.map((p) => (p.player === "Priya" ? { ...p, cue: "", remote: true } : p)), teams: [TEAM] });
+  await court.put({ ...PLAYERS, by: { phone: "447700900123" }, plans: PLAYERS.plans.map((p) => (p.player === "Priya" ? { ...p, cue: "", remote: true } : p)), teams: [TEAM] });
   await court.open("#/account");
   await court.tap("Save my players");
   await court.tap("Not now");
@@ -186,7 +186,7 @@ async function counts() {
   await theo.tap("Send it to Sam");
   await theo.sees("Sent to Sam.");
   await theo.shot("25-theo-sent");
-  for (const secret of ["Theo", "Sam", "player02", "Reach up"]) assert.ok(!Buffer.concat(server.sent.slice(before)).toString("latin1").includes(secret), `the server was sent "${secret}"`);
+  for (const secret of ["Theo", "Sam", "player02", "Reach up", "447700900123"]) assert.ok(!Buffer.concat(server.sent.slice(before)).toString("latin1").includes(secret), `the server was sent "${secret}"`);
   await arrives(court, "player02", 2);
   await court.open("#/players");
   await court.sees("Just in");
@@ -237,6 +237,7 @@ async function counts() {
   await court.sees("Zoë");
   await court.shot("32-on-the-list");
   await court.has("Maya,Priya,Theo,Zoë");
+  assert.equal(await court.page.evaluate(() => JSON.parse(localStorage.getItem("ghost.coach.plans.v1")).plans.some((p) => p.by || p.post)), false, "the coach's own number is kept in one place");
   step("somebody from a team's link is on the captain's list once they've counted");
 
   await court.open("#/p/player03");
@@ -398,6 +399,36 @@ async function saving() {
   await laptop.open("#/p/player02");
   await laptop.sees("Great length on the last ten");
   step("a lesson report is on the laptop too, even when the phone was locked straight after the last word");
+
+  await phone.open("#/details");
+  await phone.page.getByLabel("A line under it").fill("Head coach, Test Club");
+  await phone.page.getByLabel("WhatsApp number").fill("+44 7700 900123");
+  const [badge] = await Promise.all([phone.page.waitForEvent("filechooser"), phone.tap("Choose a picture")]);
+  await badge.setFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer: await readFile(path.join(ROOT, "public/coach/example-swing.jpg")) });
+  await phone.page.getByAltText("Your photo or badge").waitFor();
+  await phone.tap("Save", { exact: true });
+  await laptop.open("#/details"); // open there already, and the photo turns up in it
+  for (let i = 0; i < 25 && !(await laptop.page.getByAltText("Your photo or badge").count()); i += 1) {
+    await laptop.look();
+    await laptop.page.waitForTimeout(200);
+  }
+  await laptop.page.getByAltText("Your photo or badge").waitFor();
+  await laptop.open("#/players");
+  await laptop.open("#/details");
+  assert.equal(await laptop.page.getByLabel("WhatsApp number").inputValue(), "+447700900123");
+  await laptop.sees("saved with your players");
+  await laptop.shot("17-details");
+  await laptop.tap("Take it off");
+  await laptop.tap("Save", { exact: true });
+  await phone.open("#/details");
+  const none = phone.page.getByRole("button", { name: "Choose a picture" }); // and not only a photo that hasn't been read yet
+  for (let i = 0; i < 25 && !(await none.count()); i += 1) {
+    await phone.look();
+    await phone.page.waitForTimeout(200);
+  }
+  assert.equal(await none.count(), 1, "the photo is still on the phone");
+  assert.ok(await phone.page.evaluate(() => localStorage.getItem("ghost.coach.plans.v1").includes("447700900123")));
+  step("the coach's own number and photo are on the laptop too, and the photo goes from both");
 
   server.down = true;
   await phone.open("#/p/player03/edit");

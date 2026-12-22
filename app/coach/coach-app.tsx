@@ -4,18 +4,25 @@
 // count comes in. Two people use it, each on their own phone. The coach's players live in one store and a player's
 // own copy in another, so opening a plan link never fills a player's phone with the coach's side of the page.
 
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Front } from "../front/front";
+import { MyShot } from "../front/my-shot";
 import { pageHref, type PageId } from "../front/pages";
 import { Play } from "../front/play";
 import { Teams } from "../front/teams";
+import { AddScreen } from "../install/add";
+import { AppHome, FromIcon } from "../install/app-home";
+import { iconCode, liveOf } from "../install/carry";
+import { NoSignal } from "../install/no-signal";
+import { useApple, useInside, useSignal } from "../install/phone";
 import { BRAND } from "./brand";
+import { Reach } from "./by";
 import { CountLink } from "./count-link";
 import { Home } from "./home";
 import { Mended } from "./mended";
-import { Header } from "./menu";
+import { Back, Header } from "./menu";
 import { JoinScreen } from "./join";
 import { CountScreen, type Made } from "./count";
 import { DISPLAY, LinkButton, SendBox } from "./bits";
@@ -28,27 +35,34 @@ import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, clock, countOf, decode, dropCount, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, retestsOf, sameAim, stateOf, takeIn, tapped, teamsOf, theirs, verdict, wasRemoved, dropPlayer, FILM_KEY, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFor, retestOf, ballsFor, clock, coached, countOf, decode, dropCount, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, plansOf, putPlan, putTeam, refresh, retestsOf, sameAim, sameWords, stateOf, takeIn, tapped, teamsOf, verdict, wasRemoved, dropPlayer, FILM_KEY, nameFrom, signed, unsigned, theirs, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { practiceNow, reworded } from "./practice";
 import { countMessage, nextUp } from "./practice-words";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
+import { decodeSetup } from "../live/setup";
 import { dropStills, getStill, isLatest, putStill } from "./stills";
+import { decodeDrill } from "../ghosting/drill";
 import { LOOSE, dropBodies } from "../swing/store";
 import { useKeeping } from "../keep/client";
 import { KEEPING } from "../keep/on";
 import { SendIt, forgetPosted, goes } from "../keep/send";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
-import { askWords, capital, coachName, planMessage, shotWords, sportOf, who } from "./words";
+import { VERDICT_WORDS, askWords, capital, coachName, outcome, planMessage, shotWords, sportOf, who } from "./words";
 
 // Only a player who films is sent the part that reads videos.
 const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: NotLoaded })));
+const GhostingApp = lazy(() => import("../ghosting/ghosting-app").then((m) => ({ default: m.GhostingApp })).catch(() => ({ default: NotLoaded })));
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
-
+const ShotsApp = lazy(() => import("../shots/shots-app").then((m) => ({ default: m.ShotsApp })).catch(() => ({ default: NotLoaded })));
+const LiveApp = lazy(() => import("../live/live-app").then((m) => ({ default: m.LiveApp })).catch(() => ({ default: NotLoaded })));
 const Filming = lazy(() => import("../filming/filming").then((m) => ({ default: m.Filming })).catch(() => ({ default: NotLoaded })));
 const ReportScreen = lazy(() => import("./report-page").then((m) => ({ default: m.ReportScreen })).catch(() => ({ default: NotLoaded })));
+const DetailsScreen = lazy(() => import("./details-page").then((m) => ({ default: m.DetailsScreen })).catch(() => ({ default: NotLoaded })));
+/** How the body check knows when to measure, and when not to trust it. */
+const FOUND = "It listens for each hit and measures the body at that moment, on this phone. A loud hall, somebody hitting on the next court or a very soft shot can fool it, so film somewhere quiet with one player hitting.";
 
 // Signing in and saving to the coach's other devices, where the site has somewhere to save to. Written out in full, not
 // with KEEPING, or the build that has none would still carry the whole of it.
@@ -62,14 +76,18 @@ const dropKept = (gone: readonly Plan[]) => {
   void dropBodies(ids);
 };
 
-/** The page has been replaced since this phone opened it, or the signal went. */
+/** The page has been replaced since this phone opened it, or the signal went. With no signal and no copy of the site kept
+ *  on the phone (site/offline), loading it again would swap this page for the browser's own error, so it goes back instead. */
 function NotLoaded() {
+  const signal = useSignal();
+  const stuck = !signal && !navigator.serviceWorker?.controller;
+  const back = () => (window.history.length > 1 ? window.history.back() : go(""));
   return (
     <div className="mx-auto flex w-full max-w-[640px] flex-1 flex-col justify-center gap-5 px-(--ghost-gutter) py-16">
       <h1 className={cn(DISPLAY, "text-[clamp(36px,10vw,56px)] leading-[1.02]")}>That part didn&apos;t load.</h1>
-      <p className="text-[16px] leading-relaxed text-(--soft)">Check you&apos;re online, then load the page again. Your counts are kept.</p>
-      <Button onClick={() => window.location.reload()} className="h-14 self-start px-7!">
-        Load it again
+      <p className="text-[16px] leading-relaxed text-(--soft)">{stuck ? "You have no signal, and this phone hasn't got it yet. Your counts are kept. Go back, and open it again when you have signal." : "Check you're online, then load the page again. Your counts are kept."}</p>
+      <Button onClick={() => (stuck ? back() : window.location.reload())} className="h-14 self-start px-7!">
+        {stuck ? "Go back" : "Load it again"}
       </Button>
     </div>
   );
@@ -78,18 +96,23 @@ function NotLoaded() {
 export function CoachApp({ at }: { /** The page this address is for. The static site says, so it can be drawn before the script has started. */ at?: PageId }) {
   const hash = useHash();
   const now = useNow();
-  const [store, setStore] = usePlayers();
+  const [store, keep] = usePlayers();
+  const setStore = useCallback((to: Store | ((was: Store) => Store)) => keep((was) => unsigned(typeof to === "function" ? to(was) : to)), [keep]);
   const [mine, setMine] = useMine();
+  const [inside, apple] = [useInside(), useApple()];
   const main = useRef<HTMLElement>(null);
   const read = useRef<string | null>(null); // the counts link already added, so its own save doesn't add it twice
   const route = useMemo(() => {
     const r = parseRoute(hash ?? "");
     return r.to === "home" && at && at !== "front" ? { to: "page" as const, page: at } : r;
   }, [hash, at]);
-  const opened = useMemo(() => ("code" in route ? decode(route.code) : null), [route]);
+  const opened = useMemo(() => ("code" in route && route.to !== "ghosting" ? decode(route.code) : null), [route]);
 
-  /** The coach's side of the page, and not a player's or a parent's. */
-  const coachs = hash !== null && !["plan", "result", "join", "film", "gone"].includes(route.to) && !(route.to === "page" && route.page === "play");
+  /** The coach's side of the page, and not a player's or a parent's. Practice tools are anybody's, so there it depends on whose phone it is. */
+  const own = teamsOf(store).length > 0 || store.plans.some((p) => !p.sample); // a coach who has started, not one looking round
+  const players = ["plan", "result", "join", "film", "gone", "my-shot"].includes(route.to) || (route.to === "page" && route.page === "play");
+  const anybodys = ["ghosting", "live", "shots", "app"].includes(route.to) || (route.to === "home" && inside && liveOf(mine).length > 0);
+  const coachs = hash !== null && !players && (own || !anybodys);
   useKeeping(coachs);
 
   // The plan opened last, so the front page and the menu can go back to it before this phone has kept anything of it.
@@ -130,7 +153,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     if (route.to !== "counts" || !opened || read.current === route.code) return;
     read.current = route.code;
     const known = planOf(store, opened.id);
-    const next = known ? merge(known, opened) : opened;
+    const next = known ? merge(known, opened) : coached(opened, store.coach);
     setStore(takeIn(store, next));
     if (next.team) return swap(`/team/${next.team.id}/new/${next.id}`);
     swap(`/p/${next.id}/new/${known ? gained(known, next) : next.counts.length}`);
@@ -144,33 +167,68 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
 
   // What the coach's players look like now, for the header.
   const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
-  const teams = teamsOf(store);
+  // Whatever is sent has the coach's details on it. The same plan for as long as nothing has changed, because a picture is
+  // drawn again when its plan is another one.
+  const teams = useMemo(() => teamsOf(store).map((t) => signed(store, t)), [store]);
+  const id = "id" in route ? route.id : undefined;
+  const plan = useMemo(() => {
+    const p = id ? planOf(store, id) : undefined;
+    return p && signed(store, p);
+  }, [store, id]);
   const any = store.plans.length + teams.length > 0;
-  const own = teams.length > 0 || store.plans.some((p) => !p.sample); // a coach who has started, not one looking round
   const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
-  const loose = own ? { href: "#/players", label: "Players" } : { href: pageHref("front"), label: "Front page" }; // what a tool opened by itself goes back to
-  const plan = "id" in route && route.id ? planOf(store, route.id) : undefined;
+  const loose = own ? { href: "#/players", label: "Players" } : inside ? { href: "#", label: "Home" } : { href: pageHref("front"), label: "Front page" }; // what a tool opened by itself goes back to
+
+  /** A tool opened by itself, under its way back. The ones with steps of their own put it on the first. */
+  const tool = (children: ReactNode) => (
+    <>
+      <div className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter) pt-2">
+        <Back href={loose.href}>{loose.label}</Back>
+      </div>
+      {children}
+    </>
+  );
 
   const screen = () => {
     if (hash === null && !at) return null;
     if (route.to === "page") return page(route.page);
-    if (route.to === "home" && !own) return page("front");
+    if (route.to === "app") return route.icon && inside ? <FromIcon icon={route.icon} mine={mine} onMine={setMine} /> : tool(<AddScreen icon={route.icon} store={store} mine={mine} own={own} onStore={setStore} />);
+    // From the Home Screen the plain address is somebody's own page, not the one for a stranger.
+    if (route.to === "home" && !own) return inside && (apple || liveOf(mine).length > 0) ? <AppHome store={store} mine={mine} onStore={setStore} /> : page("front");
     if (route.to === "counts") return !opened ? <BadLink /> : kept ? null : <CountLink plan={opened} own={planOf(mine, opened.id)} removed={wasRemoved(store, opened)} onAdd={add} />;
     if (route.to === "plan") return opened ? <Practice key={hash} plan={opened} mine={mine} onMine={setMine} now={now} list={teams.some((t) => t.id === opened.team?.id) ? store : null} /> : <BadLink />;
     if (KEEPING && route.to === "account") return <Suspense><Account store={store} now={now} /></Suspense>;
     if (KEEPING && (route.to === "key" || route.to === "add")) return <Suspense><OpenKey key={hash} what={route.to} code={route.secret} store={store} /></Suspense>;
+    if (route.to === "ghosting") {
+      const drill = route.code === undefined ? undefined : decodeDrill(route.code);
+      if (drill === null) return <BadLink />;
+      const app = <Suspense><GhostingApp key={hash} linked={drill} /></Suspense>;
+      return drill ? app : tool(app); // somebody sent a drill has nowhere it came from
+    }
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go(loose.href)} /></Suspense>;
+    if (route.to === "my-shot") {
+      const start = (p: Plan) => {
+        setMine(putPlan(mine, p));
+        go(`plan=${encode(p)}`);
+      };
+      return tool(<MyShot onStart={start} />);
+    }
+    if (route.to === "shots") return <Suspense><ShotsApp back={loose} /></Suspense>;
+    if (route.to === "live") {
+      const setup = route.setup !== undefined ? decodeSetup(route.setup) : undefined;
+      return setup === null ? <BadLink /> : <Suspense><LiveApp key={hash} linked={setup} back={loose} /></Suspense>;
+    }
     if (route.to === "filming") return <Suspense><Filming key={route.about} about={route.about} onLeave={() => (window.history.length > 1 ? window.history.back() : go(loose.href))} /></Suspense>;
     if (route.to === "swing" && !route.id) {
       return (
         <Suspense>
           <SwingCheck id={LOOSE} title="Compare two swings." back={loose}>
-            <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Open a video from before and one from after. Each hit is found by its sound and the body measured at the moment of the hit, on this phone.</p>
+            <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Open a video from before and one from after. {FOUND}</p>
           </SwingCheck>
         </Suspense>
       );
     }
-    if (route.to === "gone") return <Gone />;
+    if (route.to === "gone") return <Gone shot={route.shot} />;
     if (route.to === "result") return opened ? <ResultLink plan={opened} /> : <BadLink />;
     if (route.to === "join") {
       const join = (p: Plan) => {
@@ -179,15 +237,23 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
       };
       return isTeam(opened) ? <JoinScreen key={opened.id} team={opened} mine={mine} onJoin={join} onForget={(p) => forget(mine, setMine, p)} /> : <BadLink />;
     }
+    if (route.to === "details") {
+      return (
+        <Suspense>
+          <DetailsScreen store={store} back={route.back ?? "/players"} onStore={setStore} />
+        </Suspense>
+      );
+    }
     if (route.to === "new-team") {
+      const from = teams.find((t) => t.id === route.id);
       const save = (t: Team) => {
         const real = { ...store, plans: store.plans.filter((p) => !p.sample) }; // as the first real player does
         dropKept(store.plans.filter((p) => p.sample));
-        setStore({ ...putTeam(real, t), coach: t.coach || store.coach });
+        setStore(nameFrom(putTeam(real, t), t.coach, from?.coach || store.coach));
         if (route.id) go(`/team/${t.id}`);
         else swap(`/team/${t.id}`);
       };
-      return <TeamForm key={hash} coach={store.coach} from={teams.find((t) => t.id === route.id)} onSave={save} />;
+      return <TeamForm key={hash} coach={store.coach} from={from} onSave={save} />;
     }
     const team = route.to === "team" ? teams.find((t) => t.id === route.id) : undefined;
     if (team) {
@@ -216,7 +282,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
             // The last re-test is this fix's first count, so the swing that went with it is this one's before.
             if (same) void getStill(from.id, "after").then((s) => s && isLatest(s, retestsOf(from)) && putStill(p.id, "before", s));
             if (!p.sample) dropKept(store.plans.filter((o) => o.sample));
-            setStore({ ...putPlan(closed, from && !next ? reworded(from, p, clock()) : p), coach: p.coach || store.coach });
+            setStore(nameFrom(putPlan(closed, from && !next ? reworded(from, p, clock()) : p), p.coach, from?.coach || store.coach));
             // Going back from here goes to where they came from, not to an empty form that would save this one twice.
             if (route.edit) go(`/p/${p.id}`);
             else swap(`/p/${p.id}`);
@@ -235,9 +301,9 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
             hand={plan.hand}
             title={`${who(plan)}'s swing.`}
             back={{ href: `#/p/${plan.id}`, label: who(plan) }}
-            counts={first && last ? { before: `${first.hit}/${first.of}`, after: `${last.hit}/${last.of}`, moved: ["up", "down"].includes(verdict(first, last)) } : null}
+            counts={first && last ? { before: `${first.hit}/${first.of}`, after: `${last.hit}/${last.of}`, moved: ["up", "down"].includes(verdict(first, last)), at: last.at } : null}
           >
-            <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Their video from before the fix, and one since. Each hit is found by its sound and the body measured at the moment of the hit, on this phone.</p>
+            <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Their video from before the fix, and one since. {FOUND}</p>
           </SwingCheck>
         </Suspense>
       );
@@ -249,7 +315,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         </Suspense>
       );
     }
-    if (plan && route.to === "reply") return <Reply key={plan.id} plan={plan} onPlan={(p) => setStore(putPlan(store, reworded(plan, p, clock())))} />;
+    if (plan && route.to === "reply") return <Reply key={plan.id} plan={plan} plans={store.plans} onPlan={(p) => setStore(putPlan(store, reworded(plan, p, clock())))} />;
     if (plan && route.to === "count") return <CoachCount key={hash} plan={plan} kind={route.kind} other={route.other} store={store} onStore={setStore} />;
     if (plan) {
       return (
@@ -275,18 +341,19 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     return <Players store={store} now={now} onStore={setStore} onClearSamples={clearSamples} />;
   };
   const page = (id: PageId) => {
-    if (id === "coach") return <Home onLookRound={own ? undefined : lookRound} bringBack={<BringBack onStore={setStore} />} />;
+    if (id === "coach") return <Home onLookRound={own ? undefined : lookRound} bringBack={<><BringBack store={store} onStore={setStore} />{store.by && <a href="#/details" className="ghost-inlineLink self-start">Your details</a>}</>} />;
     return id === "play" ? <Play mine={mine} seen={seen} /> : id === "team" ? <Teams /> : <Front mine={mine} seen={seen} waiting={own ? waiting : null} />;
   };
   const clearSamples = () => {
     dropKept(store.plans.filter((p) => p.sample));
     setStore({ ...store, plans: store.plans.filter((p) => !p.sample) });
   };
-  const lookRound = () => setStore({ ...EMPTY_STORE, coach: store.coach, plans: samplePlans(Date.now(), store.coach) });
+  const lookRound = () => setStore({ ...EMPTY_STORE, coach: store.coach, by: store.by, was: store.was, plans: samplePlans(Date.now(), store.coach) });
 
   return (
     <div className="dark ghost-theme ghost-swing flex min-h-dvh flex-col">
-      <Header players={any} waiting={waiting} due={due} mine={mine} seen={seen} account={coachs} />
+      <Header players={any} waiting={waiting} due={due} mine={mine} seen={seen} account={coachs} inside={inside} />
+      <NoSignal className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter)" />
       <NotKept className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter)" />
       <main ref={main} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
         <Mended at={hash}>{screen()}</Mended>
@@ -376,8 +443,8 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
   const all = kept ? refresh(kept, plan) : plan;
   const here = kept ? putPlan(mine, all) : putPlan(mine, plan);
   const leave = useCallback(() => setCounting(null), []);
-  // A step the coach has just set is kept as soon as its link is opened, because the player may come back by an older one.
-  const news = Boolean(kept && plan.practice && plan.practice.at > (kept.practice?.at ?? 0));
+  // What the coach has just said is kept as soon as its link is opened, because the player may come back another way.
+  const news = kept !== undefined && !sameWords(kept, all);
   useEffect(() => {
     if (news) onMine(here);
   }, [news, here, onMine]);
@@ -390,7 +457,7 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
     };
     return (
       <Suspense>
-        <FilmApp shot={{ words: shotWords(plan), sport: sportOf(plan), ...(plan.aim.on === "court" ? { court: { aim: plan.aim, hand: plan.hand } } : {}) }} question={askWords(plan)} goal={ballsFor(filming)} most={TEST_BALLS} onUse={use} onLeave={() => setFilming(null)} />
+        <FilmApp shot={{ words: shotWords(all), sport: sportOf(all), ...(all.aim.on === "court" ? { court: { aim: all.aim, hand: all.hand } } : {}) }} question={askWords(all)} goal={ballsFor(filming)} most={TEST_BALLS} onUse={use} onLeave={() => setFilming(null)} />
       </Suspense>
     );
   }
@@ -400,19 +467,31 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
       const p = planOf(s, plan.id) ?? all;
       const last = lastOf(p);
       const then = kind === "practice" && last ? nextUp({ ...p, counts: p.counts.filter((c) => c !== last) }, p) : null;
-      if (plan.other && kind !== "practice" && !other) {
+      if (all.other && kind !== "practice" && !other) {
         return (
           <Button onClick={() => setCounting({ kind, other: true })} className="h-14">
-            Now {TEST_BALLS} {plan.other}
+            Now {TEST_BALLS} {all.other}
           </Button>
+        );
+      }
+      if (all.solo) {
+        const o = kind === "retest" ? outcome(p) : null;
+        return (
+          <>
+            {o && <p className="text-[17px] leading-relaxed text-pretty">{VERDICT_WORDS[o.means]}</p>}
+            <Button onClick={leave} className="h-14">
+              Done
+            </Button>
+          </>
         );
       }
       return last ? (
         <>
-          {list ? <OntoTheList plan={p} /> : itself ? <SendIt plan={p} coach={coachName(plan)} onLeave={leave} /> : <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(plan)}`} />}
-          {plan.team && !list && !itself && <WhereToSend coach={coachName(plan)} />}
+          {list ? <OntoTheList plan={p} /> : itself ? <SendIt plan={p} coach={coachName(all)} onLeave={leave} /> : <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(all)}`} to={p.by?.phone} />}
+          {all.team && !list && !itself && !p.by?.phone && <WhereToSend coach={coachName(all)} />}
           {then && <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">{then}</p>}
-          {kind !== "practice" && filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">{itself ? `Then send ${coachName(plan)} your video in your usual chat.` : "Then send your video in the same chat."}</p>}
+          {kind !== "practice" && filmsToo(all) && <p className="text-[14px] leading-relaxed text-(--soft)">{itself ? `Then send ${coachName(all)} your video in your usual chat.` : "Then send your video in the same chat."}</p>}
+          {!list && <Reach plan={p} only="book" />}
         </>
       ) : null;
     };
@@ -420,7 +499,7 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
   }
   const drop = () => {
     forget(mine, onMine, all);
-    swap("/gone"); // their name is in the address too
+    swap(all.solo ? "/gone/shot" : "/gone"); // their name is in the address too
   };
-  return <PlayerLink plan={all} link={plan} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} />;
+  return <PlayerLink plan={all} link={plan} captain={Boolean(list)} sent={Math.max(plan.counts.length, (list && planOf(list, plan.id)?.counts.length) ?? 0)} tapped={(kind) => tapped(mine, plan.id, kind)} now={now} onStart={(kind) => setCounting({ kind, other: false })} onFilm={setFilming} onForget={kept && drop} icon={iconCode(mine, all)} />;
 }

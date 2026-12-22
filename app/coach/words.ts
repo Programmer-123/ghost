@@ -62,7 +62,7 @@ export const FILM_WORDS: readonly [string, string][] = [
 
 /** A player's name in a sentence, for a plan with no name on it. */
 export const who = (p: Plan) => p.player || "Your player";
-export const coachName = (p: Plan) => p.coach || "your coach";
+export const coachName = (p: Pick<Plan, "coach">) => p.coach || "your coach";
 
 export const day = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 /** When somebody joined, to the minute: what tells two players with one name apart. */
@@ -155,6 +155,14 @@ export function resultMessage(p: Plan, url: string): string {
 
 /** On the button that starts a count, or goes back to one left half done. */
 export const countWords = (kind: Kind, tapped: number) => (tapped > 0 ? `Carry on, ${tapped} of ${ballsFor(kind)}` : `Count ${ballsFor(kind)} balls`);
+
+/** A player to themselves: the link that brings their counts back, and when to count again. */
+export function ownMessage(p: Plan, url: string): string {
+  const [last, due] = [lastOf(p), nextRetest(p)];
+  return `My ${shotWords(p)}${last ? `: ${of(last)} in` : ""}.${due === null ? "" : ` Count ${TEST_BALLS} again around ${day(due)}.`} ${url}`;
+}
+/** A player to a coach who has never heard of this: their count, and what they'd like. */
+export const askMessage = (p: Plan, c: Count, url: string) => `${p.player ? `${p.player} here. ` : ""}I got ${of(c)} in, ${shotWords(p)}. Could you give me one thing to work on? This opens my count: ${url}`;
 
 /** Captain to a whole team, whatever the team needs next: join, count again, or catch the others up. */
 export function teamMessage(t: Team, members: readonly Plan[], now: number, url: string): string {

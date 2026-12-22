@@ -7,7 +7,7 @@
 import type { Touched } from "../coach/touched";
 import { Trouble, api, type Api, type DoorKind, type Fetch, type Way, type Why } from "./api";
 import { addressOf, newBox as newPost, openLetter } from "./letter";
-import { BOOK_VERSION, EMPTY_BOOK, broughtBack, planOfPic, readBoxed, readLocal, sameBook, samePics, together, writeLocal, type Book, type Pics } from "./book";
+import { BOOK_VERSION, EMPTY_BOOK, ME, broughtBack, planOfPic, readBoxed, readLocal, sameBook, samePics, together, writeLocal, type Book, type Pics } from "./book";
 import { doorOf, fromText, keysOf, lockJson, lockMaster, nameOfPicture, newMaster, open, openJson, openMaster, random, seal, secretText, toText, tokenOf, type Keys } from "./lock";
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -50,7 +50,7 @@ export type Disk = {
   sign(on: boolean): void;
   touched(): Touched;
   untouch(done: Touched): void;
-  /** Every picture there could be for this plan. */
+  /** Every picture there could be for this plan, or for the coach (`ME`). */
   pictureKeys(plan: string): string[];
   picture(key: string): Promise<Bytes | null>;
   /** `changed` when the other devices don't have it. */
@@ -113,7 +113,7 @@ export function engine({ disk, fetch, posting = false, now = Date.now, alone = (
     return { keys: known.keys, ask: api(fetch, known.keys.token) };
   }
 
-  const localPics = (book: Omit<Book, "pics"> | null) => (book?.plans ?? []).flatMap((p) => disk.pictureKeys(p.id as string));
+  const localPics = (book: Omit<Book, "pics"> | null) => [ME, ...(book?.plans ?? []).map((p) => p.id as string)].flatMap(disk.pictureKeys);
 
   async function openBook(keys: Keys, body: string, version?: number): Promise<Book> {
     const boxed = await openJson(keys.book, "book", body).then(readBoxed, () => null);
@@ -140,7 +140,7 @@ export function engine({ disk, fetch, posting = false, now = Date.now, alone = (
       const cleared = disk.wrote() === null || disk.raw() === null;
       let base: Book | null = cleared ? null : s.base;
       const local = readLocal(disk.raw());
-      const people = new Set([...(local?.plans ?? []).map((p) => p.id), ...(local?.gone ?? [])]);
+      const people = new Set<unknown>([ME, ...(local?.plans ?? []).map((p) => p.id), ...(local?.gone ?? [])]);
       // A picture whose player isn't stored yet waits for them, or it would be taken for one of somebody removed.
       const done = Object.fromEntries(Object.entries(disk.touched()).filter(([key]) => people.has(planOfPic(key))));
       const have: Pics = { ...s.have };

@@ -8,8 +8,6 @@ declare const SWITCHED_ON: boolean; // from switch.json, at build
 
 /** app/ghost/saving.ts puts this on <html> while there's something the browser wouldn't save, so it's only on this page. */
 const UNSAVED = "unsaved";
-/** app/keep/account.tsx puts this there while it shows something that is only on this page, such as a new spare key. */
-const HOLD = "hold";
 /** A phone in a pocket on court shouldn't ask over and over. */
 const ASK_EVERY_MS = 30_000;
 
@@ -25,10 +23,11 @@ let inUse = false;
 let picked = false;
 let askedAt = -ASK_EVERY_MS;
 
-/** True when swapping the page loses nothing: no count, no form, no clip being read, and nothing the browser failed to save. */
+/** True when swapping the page loses nothing: no count, no form, no clip being read, nothing that says it's only on this
+ *  screen (data-only-here), and nothing the browser failed to save. */
 function atRest(): boolean {
-  if (picked || UNSAVED in page.dataset || HOLD in page.dataset) return false;
-  return !document.querySelector('[role="dialog"], [aria-busy="true"], video, textarea, input:not([type="file"])');
+  if (picked || UNSAVED in page.dataset) return false;
+  return !document.querySelector('[role="dialog"], [aria-busy="true"], [data-only-here], video, textarea, input:not([type="file"])');
 }
 
 function swap() {
