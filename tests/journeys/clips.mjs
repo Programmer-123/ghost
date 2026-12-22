@@ -64,20 +64,22 @@ export async function clips(root, engine) {
   const dir = path.join(root, "out/journeys/clips");
   await mkdir(dir, { recursive: true });
   const [ext, how] = CODEC[engine];
-  const make = async (name, hits, seconds, picture) => {
+  const make = async (name, hits, seconds, picture, filter) => {
     const file = path.join(dir, `${name}.${ext}`);
     if (await stat(file).catch(() => null)) return file;
     const sound = path.join(dir, `${name}-${engine}.wav`);
     await writeFile(sound, room(hits, seconds));
     const part = path.join(dir, `making-${process.pid}-${name}.${ext}`);
-    await run([...picture, "-i", sound, "-t", String(seconds), ...how, part]);
+    await run([...picture, "-i", sound, "-t", String(seconds), ...(filter ? ["-vf", filter] : []), ...how, part]);
     await rename(part, file);
     return file;
   };
   const [film, body] = await Promise.all([
     make("three-balls", [1.5, 5.4, 9.5], 12, ["-f", "lavfi", "-i", "testsrc=size=320x240:rate=30"]),
-    // One hit and few frames, because the tracker takes seconds a frame without a graphics chip.
-    make("one-swing", [1.5], 3, ["-loop", "1", "-framerate", "10", "-i", path.join(root, "public/coach/example-swing.jpg")]),
+    // One hit near the start, so there are few frames to read: the tracker takes seconds a frame without a graphics
+    // chip. The page measures nothing unless the player's hand is moving fast until the hit, so the picture is turned
+    // round on the player's own hips for a tenth of a second and back just before it, which moves the hand across them.
+    make("a-swing", [0.5], 2, ["-loop", "1", "-framerate", "30", "-i", path.join(root, "public/coach/example-swing.jpg")], "crop=1000:912:70:0,hflip=enable='between(t,0.36,0.44)'"),
   ]);
   return { film, body };
 }
