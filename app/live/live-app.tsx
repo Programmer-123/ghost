@@ -232,6 +232,8 @@ type View = { stage: "loading" | "finding" | "on"; share: number; stand: Stand; 
 const PHASE_WORDS: Record<Phase, string> = { first: "Quiet swings", practice: "With cues", last: "Quiet again", done: "Done" };
 /** Stand still in the picture this long and it begins, ms. */
 const SETTLED_MS = 1200;
+/** No new picture for this long and the camera has stopped, whatever it says, ms. Reading a hit takes far less. */
+const SILENT_MS = 10_000;
 
 function Running({ setup, voice, facing, onStop, onDone }: { setup: Setup; voice: Voice; facing: "user" | "environment"; onStop: (why: Problem | null) => void; onDone: (f: Omit<Finished, "before">) => void }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -246,7 +248,7 @@ function Running({ setup, voice, facing, onStop, onDone }: { setup: Setup; voice
   useEffect(() => {
     const el = video.current!, s = new Session(setup), asking = new Asking(setup.hand);
     session.current = s;
-    let live = true, stream: MediaStream | null = null, eyes: Eyes | null = null, on = false, okSince: number | null = null, slowSince: number | null = null, lastSwing = 0, fps = 0, stand: Stand = "none";
+    let live = true, stream: MediaStream | null = null, eyes: Eyes | null = null, on = false, okSince: number | null = null, slowSince: number | null = null, lastSwing = 0, lastPicture = 0, fps = 0, stand: Stand = "none";
     const took: number[] = [];
     const patch = (p: Partial<View>) => live && setView((v) => ({ ...v, ...p }));
     const stop = (why: Problem) => {
@@ -284,12 +286,14 @@ function Running({ setup, voice, facing, onStop, onDone }: { setup: Setup; voice
         const models = await loadEyes((share) => patch({ share }));
         if (!live) return;
         patch({ stage: "finding" });
+        lastPicture = performance.now();
         eyes = new Eyes(el, models, {
           hand: setup.hand,
           what: setup.what,
           onFail: () => stop("tracker"),
           onSight: (sight) => {
             const now = performance.now(), is = standing(sight.points);
+            lastPicture = now;
             fps = sight.fps;
             if (is !== stand) {
               stand = is;
@@ -312,7 +316,7 @@ function Running({ setup, voice, facing, onStop, onDone }: { setup: Setup; voice
           },
           onSwing: (swing) => {
             if (!live || !on) return;
-            lastSwing = performance.now();
+            lastSwing = lastPicture = performance.now();
             took.push(swing.took);
             if (!swing.moved) return after(s.swing(swing.way, swing.got));
             s.restart();
@@ -327,10 +331,19 @@ function Running({ setup, voice, facing, onStop, onDone }: { setup: Setup; voice
         stop(e instanceof EyesError ? e.why : "tracker");
       }
     })();
-    const back = () => document.visibilityState === "visible" && void el.play().catch(() => {});
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      if (lastPicture) lastPicture = performance.now();
+      void el.play().catch(() => {});
+    };
+    // A phone can take the camera away without a word, and the player would go on swinging at nothing.
+    const silent = window.setInterval(() => {
+      if (lastPicture && document.visibilityState === "visible" && performance.now() - lastPicture > SILENT_MS) stop("ended");
+    }, 1000);
     document.addEventListener("visibilitychange", back);
     return () => {
       live = false;
+      window.clearInterval(silent);
       document.removeEventListener("visibilitychange", back);
       eyes?.stop();
       stream?.getTracks().forEach((t) => t.stop());

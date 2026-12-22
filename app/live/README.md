@@ -51,7 +51,7 @@ On aryan's clips of 11 Dec 2026, 30 pictures a second, against hits timed by the
 - **Knocked phone:** no false alarm in 56 tries. A 6° tip was caught in 30 of 42 side-on pictures, never from behind. So often, not always.
 - **Raised hand:** no false ask in about 8 minutes of play.
 - **Whole practice in Chromium** at iPhone size, with clip 5382 played in as the camera: 8 quiet swings, 20 with cues, 8 quiet, in under two minutes. The same swings looped, so nothing had changed, and it said so: no check called "there", the cues stopped after the 4th miss, 7° before, 7° after, no clear change. No request left the page's own address and nothing was posted. Each swing was read in 0.9 s, with the trackers on the computer's processor because it had no graphics chip; left on its slow stand-in for one, the page stopped and said the phone couldn't keep up, as it should.
-- **The same in Safari's engine** (WebKit on Linux, 22 Dec), with the clip fed in as a made-up camera, because it has none there: the pictures aren't black, the body and the swings were read, and the practice ran.
+- **The same in Safari's engine** (WebKit on Linux, 22 Dec), with the clip fed in as a made-up camera, because it has none there: the pictures aren't black, the body and the swings were read, and a whole practice ran to its end (6° before, 8° after, no clear change). With the camera made to go silent part way, the page said the camera had stopped.
 
 ## Not checked
 
