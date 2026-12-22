@@ -43,6 +43,7 @@ export function Send({ to = "front", title = "Know someone who'd use it?" }: { t
 const MORE: [string, string][] = [
   ["Count a video", "#/film"],
   ["Compare two swings", "#/swing"],
+  ["Ghosting, called out loud", "#/ghosting"],
 ];
 
 /** Every page there is, for someone who came in by another door. */

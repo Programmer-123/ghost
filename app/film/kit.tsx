@@ -156,7 +156,7 @@ function Steps({ kit }: { kit: Kit }) {
     ["Camera", `Normal video with the sound on, not slow motion, which stretches the sound ${BRAND} listens to.`],
     ["Hold it", several ? "Tripods, a bag, a fence or a friend's hand. Any mix will do." : "Lean it on a bag, or give it to a friend. It doesn't need a tripod."],
     ...(kit.watch ? ([["Watch", "On your hitting wrist. Start it recording before the first ball, in the Sensor Logger app."]] as [string, string][]) : []),
-    ["Record", several ? `Start every phone, whenever you like, and leave them all running. ${BRAND} lines them up by the sound of the ball.` : `Start it and leave it running until you've finished. ${BRAND} finds each ball by its sound.`],
+    ["Record", several ? `Start every phone, whenever you like, and leave them all running. ${BRAND} lines them up by the sound of the hits.` : `Start it and leave it running until you've finished. ${BRAND} finds each hit by its sound.`],
     ...(several ? ([["After", "Send every video to one phone. AirDrop is quickest, and WhatsApp works too."]] as [string, string][]) : []),
   ];
   return (
@@ -191,9 +191,16 @@ function Watch() {
   );
 }
 
-function Gets({ kit, sport }: { kit: Kit; sport: Sport }) {
+/** Where the listening is weak, in each sport. The counts behind these are in the README. */
+const HEARD: Record<Sport, string> = {
+  squash: "Drops and other soft shots can be too quiet to hear.",
+  tennis: "It misses more hits in tennis than in squash, and soft ones most.",
+  golf: "It hears most drives, about half of chips and fewer putts.",
+  other: "It has only been tried on squash, tennis and golf.",
+};
+function Gets({ kit }: { kit: Kit }) {
   const rows: [boolean, string][] = [
-    [true, "Your hits found by their sound, ready to mark In or Out"],
+    [true, "Hits found by their sound, ready to mark In or Out"],
     [true, "One that went in beside one that didn't"],
     [kit.phones >= 2, kit.phones >= 2 ? `Each ball from ${kit.phones === 4 ? "every side" : `${kit.phones} sides`} at the same moment` : "Each ball from two sides or more (needs another phone)"],
     [kit.watch, kit.watch ? "How fast your wrist turned on every ball, In against Out" : "How fast your wrist turned (needs an Apple Watch)"],
@@ -210,7 +217,20 @@ function Gets({ kit, sport }: { kit: Kit; sport: Sport }) {
           </li>
         ))}
       </ul>
-      <p className="text-[14px] leading-relaxed text-(--soft)">You decide what went in. {BRAND} doesn&apos;t follow the ball or measure its speed.{sport !== "squash" && " Finding hits by sound has only been tested on squash so far. If it misses some, you can add them."}</p>
+      <p className="text-[14px] leading-relaxed text-(--soft)">You decide what went in. {BRAND} doesn&apos;t follow the ball or measure its speed.</p>
+    </section>
+  );
+}
+
+/** What sound can't do, said before they film, and the way that needs none. */
+function WhenItCantHear({ sport }: { sport: Sport }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-[21px] leading-tight">When it can&apos;t hear them.</h2>
+      <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">
+        {HEARD[sport]} A loud place, or somebody hitting close by, adds hits that aren&apos;t yours. Stand the phone nearer to you than to them.
+      </p>
+      <p className="text-[15px] leading-relaxed text-pretty">You can skip any hit that isn&apos;t yours and add any it missed. Or do without the sound: play the video through and tap In or Out as each ball lands.</p>
     </section>
   );
 }
@@ -251,7 +271,8 @@ export function KitScreen({ sport, court, onSport, kit, onKit }: { sport: Sport;
             </Segment>
           </Segments>
         </div>
-        <Gets kit={kit} sport={sport} />
+        <Gets kit={kit} />
+        <WhenItCantHear sport={sport} />
       </div>
       <div className="flex min-w-0 flex-col gap-8">
         <figure className="flex flex-col gap-5">

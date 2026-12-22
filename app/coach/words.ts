@@ -54,9 +54,8 @@ export const INK_WORDS: Record<Ink, { coach: string; player: string }> = {
 
 /** Swings a player is asked to film. */
 export const FILM_SWINGS = 10;
-/** How to film them, so a coach can see what they need to. */
+/** How to film them. Where the phone goes depends on the shot (app/filming/spots.ts). */
 export const FILM_WORDS: readonly [string, string][] = [
-  ["Where", "Behind you or side on, far enough back to see all of you, feet included."],
   ["How", `Prop the phone up. Normal video with the sound on, not slow motion, which stretches the sound ${BRAND} listens to.`],
   ["Again", "Remember the spot. You'll film from there next time too."],
 ];
@@ -100,14 +99,14 @@ export function lineFor(p: Plan, now: number): string {
 
 /** What the change means, for anyone reading the result. */
 export const VERDICT_WORDS: Record<Verdict, string> = {
-  up: "Up by more than luck usually gives.",
-  level: "Not a clear change yet. A gap this size is often just luck.",
-  down: "Lower than the first count, by more than luck usually gives.",
+  up: "A clear jump. A gap this big rarely happens by chance.",
+  level: "Too close to call. A gap this size often comes and goes by chance.",
+  down: "Clearly lower than the first count. A gap this big rarely happens by chance.",
   short: `Too few balls to compare. It takes ${FEWEST} or more each time.`,
 };
 /** What the coach might do about it. */
 export function nextWords(p: Plan, means: Verdict): string {
-  if (means === "up") return "Send them the result, then pick the next shot.";
+  if (means === "up") return "Send them the report, then pick the next shot.";
   if (means === "short") return `Count a full ${TEST_BALLS} to find out.`;
   if (justCounts(p)) return "Give them one thing to work on, then count again.";
   if (means === "level") return `Give it longer. Out of ${TEST_BALLS}, it takes about 10 more in to rule out luck.`;
@@ -156,6 +155,14 @@ export function resultMessage(p: Plan, url: string): string {
 
 /** On the button that starts a count, or goes back to one left half done. */
 export const countWords = (kind: Kind, tapped: number) => (tapped > 0 ? `Carry on, ${tapped} of ${ballsFor(kind)}` : `Count ${ballsFor(kind)} balls`);
+
+/** A player to themselves: the link that brings their counts back, and when to count again. */
+export function ownMessage(p: Plan, url: string): string {
+  const [last, due] = [lastOf(p), nextRetest(p)];
+  return `My ${shotWords(p)}${last ? `: ${of(last)} in` : ""}.${due === null ? "" : ` Count ${TEST_BALLS} again around ${day(due)}.`} ${url}`;
+}
+/** A player to a coach who has never heard of this: their count, and what they'd like. */
+export const askMessage = (p: Plan, c: Count, url: string) => `${p.player ? `${p.player} here. ` : ""}I got ${of(c)} in, ${shotWords(p)}. Could you give me one thing to work on? This opens my count: ${url}`;
 
 /** Captain to a whole team, whatever the team needs next: join, count again, or catch the others up. */
 export function teamMessage(t: Team, members: readonly Plan[], now: number, url: string): string {

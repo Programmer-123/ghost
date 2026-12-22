@@ -19,7 +19,8 @@ async function setUp(coach, { name = "Maya", cue = "Racket up early", remote = f
   await coach.fill("First name", name);
   await coach.btn(remote ? "On video" : "With you").click();
   if (!remote) await coach.fill(/^What you.ll say to them/, cue);
-  await coach.fill(/^Your name, as they know you/, "Coach Sam");
+  const own = coach.page.getByLabel(/^Your name, as they know you/);
+  if (await own.isVisible()) await own.fill("Coach Sam"); // asked once: after that it's folded away, filled in
   await coach.look();
   await coach.btn(`Save ${name}`).click();
   await coach.heading(name);
@@ -70,6 +71,7 @@ export const JOURNEYS = {
     await coach.btn(/^Close/).click();
     await coach.heading("Maya");
     const link = await coach.sendLink("Message Maya");
+    assert.match(link, /\/plan\/#plan=/); // its own address, so a chat shows a preview for a player and not for a coach
 
     const maya = await phone("player", { at: START + DAY, small });
     await maya.open(link);
@@ -79,6 +81,7 @@ export const JOURNEYS = {
     await maya.says("9 of 20 in");
     await maya.look();
     const sent = await maya.sendLink(/^Send it to/);
+    assert.match(sent, /\/count\/#counts=/);
     await maya.btn(/^Close/).click();
     await maya.btn("Send my count").waitFor(); // still there for a phone that closed the count too soon
     await maya.look();
@@ -98,15 +101,78 @@ export const JOURNEYS = {
     await coach.tap(40, 29);
     await coach.says("29 of 40 in");
     await coach.btn(/^Close/).click();
-    await coach.link("Send the result").click();
+    await coach.link("Write the lesson report").click();
+    await coach.says(/What Maya gets · \d pages?/);
+    await coach.look();
+    await coach.link("Maya").click();
+    await coach.link("A picture to post").click();
     await coach.says("29 of 40 in");
     await coach.look();
     const result = await coach.sendLink("Send it");
+    assert.match(result, /\/result\/#result=/);
+
+    await setUp(coach, { name: "Omar" }); // a second player asks for less, and the list sorts them apart
+    assert.equal((await coach.kept(PLANS)).plans.find((p) => p.player === "Omar").coach, "Coach Sam");
+    await coach.open("#/players");
+    for (const words of ["Still to start", "On track"]) await coach.says(words);
 
     const friend = await phone("friend", { at: START + 16 * DAY, small });
     await friend.open(result);
     for (const words of ["Maya", "14 of 40 in", "29 of 40 in", "Racket up early", "COUNTED BY HAND"]) await friend.says(words);
     assert.equal(await friend.kept(PLANS), null, "a friend's phone kept somebody else's player");
+  },
+
+  /** From anywhere: the name goes to the front page, the menu goes everywhere else, and neither loses what's half done. */
+  async "the way back"({ phone, small }) {
+    const front = async (p) => {
+      await p.page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); // in reach from the foot of a long page too
+      await p.look();
+      await p.link("Regroove, front page").click();
+      await p.heading("Is your practice working?");
+      assert.equal(await p.page.evaluate(() => window.scrollY), 0, `${p.who}: the front page opened part way down`);
+    };
+    const menu = async (p, name) => {
+      await p.btn("Menu").click();
+      await p.look();
+      await p.page.getByRole("dialog").getByRole("link", { name }).first().click();
+      await p.page.getByRole("dialog").waitFor({ state: "detached" });
+    };
+    const coach = await phone("coach", { at: OLD.now, saved, small });
+    await coach.open("#/players");
+    const player = await coach.page.getByRole("link", { name: /Maya/ }).first().getAttribute("href");
+    const team = await coach.page.getByRole("link", { name: /Imperial seconds/ }).first().getAttribute("href");
+    for (const to of ["#/players", player, `${player}/reply`, `${player}/report`, `${player}/result`, `${player}/swing`, `${player}/edit`, team, "#/record", "#/new", "#/new-team", "#/film", "#/swing", "#/ghosting", "coach/", "play/", "team/", "#/about"]) {
+      await coach.open(to);
+      await front(coach);
+    }
+    await coach.link(/^Your players/).click(); // and from there a coach is one tap from their list
+    await coach.says("Imperial seconds");
+    await coach.open("#/new");
+    await coach.fill("First name", "Omar");
+    await coach.btn("Menu").click();
+    await coach.btn("Close the menu").click();
+    assert.equal(await coach.page.getByLabel("First name", { exact: true }).first().inputValue(), "Omar", "the menu lost a form half filled in");
+    await menu(coach, "Your players");
+    await coach.says("Imperial seconds");
+    await menu(coach, "Your players"); // already there: it closes
+    await menu(coach, "Compare two swings");
+    await coach.link("Players").click();
+    await menu(coach, "For teams");
+    await coach.heading(/./);
+    await front(coach);
+
+    // A player who has only opened their link, and kept nothing yet, can still get back to it, with the count in it.
+    const p = await phone("player", { at: OLD.now, small });
+    await p.open(OLD.links.plan);
+    await front(p);
+    await p.page.getByRole("region", { name: "Pick up where you left off" }).getByRole("link").first().click();
+    await p.says("Racket up early");
+    await menu(p, "Count a video");
+    await p.btn("Back").click();
+    await p.heading("Is your practice working?");
+    await menu(p, /From /);
+    await p.says("Racket up early");
+    assert.equal(await p.kept(MINE), null, "looking round kept something on the player's phone");
   },
 
   /** Links already in people's chats, and players already on their phones, from the version that was live on 22 Dec. */
@@ -156,7 +222,7 @@ export const JOURNEYS = {
     await fresh.open("#/players");
     const [chooser] = await Promise.all([fresh.page.waitForEvent("filechooser"), fresh.btn("Bring back a copy").click()]);
     await chooser.setFiles({ name: "players.json", mimeType: "application/json", buffer: Buffer.from(OLD.copy) });
-    await fresh.says("Maya");
+    await fresh.says("José"); // not Maya: a new phone's list starts with a made-up one
     assert.deepEqual(counts(await fresh.kept(PLANS), "Maya"), counts(saved[PLANS], "Maya"));
     await fresh.open("#/players");
     await fresh.says("José");
@@ -208,6 +274,42 @@ export const JOURNEYS = {
     await beth.heading("Count 40 again.");
   },
 
+  /** A player with no coach: their own shot, the link that brings it back on a new phone, and a coach who takes them on. */
+  async "own shot"({ phone, small }) {
+    const maya = await phone("player", { at: START, small });
+    await maya.open("play/");
+    await maya.link("Pick my shot").click();
+    await maya.heading("Pick one shot.");
+    await maya.btn("tennis").click();
+    await maya.btn("first serve").click();
+    await maya.look();
+    await maya.btn("Start").click();
+    await maya.btn("Count 40 balls").click();
+    await maya.tap(40, 14);
+    await maya.btn("Done").click();
+    await maya.look();
+    const own = await maya.sendLink("Send it to myself");
+    await maya.page.getByText("Ask a coach what to fix").click();
+    await maya.fill("Your first name", "Maya");
+    const ask = await maya.sendLink("Send it to a coach");
+
+    const [fresh, coach] = await Promise.all([phone("new phone", { at: START + 15 * DAY, small }), phone("coach", { at: START + DAY, small })]);
+    await fresh.open(own);
+    await fresh.heading("Count 40 again.");
+    await fresh.btn("Count 40 balls").click();
+    await fresh.tap(40, 25);
+    await fresh.says("A clear jump.");
+    await fresh.btn("Done").click();
+    await fresh.says("25 of 40 in");
+    await fresh.look();
+
+    await coach.open(ask);
+    await coach.btn("Yes, add Maya").click();
+    await coach.heading("Maya");
+    await coach.look();
+    assert.deepEqual(counts(await coach.kept(PLANS), "Maya"), ["14/40"]);
+  },
+
   /** A phone two people share, and one of them taking their name off it. */
   async "a shared phone"({ phone }) {
     const sam = await phone("captain", { at: START });
@@ -233,7 +335,8 @@ export const JOURNEYS = {
     assert.match(everything, /Dan/);
   },
 
-  /** A player who films it: three balls found by their sound, marked, and sent to the coach as a count. */
+  /** A player who films it: three hits found by their sound, marked, and sent to the coach as a count. Then the same
+   *  video with no listening at all. */
   async film({ phone, clips, small }) {
     const { film } = await clips;
     const p = await phone("player", { at: OLD.now, small });
@@ -243,7 +346,7 @@ export const JOURNEYS = {
     await p.look();
     await p.btn(/filmed it/).click();
     await p.page.locator("input[type=file]").first().setInputFiles(film);
-    await p.btn("Go through 3 balls").click({ timeout: 45_000 });
+    await p.btn("Go through 3 hits").click({ timeout: 45_000 });
     await p.look();
     for (const [n, mark] of ["In", "Out", "In"].entries()) {
       await p.says(`Ball ${n + 1} of 3`);
@@ -254,6 +357,29 @@ export const JOURNEYS = {
     await p.btn("Use 2 of 3 as my count").click();
     await p.look();
     assert.deepEqual(counts(await p.kept(MINE), "Ben"), ["2/3"]);
+
+    // The same video in a hall too loud to listen in: marked as it plays, and put right by going back.
+    await p.open("#/film");
+    await p.btn(/filmed it/).click();
+    await p.page.locator("input[type=file]").first().setInputFiles(film);
+    await p.btn("Mark as it plays").click({ timeout: 45_000 });
+    const here = p.page.getByRole("dialog");
+    const tap = async (at, mark) => {
+      await here.getByRole("slider").fill(String(at));
+      await here.getByRole("button", { name: mark, exact: true }).click();
+    };
+    await here.getByRole("button", { name: "Play", exact: true }).click();
+    await here.getByRole("button", { name: "Pause", exact: true }).click();
+    await tap(3, "In");
+    await tap(7, "Out");
+    await tap(11, "In");
+    await tap(7.3, "In");
+    await p.look();
+    await here.getByText("3 in").first().waitFor();
+    await here.getByRole("button", { name: "Undo the last one" }).click();
+    await here.getByRole("button", { name: "See the count" }).click();
+    await p.says("2 of 2 in");
+    await p.look();
   },
 
   /** The body check finds the swing in a video and draws the body on a picture that isn't black. */
@@ -280,11 +406,79 @@ export const JOURNEYS = {
     await p.look();
   },
 
+  /** A coach sets a movement drill, and the player's phone calls it: every call out loud, a pause, a stop, and the message back. */
+  async ghosting({ phone, small }) {
+    const coach = await phone("coach", { small });
+    await coach.open("#/ghosting");
+    await coach.heading("Movement, called out loud.");
+    await coach.btn(/^Four corners/).click();
+    await coach.btn("front left").click(); // and out again
+    await coach.btn("Sets: less").click();
+    await coach.btn("Sets: less").click();
+    await coach.fill(/^Your name, as they know you/, "Coach Sam");
+    await coach.look();
+    const link = await coach.sendLink("Send the drill");
+    assert.match(link, /#drill=/);
+
+    const maya = await phone("player", { small });
+    // A phone with a voice of its own, that writes down what it says. Time is wound on by hand.
+    await maya.context.addInitScript(() => {
+      window.__said = [];
+      const voices = [{ name: "Own", lang: "en-GB", localService: true }];
+      const speech = { getVoices: () => voices, cancel() {}, speak: (u) => u.text.trim() && window.__said.push(u.text) };
+      Object.defineProperty(window, "speechSynthesis", { value: speech, configurable: true });
+      Object.defineProperty(window, "SpeechSynthesisUtterance", { value: class { constructor(text) { this.text = text; } }, configurable: true });
+    });
+    await maya.context.clock.install();
+    const wait = (s) => maya.context.clock.runFor(s * 1000);
+    const said = () => maya.page.evaluate(() => window.__said);
+    await maya.open(link);
+    await maya.heading("Four corners");
+    for (const words of ["From Coach Sam", "Stay balanced all the way.", "Before you start", /chest pain/]) await maya.says(words);
+    await maya.btn(/warmed up/).click();
+    await maya.says("Get ready");
+    await wait(10.5);
+    await maya.look();
+    await wait(14);
+    const three = (await said()).filter((w) => /^(front|back) /.test(w));
+    assert.equal(three.length, 3, (await said()).join(" | "));
+    assert.ok(!three.some((w) => w.startsWith("front left")), "it called a position the coach took out");
+    await maya.btn("Pause").click();
+    await wait(30);
+    await maya.look();
+    assert.equal((await said()).at(-1), "Paused.");
+    await maya.btn("Carry on").click();
+    await wait(5 + 14.5); // counted back in, then the two calls that were left
+    await maya.says("Got there and back each time?");
+    await maya.btn("All").click();
+    await maya.btn("Slower").click();
+    await maya.says("Next set: a call every 7.5 s");
+    await maya.look();
+    await wait(45 + 8);
+    await maya.btn("Stop").click();
+    await maya.heading("Stopped.");
+    await maya.says(/^7 calls in 2 sets/);
+    await maya.says("CALLED BY THE PHONE. IT DIDN'T WATCH");
+    await maya.btn("Hard").click();
+    await maya.look();
+    const { text } = await maya.send("Send it");
+    assert.match(text, /^Four corners: stopped after 7 calls, in set 2 of 2, a call every 7 to 7\.5 s\. Got to all of them in 1 set\. It felt: hard\. http/);
+    await wait(1);
+    assert.equal((await said()).at(-1), "Stopped.");
+    const quiet = (await said()).length;
+    await wait(30);
+    assert.equal((await said()).length, quiet, "it went on calling after Stop");
+    assert.equal((await maya.kept("ghost.ghosting.v1")).done.length, 1);
+
+    await coach.open(link.slice(0, 60));
+    await coach.heading("This link is cut short.");
+  },
+
   /** Every page a visitor can reach, at the size of the smallest phone and of this one. */
   async pages({ phone, base }) {
     const [p, tiny] = await Promise.all([phone("visitor"), phone("small phone", { small: true })]);
     for (const v of [p, tiny]) {
-      for (const to of ["", "#/new", "#/new-team", "#/film", "#/swing", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
+      for (const to of ["", "#/new", "#/new-team", "#/film", "#/filming", "#/swing", "#/shots", "#/ghosting", "#/live", "#live=WzEsMSwxLDAsIkxlYW4gb3ZlciBhIGxpdHRsZSBtb3JlLiIsIlNhbSJd", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
     }
     // The made-up player always says so.
     await p.open("");

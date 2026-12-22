@@ -91,8 +91,13 @@ export function loadTracker(onShare: (share: number) => void = () => {}): Promis
   return tracker;
 }
 
+/** After the tracker has failed on a picture, so the next go starts a fresh one. */
+export function dropTracker() {
+  tracker = null;
+}
+
 /** A video element playing this file, ready to seek. */
-async function openVideo(file: Blob): Promise<{ video: HTMLVideoElement; done: () => void }> {
+export async function openVideo(file: Blob): Promise<{ video: HTMLVideoElement; done: () => void }> {
   const url = URL.createObjectURL(file);
   const video = document.createElement("video");
   video.muted = true;
@@ -135,7 +140,7 @@ const BLACK = 6;
 /** Longer than opening a video or any jump in it takes on a slow phone. */
 const SEEK_MS = 20_000;
 
-function seek(video: HTMLVideoElement, s: number): Promise<void> {
+export function seek(video: HTMLVideoElement, s: number): Promise<void> {
   return new Promise((ok, fail) => {
     const end = () => {
       clearTimeout(late);
@@ -210,7 +215,7 @@ export async function readClip(file: Blob, onStep: (s: Step) => void, picked?: n
         try {
           return landmarker.detect(canvas);
         } catch (e) {
-          tracker = null; // the next go starts a fresh one
+          dropTracker();
           throw new ClipError("stopped", String(e));
         }
       })();

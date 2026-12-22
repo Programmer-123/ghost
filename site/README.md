@@ -12,6 +12,7 @@ The public website, which customers know as Regroove (Ghost is the project and t
 | `move/send.ts` | The old address: sends every link on, and offers one tap to bring what this browser saved |
 | `move/receive.ts` | The new address's `/move/`: takes it in |
 | `move/saved.ts` | What is saved, and how two browsers' worth are joined. No page, so it has tests |
+| `offline/` | What lets the site open, count and save with no signal, and the switch that turns it off: [offline/README.md](offline/README.md) |
 | `check.mjs` | Plays the whole move in a browser, with made-up players |
 
 Nothing under `app/coach` or `app/front` is changed by any of this. `build.mjs` runs their own build, then adds the pages beside them and one line of links under each. A wrong address gets `404.html` (`not_found_handling` in `wrangler.jsonc`).
@@ -60,4 +61,8 @@ node --test site/*.test.mjs
 node site/check.mjs
 ```
 
-The last needs a Playwright browser, or `CHROMIUM=/path/to/chromium`. It checks Chromium only. Safari on an iPhone has to be tried by hand.
+```
+node site/offline/check.mjs
+```
+
+The last two need a Playwright browser, or `CHROMIUM=/path/to/chromium`. `site/check.mjs` checks Chromium only. `site/offline/check.mjs` also checks Safari's engine where WebKitGTK is installed. Safari on an iPhone has to be tried by hand.

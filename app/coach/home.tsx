@@ -1,8 +1,8 @@
 "use client";
 
-// The page for a coach: the two things it gives them (a picture to send back, and the before and after), how it works,
-// and a way to look round with made-up players. Every count shown here is made up and says so. The picture is the
-// page's own reply on a real swing: aryan's, 11 December 2026, shown with their OK.
+// The page for a coach: the two things it gives them (a picture to send back, and a lesson report), how it works, and a
+// way to look round with made-up players. Every count shown here is made up and says so. The picture is the page's own
+// reply on a real swing: aryan's, 11 December 2026, shown with their OK.
 
 import type { ReactNode } from "react";
 import { Tag } from "@/components/ghost/blocks";
@@ -12,34 +12,31 @@ import { KitPlan } from "../film/kit";
 import { TITLE } from "../front/look";
 import { Pages, Send } from "../front/share";
 import { BRAND } from "./brand";
-import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, planOf, sortPlans } from "./plan";
+import { ByHand, DISPLAY, LinkButton, MadeUp } from "./bits";
+import { PRACTICE_BALLS, TEST_BALLS, sortPlans } from "./plan";
 import { PlayerRow } from "./players";
 import { LINE_WORDS, clearWords, headline, totalOf, whoWords } from "./record";
 import { Slopes } from "./record-page";
-import { EXAMPLE_REPLY, SAMPLE_RESULT, samplePlans } from "./sample";
-import { VERDICT_WORDS, outcome, shotWords } from "./words";
+import { EXAMPLE_REPLY, EXAMPLE_REPORT, samplePlans } from "./sample";
 
 const NOW = 1_800_000_000_000; // any fixed time will do: the made-up players only show days ago
 const PLANS = samplePlans(NOW);
-const PROOF = planOf({ coach: "", plans: PLANS, open: null }, SAMPLE_RESULT)!;
 
 const TOTAL = totalOf(PLANS, NOW);
 
 const STEPS: [string, string][] = [
   ["Set the one fix", `In a lesson, or from a video they send you. Draw on the frame, add one cue, and count their first ${TEST_BALLS} balls.`],
   ["They practise it", `They open your link, count ${PRACTICE_BALLS} balls twice a week and send you the number. No app and no login.`],
-  ["Count again", `Two weeks later, the same ${TEST_BALLS} balls. Send the before and after to the player, or to a parent.`],
+  ["Count again", `Two weeks later, the same ${TEST_BALLS} balls. Send the player, or a parent, a report with the before and after.`],
 ];
 
 const KITS: [string, string][] = [
-  ["1 phone", `Leant on a bag or in a friend's hand. ${BRAND} finds the hits by their sound, ready to mark In or Out.`],
+  ["1 phone", `Leant on a bag or in a friend's hand. ${BRAND} listens for the hits and you mark them In or Out. In a loud hall, or for soft shots, tap them as the video plays.`],
   ["2 or more", `Every side of the same ball, side by side. ${BRAND} lines the videos up by their sound.`],
   ["Watch", "Optional. An Apple Watch adds how fast the wrist turned on each ball."],
 ];
 
 export function Home({ onLookRound, bringBack }: { /** Left out once they have players of their own, which made-up ones would replace. */ onLookRound?: () => void; bringBack: ReactNode }) {
-  const means = outcome(PROOF)!.means;
   return (
     <div className="flex flex-col">
       <section className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1240px] gap-12 px-(--ghost-gutter) pt-8 pb-14 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-20 lg:py-10">
@@ -81,23 +78,23 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
       </section>
 
       <section className="mx-auto grid w-full grid-cols-[minmax(0,1fr)] max-w-[1240px] gap-8 px-(--ghost-gutter) pb-16 lg:grid-cols-[1fr_1.4fr] lg:items-center lg:gap-20 lg:pb-24">
-        <div className="flex flex-col gap-3">
-          <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>Then show them the number.</h2>
-          <p className="text-[15.5px] leading-relaxed text-(--soft)">Send it as a picture, with their swing before and after beside the count.</p>
-        </div>
-        <figure className="ghost-hud relative flex flex-col gap-7 p-6 sm:p-9">
-          <figcaption className="flex items-start justify-between gap-4">
-            <span className="flex flex-col gap-1.5">
-              <span className={cn(DISPLAY, "text-[30px] leading-none")}>{PROOF.player}</span>
-              <Label>{shotWords(PROOF)}</Label>
-            </span>
-            <Tag tone="mock">MOCK</Tag>
-          </figcaption>
-          <BeforeAfter plan={PROOF} dates={false} />
-          <p className="text-[15px] leading-relaxed text-(--soft)">{VERDICT_WORDS[means]}</p>
-          <div className="border-t pt-5">
-            <Cue plan={PROOF} className="text-[26px]! sm:text-[30px]!" />
+        <div className="flex flex-col items-start gap-6">
+          <div className="flex flex-col gap-3">
+            <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>Then send them the lesson.</h2>
+            <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">
+              Your one cue in your own words, their swing before and after, the count, and what to practise until next time. Your phone makes it into a PDF, ready for WhatsApp.
+            </p>
           </div>
+          <LinkButton variant="outline" href={EXAMPLE_REPORT.pdf} target="_blank" className="h-14 px-7! max-sm:w-full">
+            Open the whole example
+          </LinkButton>
+        </div>
+        {/* A phone has room for one page. */}
+        <figure className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
+          {/* eslint-disable-next-line @next/next/no-img-element -- the static site has no server to resize it */}
+          <img src={EXAMPLE_REPORT.pages[0]} width={900} height={1843} loading="lazy" alt="Page 1 of a made-up player's lesson report, marked MOCK. What we worked on: Bend your front knee. Get down to it. Then the coach's own words: went well, watch for, next time. Under them the swing drawn before, in orange, and after, in cyan." className="h-auto w-full border" />
+          {/* eslint-disable-next-line @next/next/no-img-element -- as above */}
+          <img src={EXAMPLE_REPORT.pages[1]} width={900} height={954} loading="lazy" alt="Page 2, marked MOCK. The count, 14 of 40 then 25 of 40, and a chart of every count between." className="hidden h-auto w-full border sm:block" />
         </figure>
       </section>
 
@@ -111,6 +108,35 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
         </div>
         <LinkButton variant="outline" href="#/swing" className="h-14 self-start px-7! max-sm:w-full">
           Compare two swings
+        </LinkButton>
+        <a href="#/shots" className="ghost-inlineLink self-start">
+          Or find just the backhands in a long practice video
+        </a>
+      </section>
+
+      <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 px-(--ghost-gutter) pb-16 lg:pb-24">
+        <div className="flex max-w-[640px] flex-col gap-3">
+          <Tag className="self-start">NEW · BEING TESTED</Tag>
+          <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>Send them a movement drill.</h2>
+          <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">
+            Pick the positions, the pace and the rest. Their phone calls each one out loud, for ghosting in squash or shadow footwork in tennis.
+          </p>
+        </div>
+        <LinkButton variant="outline" href="#/ghosting" className="h-14 self-start px-7! max-sm:w-full">
+          Set a drill
+        </LinkButton>
+      </section>
+
+      <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 px-(--ghost-gutter) pb-16 lg:pb-24">
+        <div className="flex max-w-[640px] flex-col gap-3">
+          <Tag className="self-start">NEW · BEING TESTED</Tag>
+          <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>Your cue, when you&apos;re not there.</h2>
+          <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">
+            Set one thing. The player stands their phone up and swings, and it says your words when they need them. Then it goes quiet, to see if they can do it alone.
+          </p>
+        </div>
+        <LinkButton variant="outline" href="#/live" className="h-14 self-start px-7! max-sm:w-full">
+          Set a live cue
         </LinkButton>
       </section>
 
@@ -176,7 +202,7 @@ export function Home({ onLookRound, bringBack }: { /** Left out once they have p
         <div className="flex flex-col gap-3 border-t pt-7">
           <ByHand />
           <p className="max-w-[44em] text-[15px] leading-relaxed text-(--soft)">
-            {BRAND} can find the hits in a video by their sound. You or your player say which went In or Out, so every count is yours, in any sport where a shot is in or out. The names and counts stay on your phones and in the links you send each other, and a video never leaves the phone you open it on. There is no account and nothing is uploaded.
+            {BRAND} can find the hits in a video by their sound, though not in every hall, and not every soft shot. You or your player say which went In or Out, so every count is yours, in any sport where a shot is in or out. The names and counts stay on your phones and in the links you send each other, and a video never leaves the phone you open it on. There is no account and nothing is uploaded.
           </p>
           <LinkButton href="#/new" className="mt-3 h-14 self-start px-7! max-sm:w-full">
             Set up a player

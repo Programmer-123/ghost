@@ -8,42 +8,51 @@ import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { BRAND } from "../coach/brand";
 import { LinkButton, RowLink } from "../coach/bits";
-import { TEST_BALLS, encode, type Store } from "../coach/plan";
-import { capital, coachName, shotWords } from "../coach/words";
+import { TEST_BALLS, type Plan, type Store } from "../coach/plan";
+import { capital, shotWords } from "../coach/words";
 import { HEADING, LEAD, TITLE, WRAP } from "./look";
 import { KEPT_HREF, pageHref, type PageId } from "./pages";
+import { pickUps, standing } from "./pick-up";
 import { Pages, Send } from "./share";
 import { Try } from "./try-it";
 
 const DOORS: [PageId, string, string][] = [
   ["coach", "I coach", "Show your players if it's working."],
-  ["play", "I play", "See if your practice is paying off."],
+  ["play", "I play", "Count one shot now, and again in two weeks."],
   ["team", "I run a team", "One link, and everyone counts."],
 ];
 
-const ASKED: [q: string, a: string, more?: string | null][] = [
+const ASKED: [q: string, a: string, more?: [words: string, href: string] | null][] = [
   ["What is it, exactly?", `A web page that keeps score of one shot. You say what counts as in, count ${TEST_BALLS}, work on one thing, and count ${TEST_BALLS} again.`],
-  ["Who decides what went in?", `You do. Tap In or Out as you hit. Or film it: ${BRAND} finds the hits by their sound, and you say In or Out. It doesn't follow the ball, and it never guesses a number.`],
+  ["Who decides what went in?", `You do. Tap In or Out as you hit. Or film it: ${BRAND} listens for the hits, and you say In or Out. In a loud hall, or for soft shots, you mark them as the video plays. It doesn't follow the ball, and it never guesses a number.`],
   ["How does it know what's luck?", `Hit ${TEST_BALLS} balls twice and the count moves a little by itself. ${BRAND} only calls it up when a gap that size is rarely luck. That says the shot changed. It can't prove why.`],
   ["Which sports?", "Any shot you can call in or out. Squash targets are drawn on a court. For tennis, golf and the rest, you write the target in your own words."],
-  ["Where do videos and names go?", "A video never leaves the phone you open it on. Names and counts stay in your browser and in the links you send each other.", KEPT_HREF],
+  ["Where do videos and names go?", "A video never leaves the phone you open it on. Names and counts stay in your browser and in the links you send each other.", KEPT_HREF ? ["What stays on your phone", KEPT_HREF] : null],
+  ["Does it work with no signal?", "Yes, once you've opened it with some. It counts and saves on the phone, and you send the count when you're back in range.", ["Put it on your Home Screen", "#/app"]],
   ["What does it cost?", "Nothing. It's being tested, and it's free to use while it is. There's nothing to sign up for."],
   ["Who's behind it?", "Made by aryan, a squash player at Imperial College London."], // aryan's choice of words, 22 December 2026
   ["What do I need?", "A phone. A second phone or an Apple Watch adds more, but you can start without either."],
 ];
 
-/** A player's own plans on this phone, so the plain address takes them back to it. */
-export function PickUp({ mine }: { mine: Store }) {
-  const plans = mine.plans.filter((p) => !p.ended).slice(-3).reverse();
-  if (plans.length === 0) return null;
+/** What this phone already has: a coach's players, and a player's own plans. */
+export function PickUp({ mine, seen, waiting = null }: { mine: Store; /** The plan opened last. */ seen: Plan | null; /** How many players need this coach. Null on a phone that isn't a coach's. */ waiting?: number | null }) {
+  const plans = pickUps(mine, seen);
+  if (plans.length === 0 && waiting === null) return null;
+  const row = "min-h-14! py-2.5!";
   return (
     <section aria-label="Pick up where you left off" className={cn(WRAP, "pt-2 pb-4")}>
       <div className="flex flex-col">
-        {plans.map((p) => (
-          // Without the counts: this phone has them, and a link that holds them says the coach has been sent them.
-          <RowLink key={p.id} href={`#plan=${encode({ ...p, counts: [] })}`} className="min-h-14! py-2.5!">
+        {waiting !== null && (
+          <RowLink href="#/players" className={row}>
             <span className="text-[16px]">
-              {capital(shotWords(p))} <span className="text-(--soft)">from {p.team ? p.team.name : coachName(p)}</span>
+              Your players {waiting > 0 && <span className="text-(--soft)">{waiting === 1 ? "1 needs you" : `${waiting} need you`}</span>}
+            </span>
+          </RowLink>
+        )}
+        {plans.map(({ plan: p, href }) => (
+          <RowLink key={p.id} href={href} className={row}>
+            <span className="text-[16px]">
+              {capital(shotWords(p))} <span className="text-(--soft)">{standing(p)}</span>
             </span>
           </RowLink>
         ))}
@@ -55,10 +64,10 @@ export function PickUp({ mine }: { mine: Store }) {
 const TRY = "try";
 export const toTry = () => document.getElementById(TRY)?.scrollIntoView({ block: "start" });
 
-export function Front({ mine }: { mine: Store }) {
+export function Front({ mine, seen, waiting }: { mine: Store; seen: Plan | null; waiting: number | null }) {
   return (
     <div className="flex flex-col">
-      <PickUp mine={mine} />
+      <PickUp mine={mine} seen={seen} waiting={waiting} />
       <div className={cn(WRAP, "grid grid-cols-[minmax(0,1fr)] gap-10 pt-5 pb-16 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1.08fr_1fr] lg:items-center lg:gap-20 lg:py-8")}>
         <section className="flex min-w-0 flex-col gap-5 lg:gap-7">
           <h1 className={TITLE}>Is your practice working?</h1>
@@ -79,7 +88,7 @@ export function Front({ mine }: { mine: Store }) {
             ))}
           </nav>
         </section>
-        <div id={TRY} className="mx-auto w-full max-w-[560px] scroll-mt-3 lg:mr-0 lg:w-[min(100%,calc((100svh-420px)*1.2))] lg:min-w-[440px]">
+        <div id={TRY} className="mx-auto w-full max-w-[560px] lg:mr-0 lg:w-[min(100%,calc((100svh-420px)*1.2))] lg:min-w-[440px]">
           <Try
             after={
               <div className="grid grid-cols-3 gap-2">
@@ -108,7 +117,7 @@ export function Front({ mine }: { mine: Store }) {
                 {more && (
                   <>
                     {" "}
-                    <a href={more} className="text-foreground underline underline-offset-4">What stays on your phone</a>
+                    <a href={more[1]} className="text-foreground underline underline-offset-4">{more[0]}</a>
                   </>
                 )}
               </p>

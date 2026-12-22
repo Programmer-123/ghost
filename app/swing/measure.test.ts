@@ -209,6 +209,15 @@ test("nothing is called from fewer than three swings, however far apart they are
   assert.ok(changed(clip(FEWEST, 0), clip(FEWEST, 300)).every((c) => c.real));
 });
 
+test("one video hitting left and one hitting right are never compared, whoever said which way", () => {
+  const way = (forward: -1 | 0 | 1) => Array.from({ length: 9 }, (_, i): SwingRead => ({ t: i, forward, values: {}, why: {} }));
+  const clip = (knee: number, forward: -1 | 0 | 1) => from([clipOf("knee", Array(9).fill(knee))], 80, way(forward));
+  assert.equal(notAlike(clip(20, -1), clip(60, 1)), "way");
+  assert.deepEqual(compare(clip(20, -1), clip(60, 1)).map((c) => [c.real, c.p, c.why]), [[false, null, "way"]]);
+  for (const [a, b] of [[1, 1], [-1, -1], [0, 1]] as const) assert.equal(notAlike(clip(20, a), clip(60, b)), null);
+  assert.ok(compare(clip(20, 1), clip(60, 1))[0].real);
+});
+
 test("a body kept with the numbers since left out still opens, and they are neither shown nor compared", () => {
   const kept = (ahead: number, armAway: number, ready: number): Body => ({
     made: 0, hand: "right", aspect: 1, fps: 60, byHand: false, swings: [], shown: null,
