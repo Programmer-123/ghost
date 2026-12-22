@@ -2,6 +2,7 @@
 // be sure of is left out, and a number the page no longer shows is dropped. No React, so app/coach/copy.test.ts runs it.
 
 import type { Body } from "./body";
+import type { NoContact, Refused } from "./contact";
 import { LM, METRICS, WHY, type MetricId, type Spot, type Summary, type SwingRead, type Why } from "./measure";
 
 type Loose = Record<string, unknown>;
@@ -48,6 +49,12 @@ function readShown(v: unknown): Body["shown"] {
   return t !== null && points.length > LM.rAnkle ? { t, points, forward: way(o.forward) } : null;
 }
 
+const REFUSED: Record<NoContact, true> = { still: true, unheard: true, unseen: true, twice: true, mark: true };
+function readRefused(v: unknown): Refused[] {
+  const heard = num(obj(v).heard, 0, DAY), y = obj(v).why;
+  return heard !== null && typeof y === "string" && Object.hasOwn(REFUSED, y) ? [{ heard, why: y as NoContact }] : [];
+}
+
 /** A body check with every field checked, or null when it can't be one. */
 export function readBody(v: unknown): Body | null {
   const o = obj(v);
@@ -61,6 +68,8 @@ export function readBody(v: unknown): Body | null {
     byHand: o.byHand === true,
     swings: list(o.swings, MOST_SWINGS).flatMap(readSwing),
     summary: METRICS.map(({ id }) => readSummary(list(o.summary, 40), id)),
+    // Left out when it isn't there, not made up as empty: without it the body was measured the old way and isn't compared.
+    ...(Array.isArray(o.refused) && { refused: list(o.refused, MOST_SWINGS).flatMap(readRefused) }),
     shown: readShown(o.shown),
   };
 }

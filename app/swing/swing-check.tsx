@@ -299,10 +299,13 @@ function Changes(props: { before: Body; after: Body; counts: Counts | null }) {
         <p className="text-[17px] leading-relaxed text-pretty">One video was read as right-handed and the other as left-handed, so they can&apos;t be compared. Choose the hand they play with, then open both videos again.</p>
       </section>
     );
-  if (!props.before.refused || !props.after.refused)
+  const old = (["before", "after"] as const).filter((side) => !props[side].refused);
+  if (old.length)
     return (
       <section className="ghost-hud p-6 sm:p-10" aria-label="What changed">
-        <p className="text-[17px] leading-relaxed text-pretty">One of these was read before the page could tell the racket&apos;s sound from the ball hitting the wall, so its swings may have been measured too late. Open that video again to compare the two.</p>
+        <p className="text-[17px] leading-relaxed text-pretty">
+          {old.length === 2 ? "Both videos were" : `The ${old[0]} video was`} read before the page could tell the racket&apos;s sound from the ball hitting the wall, so {old.length === 2 ? "their" : "its"} swings may have been measured too late. Open {old.length === 2 ? "both" : "it"} again to compare the two.
+        </p>
       </section>
     );
   return <Compared {...props} />;

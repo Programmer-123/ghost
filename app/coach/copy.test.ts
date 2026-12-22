@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bodyOf } from "../swing/body";
+import { bodyOf, type Body } from "../swing/body";
 import { LM, METRICS, type Pose, type Spot3 } from "../swing/measure";
 import { bring, copyDue, readCopy, writeCopy, type Owned, type OwnedBody } from "./copy";
 import { DAY_MS, EMPTY_STORE, planOf, type Store } from "./plan";
@@ -71,7 +71,7 @@ const poses: Pose[] = Array.from({ length: 41 }, (_, i) => ({
   p: Array.from({ length: 33 }, (_, k) => ({ x: k === LM.rWrist ? 0.9 - i * 0.02 : 0.5 + (k % 2) * 0.02, y: 0.1 + k * 0.025, v: 0.9 })),
   w: Array.from({ length: 33 }, (_, k): Spot3 => [(k % 2) * 0.1, k * 0.05, 0]),
 }));
-const body = bodyOf(poses, [660, 700, 740], "right", 16 / 9, 30, false, NOW);
+const body: Body = { ...bodyOf(poses, [660, 700, 740], "right", 16 / 9, 30, false, NOW), refused: [{ heard: 1200, why: "still" }] };
 const check: OwnedBody = { id: "sample05", side: "after", kept: { body, frame: new Blob([JPEG], { type: "image/jpeg" }), left: 2 } };
 const plain = (v: unknown) => JSON.parse(JSON.stringify(v));
 
@@ -114,6 +114,9 @@ test("a body check that has been changed can't break the page or put anything bu
   const [odd] = await read({ ...good, body: { ...good.body, swings: [{ t: "now" }, null], summary: [{ id: "lean", middle: "<b>", values: [1, "2", null], why: "constructor" }, { id: "speed", middle: 90 }], shown: { t: 1, points: [{ x: 0, y: 0, v: 1 }] } } });
   assert.deepEqual(odd.kept.body.swings, []);
   assert.equal(odd.kept.body.shown, null);
+  const refused = async (v: unknown) => (await read({ ...good, body: { ...good.body, refused: v } }))[0].kept.body.refused;
+  assert.deepEqual(await refused([{ heard: 5, why: "still" }, { heard: "5", why: "still" }, { heard: 5, why: "constructor" }, null]), [{ heard: 5, why: "still" }]);
+  assert.equal(await refused(undefined), undefined); // measured before the sounds were checked, which has to go on showing
   assert.deepEqual(odd.kept.body.summary.map((s) => s.id), METRICS.map((m) => m.id));
   assert.deepEqual(odd.kept.body.summary.find((s) => s.id === "lean"), { id: "lean", read: 0, of: 0, middle: null, spread: null, why: null, values: [1] });
 });
