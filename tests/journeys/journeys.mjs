@@ -233,7 +233,8 @@ export const JOURNEYS = {
     assert.match(everything, /Dan/);
   },
 
-  /** A player who films it: three balls found by their sound, marked, and sent to the coach as a count. */
+  /** A player who films it: three hits found by their sound, marked, and sent to the coach as a count. Then the same
+   *  video with no listening at all. */
   async film({ phone, clips, small }) {
     const { film } = await clips;
     const p = await phone("player", { at: OLD.now, small });
@@ -243,7 +244,7 @@ export const JOURNEYS = {
     await p.look();
     await p.btn(/filmed it/).click();
     await p.page.locator("input[type=file]").first().setInputFiles(film);
-    await p.btn("Go through 3 balls").click({ timeout: 45_000 });
+    await p.btn("Go through 3 hits").click({ timeout: 45_000 });
     await p.look();
     for (const [n, mark] of ["In", "Out", "In"].entries()) {
       await p.says(`Ball ${n + 1} of 3`);
@@ -254,6 +255,29 @@ export const JOURNEYS = {
     await p.btn("Use 2 of 3 as my count").click();
     await p.look();
     assert.deepEqual(counts(await p.kept(MINE), "Ben"), ["2/3"]);
+
+    // The same video in a hall too loud to listen in: marked as it plays, and put right by going back.
+    await p.open("#/film");
+    await p.btn(/filmed it/).click();
+    await p.page.locator("input[type=file]").first().setInputFiles(film);
+    await p.btn("Mark as it plays").click({ timeout: 45_000 });
+    const here = p.page.getByRole("dialog");
+    const tap = async (at, mark) => {
+      await here.getByRole("slider").fill(String(at));
+      await here.getByRole("button", { name: mark, exact: true }).click();
+    };
+    await here.getByRole("button", { name: "Play", exact: true }).click();
+    await here.getByRole("button", { name: "Pause", exact: true }).click();
+    await tap(3, "In");
+    await tap(7, "Out");
+    await tap(11, "In");
+    await tap(7.3, "In");
+    await p.look();
+    await here.getByText("3 in").first().waitFor();
+    await here.getByRole("button", { name: "Undo the last one" }).click();
+    await here.getByRole("button", { name: "See the count" }).click();
+    await p.says("2 of 2 in");
+    await p.look();
   },
 
   /** The body check finds the swing in a video and draws the body on a picture that isn't black. */
