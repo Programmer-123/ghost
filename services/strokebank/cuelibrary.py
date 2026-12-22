@@ -12,7 +12,8 @@ alone: no stills, no measurements. Everything countable is done here in code:
 Steps (each resumes; the answers are cached in cuelibrary_cache.jsonl):
 
     python -m strokebank.cuelibrary build [--sports squash tennis ...] [--min-channels 2] [--workers 8]
-        1. families  free-text stroke names -> a short list of strokes per sport
+        1. families  free-text stroke names -> a short list of strokes per sport; on a court, cues about getting to the
+                     ball and back become one group, "movement", or they lie scattered over every stroke
         2. group     cues of one stroke -> cards, 120 cues at a time
         3. merge     cards of one stroke that say the same thing -> one card, until nothing more merges
     python -m strokebank.cuelibrary audit [--n 60]
@@ -75,6 +76,10 @@ class Families(BaseModel):
     families: list[Family]
 
 
+class Moving(BaseModel):
+    moving: list[int] = Field(description="The numbers of the cues about moving around the court")
+
+
 class CardDraft(BaseModel):
     fault: str = Field(description="What the player does wrong, at most 10 words; '' only if no member names or "
                                    "clearly implies one")
@@ -111,6 +116,13 @@ use. Keep strokes apart when coaches teach them differently (a drop is not a dri
 kick serve is taught within serve). Names that only add a direction, a drill or a situation belong with their stroke.
 Every id goes in exactly one family. Aim for the ten to twenty strokes a coach would list, plus 'general' for names
 that are not a stroke."""
+
+MOVEMENT, COURT = "movement", ("tennis", "squash", "badminton", "padel")
+MOVING_SYSTEM = """You sort coaching cues for {sport} into two piles. moving: where the player goes or how they get there,
+for any shot. Being ready, the split step, the first step, running or turning to run, the small steps that set the
+distance to the ball, getting there in time, coming to the net, and getting back or staying in place after the shot.
+Not moving: everything else, also the stance, the step into the ball, the weight shift and the pivot while hitting, and
+the feet during a serve. Give the numbers of the moving ones."""
 
 RULES = """Two belong together when a player would make the same change to their technique for the same reason, even
 if the coaches word it differently or name a different body part for the same movement. Popular advice is said by many
@@ -209,6 +221,17 @@ def families(sport: str, rows: list[dict], ask: Callable) -> dict[str, str]:
     out = {names[i]: norm(f.stroke) for f, mine in zip(got, ids) for i in mine}
     out.update({names[i]: names[i] for i in left})  # a name Claude forgot keeps its own
     return out
+
+
+def movement(sport: str, rows: list[dict], ask: Callable) -> set[str]:
+    """The keys of the cues about moving around the court, whatever stroke they were said for."""
+    feet = [r for r in rows if r["phase"] in ("footwork", "recovery")] if sport in COURT else []
+
+    def some(part: list[dict]) -> set[str]:
+        text = "\n".join(f"{i} | {r['stroke']} | {r['cue']} | fault: {r['fault'] or '-'}" for i, r in enumerate(part))
+        return {part[i]["key"] for i in ask(MOVING_SYSTEM.format(sport=sport), text, Moving).moving if 0 <= i < len(part)}
+
+    return set().union(*together(ask, some, chunks(feet, GROUP_CHUNK))) if feet else set()
 
 
 # ---------------------------------------------------------------- 2 group, 3 merge
@@ -406,10 +429,11 @@ def build(sports: list[str], min_channels: int, ask: Callable) -> int:
         if not mine or stopped:
             return
         try:
+            moves = movement(sport, mine, ask)
             fam = families(sport, mine, ask)
             by: dict[str, list[dict]] = defaultdict(list)
             for r in mine:
-                by[fam[norm(r["stroke"]) or "general"]].append(r)
+                by[MOVEMENT if r["key"] in moves else fam[norm(r["stroke"]) or "general"]].append(r)
             strokes = sorted(by.items(), key=lambda x: (-len(x[1]), x[0]))
             made = together(ask, lambda s: join_identical(sport, s[0], merge(
                 sport, s[0], group(sport, s[0], s[1], ask), ask)), strokes)

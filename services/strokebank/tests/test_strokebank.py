@@ -522,6 +522,29 @@ def test_cuelibrary_builds_merges_and_counts_in_code(tmp_path, monkeypatch):
     assert len(json.loads((tmp_path / "cuelibrary_members.json").read_text())[doc["cards"][0]["id"]]) == 6
 
 
+def test_cues_about_moving_around_the_court_become_one_group(tmp_path, monkeypatch):
+    from strokebank import cuelibrary as cl
+
+    split = {"cue": "Split as they hit", "fault": "Standing still", "phase": "footwork"}
+    judged = [_judged("v1_0.npz#1.0", stroke="volley", **split), _judged("v2_0.npz#1.0", stroke="forehand drive", **split),
+              _judged("v3_0.npz#1.0", stroke="forehand drive", cue="Step into it", phase="footwork"),
+              _judged("v4_0.npz#1.0", stroke="forehand drive")]
+    _bank(tmp_path, monkeypatch, judged)
+
+    def ask(system, text, out):
+        if out is cl.Families:
+            return cl.Families(families=[])
+        lines = text.splitlines()
+        if out is cl.Moving:
+            assert "squash" in system and len(lines) == 3  # only cues about the feet or getting back are looked at
+            return cl.Moving(moving=[int(x.split()[0]) for x in lines if "Split" in x] + [77])
+        return cl.CardDrafts(cards=[_draft([int(x.split()[0]) for x in lines[2:]])])
+
+    cl.build(["squash"], 2, ask)
+    cards = json.loads((tmp_path / "cuelibrary_all.json").read_text())["cards"]
+    assert {(c["stroke"], c["support"]["channels"]) for c in cards} == {("movement", 2), ("forehand drive", 2)}
+
+
 def test_a_card_is_no_more_general_than_its_cues():
     from strokebank.cuelibrary import scope_of
 
@@ -1169,6 +1192,8 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
             n = text.count("\n")
             return rg.Clashes(clashes=[rg.Clash(a=0, b=1, a_when="near the wall", b_when="mid court"),
                                        rg.Clash(a=1, b=2, a_when="", b_when="")] if n > 2 else [])
+        if out is rg.Apart:  # every fault here is "Late racket"; see the next test
+            return rg.Apart(entries=[])
         if out is rg.Looks:
             looks.append(text)
             return rg.Looks(entries=[rg.Look(entry=int(line.split(" | ")[0]), why="no",
@@ -1269,6 +1294,31 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
     assert "n1" in json.loads((tmp_path / "regroove_from.json").read_text()).values()
     answers.write_text(json.dumps([{"id": "sq-nobody-1", "verdict": "approved", "words": "", "entry": entry}]))
     assert rg.main(["checked", str(answers), "--by", "A Person"]) == 1
+
+
+def test_no_two_entries_show_a_coach_the_same_fault():
+    from strokebank import regroove as rg
+
+    rows = [{"id": i, "shots": ["drop"], "fault": f, "cue": i, "when": "", "coaches": n} for i, f, n in (
+        ("ok", "Too tense", 9), ("a", "Racket up too late", 3), ("b", "racket up too  late", 5), ("c", "Racket up too late", 2),
+        ("d", "Racket up too late", 8), ("p", "Racket up too late", 0))]
+    texts = []
+
+    def ask(system, text, out):
+        texts.append(text)
+        if len(texts) > 1:
+            return out(entries=[rg.Told(entry=1, fault="Still low at the bounce", same_as=-1)])
+        assert "ok" not in text and "5 | fixed" in text and "1 | free" in text
+        return out(entries=[
+            rg.Told(entry=0, fault="not asked", same_as=-1), rg.Told(entry=1, fault="Left arm late", same_as=-1),
+            rg.Told(entry=2, fault="Racket still low at the bounce", same_as=-1), rg.Told(entry=3, fault="x", same_as=5),
+            rg.Told(entry=4, fault="Drop: racket late " * 5, same_as=2), rg.Told(entry=5, fault="new", same_as=-1)])
+
+    got = rg.tell_apart(rows, "squash", {"p"}, ask)
+    # c says what a person approved, b and d are one piece of advice: the one more coaches teach stays
+    assert [(r["id"], r["fault"]) for r in got] == [
+        ("ok", "Too tense"), ("a", "Still low at the bounce"), ("d", "Racket up too late"), ("p", "Racket up too late")]
+    assert len(texts) == rg.TRIES and rows[1]["fault"] == "Racket up too late"
 
 
 # ---------------------------------------------------------------- searching again without asking twice

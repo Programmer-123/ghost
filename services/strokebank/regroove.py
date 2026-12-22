@@ -8,7 +8,8 @@ Built from strokebank.cuelibrary; YouTube-derived, so no video id, link, channel
 
 Only cards taught by two or more channels go in, best supported first. Claude shortens the words and names the shots;
 code counts the coaches, checks every length and list, and asks again for the entries that do not fit. One more question
-looks for two entries that would tell a coach opposite things. Then two readings that see only the entry, as a coach
+looks for two entries that would tell a coach opposite things, and entries that show the same fault get words that tell
+them apart. Then two readings that see only the entry, as a coach
 will, say whether they would tell a player that; what one calls wrong or both object to is left out. The coach who picks
 an entry, and may edit it, is the person who approves its words for a player.
 
@@ -87,6 +88,16 @@ class Clashes(BaseModel):
     clashes: list[Clash]
 
 
+class Told(BaseModel):
+    entry: int
+    fault: str = Field(description="The fault in new words, at most 48 characters; as it is for a fixed entry")
+    same_as: int = Field(description="Another entry of its group that asks for exactly the same change, else -1")
+
+
+class Apart(BaseModel):
+    entries: list[Told]
+
+
 class Look(BaseModel):
     entry: int
     verdict: Literal["good", "wrong", "unclear"]
@@ -142,6 +153,11 @@ count. For each pair write for both when that one is right, from what the entrie
 two plainly is (another shot, grip, spin, level or situation), at most 90 characters each. If nothing tells them apart,
 leave both ''. Return an empty list if there are none."""
 
+APART_SYSTEM = """A {sport} coach picks from a list on a phone and first sees only the fault. The entries of each group
+below have the same words there, so the coach cannot tell them apart. Give each entry marked free a fault of its own, in
+plain words a coach would say courtside, that names what is different: what the coach sees that this entry's cue puts
+right. At most 48 characters. Add nothing the entry does not say. Leave fixed entries as they are. If two entries of a
+group ask for exactly the same change for the same shots, say so in same_as."""
 LOOK_SYSTEM = """You are an experienced {sport} coach who works with club players. Another coach will be offered these
 entries on a phone after watching a player: the shots, what is wrong, one cue for the player, and when it applies. Judge
 each one as it stands.
@@ -167,6 +183,15 @@ for a cue about another moment, the grip, the racket face, the feet's direction,
 Most entries move none of them: give an empty list. Answer for every entry once."""
 
 
+def wording(text: str) -> list[str]:
+    out = []
+    if re.search(r"\b(left|right)[ -](hand|arm|foot|leg|knee|hip|shoulder|elbow|side|wrist)", text, re.I):
+        out.append("says left or right, which is wrong for half the players")
+    if re.search(r"https?:|www\.|youtube|channel|video", text, re.I):
+        out.append("names a source")
+    return out
+
+
 def problems(e: Entry, sport: str) -> list[str]:
     """What code can check. An empty list means it fits."""
     out = [f"{f} is {len(getattr(e, f))} characters, at most {n}" for f, n in MAX.items() if len(getattr(e, f)) > n]
@@ -175,11 +200,7 @@ def problems(e: Entry, sport: str) -> list[str]:
         out.append(f"shots not on the list: {', '.join(bad)}")
     if any(s != s.lower().strip() or len(s) > 30 for s in e.shots + e.words):
         out.append("shots and words are short and lower case")
-    if re.search(r"\b(left|right)[ -](hand|arm|foot|leg|knee|hip|shoulder|elbow|side|wrist)", f"{e.fault} {e.cue} {e.when}", re.I):
-        out.append("says left or right, which is wrong for half the players")
-    if re.search(r"https?:|www\.|youtube|channel|video", f"{e.fault} {e.cue} {e.when}", re.I):
-        out.append("names a source")
-    return out
+    return out + wording(f"{e.fault} {e.cue} {e.when}")
 
 
 def card_text(i: int, c: dict) -> str:
@@ -252,6 +273,33 @@ def second_look(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
 
         said.append({i: v for got in cl.together(ask, look, cl.chunks(order, CHUNK)) for i, v in got.items()})
     return [{**e, "doubts": [d[i] for d in said if d[i]]} for i, e in enumerate(entries)]
+
+
+def tell_apart(rows: list[dict], sport: str, fixed: set[str], ask: Callable) -> list[dict]:
+    """No two entries show a coach the same fault: one gets other words, or goes if it is the same advice twice. Words a
+    person approved are never touched."""
+    rows = [dict(r) for r in rows]
+    for _ in range(TRIES):
+        by: dict[str, list[int]] = defaultdict(list)
+        for i, r in enumerate(rows):
+            by[cl.norm(r["fault"])].append(i)
+        groups = [g for g in by.values() if len(g) > 1 and any(rows[i]["id"] not in fixed for i in g)]
+        if not groups:
+            break
+        text = "\n\n".join(f"group {n}\n" + "\n".join(
+            f"{i} | {'fixed' if rows[i]['id'] in fixed else 'free'} | {', '.join(rows[i]['shots'])} | {rows[i]['fault']} | "
+            f"{rows[i]['cue']} | {rows[i]['when'] or '-'}" for i in g) for n, g in enumerate(groups))
+        out, near = set(), {i: g for g in groups for i in g}
+        for x in ask(APART_SYSTEM.format(sport=sport), text, Apart).entries:
+            if x.entry not in near or rows[x.entry]["id"] in fixed or x.entry in out:
+                continue
+            if x.same_as in near[x.entry] and x.same_as != x.entry and x.same_as not in out:
+                other = rows[x.same_as]
+                out.add(x.entry if other["id"] in fixed or other["coaches"] >= rows[x.entry]["coaches"] else x.same_as)
+            elif 0 < len(x.fault) <= MAX["fault"] and not wording(x.fault):
+                rows[x.entry]["fault"] = x.fault
+        rows = [r for i, r in enumerate(rows) if i not in out]
+    return rows
 
 
 def count_coaches(entries: list[dict], sport: str, ask: Callable) -> list[dict]:
@@ -379,6 +427,8 @@ def make(sports: list[str], per_stroke: int, out: Path, ask: Callable) -> int:
                     for i, e in sorted(got.items())]
             seen = second_look(settle_clashes(rows, sport, ask), sport, ask)
             seen = with_answers(seen, sport, members, known)
+            fixed = {i for i, a in checked().items() if a["verdict"] != "wrong"}
+            seen = tell_apart(seen, sport, fixed, ask)
             return sport, cards, body_numbers(count_coaches(seen, sport, ask), sport, ask)
         except PlanLimit as exc:
             print(f"STOPPED on the plan's limit or login: {exc}. Run it again to go on.", flush=True)
