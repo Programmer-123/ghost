@@ -44,8 +44,10 @@ export function storedHook<T>(key: string, parse: (raw: string | null) => T): ()
       try {
         window.localStorage.setItem(key, text);
         memory = null;
+        delete document.documentElement.dataset.unsaved;
       } catch {
         memory = text;
+        document.documentElement.dataset.unsaved = key; // so a newer release waits instead of reloading it away
       }
       window.dispatchEvent(new Event(changed));
     }, []);

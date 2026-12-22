@@ -13,6 +13,7 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { offline } from "./offline/make.mjs";
 import { footer, legalPages, sellerFrom, shell } from "./pages.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -53,7 +54,7 @@ async function newSite() {
   await writeFile(path.join(site, "move", file), js);
   await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
   await writeFile(path.join(site, "404.html"), shell({ title: "Nothing here | Regroove", up: "/", css, index: false, body: '<a class="mark" href="/" aria-label="Regroove, front page">REGROOVE</a>\n<main class="move"><h1>Nothing here.</h1>\n<p>The end of the address may have been cut off. If someone sent you a link, ask them to send it again.</p>\n<div class="actions"><a class="button" href="/">Go to the front page</a></div></main>' }));
-  await writeFile(path.join(site, "_headers"), "/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Strict-Transport-Security: max-age=31536000\n");
+  await writeFile(path.join(site, "_headers"), "/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Strict-Transport-Security: max-age=31536000\n\n# The worker answers for the site, so it's held to the page's own promise: it can reach this site and nothing else.\n/sw.js\n  Cache-Control: no-cache\n  Content-Security-Policy: default-src 'none'; connect-src 'self'\n");
 
   if (!seller) return console.log("wrote out/coach/ without terms or a privacy notice: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't set");
   for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css)) {
@@ -90,4 +91,10 @@ async function oldSite() {
   console.log(`wrote out/old/, which sends everyone on to ${NEW}`);
 }
 
-await (process.argv.includes("--old") ? oldSite() : newSite());
+if (process.argv.includes("--old")) await oldSite();
+else {
+  await newSite();
+  // Last, because it takes the fingerprint of every file (site/offline/README.md). "on": false in switch.json is the way
+  // to take the kept copies back off every phone.
+  await offline(path.join(ROOT, "out/coach"), JSON.parse(await readFile(path.join(ROOT, "site/offline/switch.json"), "utf8")));
+}
