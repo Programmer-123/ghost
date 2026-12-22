@@ -556,6 +556,7 @@ export const JOURNEYS = {
       await here.getByRole("slider").fill(String(at));
       await here.getByRole("button", { name: mark, exact: true }).click();
     };
+    await here.getByRole("slider").fill("0"); // it carries on after the last ball, where a slow machine plays to the end before the next tap
     await here.getByRole("button", { name: "Play", exact: true }).click();
     await here.getByRole("button", { name: "Pause", exact: true }).click();
     await tap(3, "In");
