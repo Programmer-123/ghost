@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { addPoint, newMatch, parseMatches, putMatch } from "../game/match";
+import { sampleMatches } from "../game/sample";
 import { asksWay, bodyOf, withWay } from "../swing/body";
 import { LM, METRICS, type Pose, type Spot3 } from "../swing/measure";
-import { bring, copyDue, readCopy, writeCopy, type Owned, type OwnedBody } from "./copy";
+import { bring, copyDue, readCopy, sameOwner, writeCopy, type Owned, type OwnedBody } from "./copy";
 import { DAY_MS, EMPTY_STORE, planOf, type Store } from "./plan";
 import { samplePlans } from "./sample";
 
@@ -23,6 +25,19 @@ test("a copy brings every player and picture back to an empty browser", async ()
   const { still } = back.stills[0];
   assert.deepEqual(new Uint8Array(await still.image.arrayBuffer()), JPEG);
   assert.deepEqual([still.w, still.h, still.view, still.marks], [1600, 900, picture.still.view, picture.still.marks]);
+});
+
+test("a copy brings every match back with its points, and never a made-up one", async () => {
+  const m = addPoint(newMatch({ player: "Maya", against: "Jo", first: "us", format: { games: 6 } }, NOW), { won: false, end: "miss", stroke: "backhand", where: "long" });
+  const made = sampleMatches(NOW);
+  const back = await readCopy(new Blob([await writeCopy(EMPTY_STORE, [], [], null, [m, ...made])]));
+  assert.deepEqual(back?.matches, [m]);
+  assert.deepEqual((await readCopy(new Blob([await writeCopy(store, [])])))?.matches, [], "one saved before there were any still opens");
+  assert.deepEqual(putMatch({ list: made }, m).list, [m], "and the first real one clears the made-up ones away");
+  assert.equal(putMatch({ list: made }, { ...made[0], done: undefined }).list.length, made.length);
+  assert.deepEqual(parseMatches(JSON.stringify({ list: [m] })).list, [m]);
+  const late = NOW + 7 * DAY_MS;
+  assert.deepEqual([copyDue(EMPTY_STORE, late, [m]), copyDue(EMPTY_STORE, NOW, [m]), copyDue({ ...EMPTY_STORE, copied: NOW + 1 }, late, [m]), copyDue(EMPTY_STORE, late, made)], [{ since: 0, matches: 1 }, null, null, null]);
 });
 
 test("made-up players stay out of a copy", async () => {
@@ -143,4 +158,50 @@ test("the page asks for a copy once a week's work is in this browser alone, and 
   assert.equal(copyDue(at(20, [19], 10), NOW), null, "an old copy with nothing new since");
   assert.equal(copyDue(at(20, [19, 1], 10), NOW), null, "one count yesterday can wait");
   assert.deepEqual(copyDue(at(20, [19, 7, 1], 10), NOW), { since: 2 });
+});
+
+// ---- the coach's own details --------------------------------------------------------------------------------------
+
+const by = { line: "Head coach, your club", phone: "447700900123", book: "https://yourclub.co.uk/lessons" };
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+
+test("the coach's details and photo come back with their players", async () => {
+  const badge = new Blob([PNG], { type: "image/png" });
+  const back = await readCopy(new Blob([await writeCopy({ ...store, by, was: ["Sam"] }, [], [], badge)]));
+  assert.ok(back?.photo);
+  assert.deepEqual([back.photo.type, new Uint8Array(await back.photo.arrayBuffer())], ["image/png", PNG]);
+  const next = bring(EMPTY_STORE, back.store);
+  assert.deepEqual([next.coach, next.by, next.was], ["Coach Sam", by, ["Sam"]]);
+});
+
+test("a copy from before there were details opens as it did", async () => {
+  const old = JSON.stringify({ ghost: "players", coach: "Coach Sam", plans: real, pictures: [] });
+  const back = await readCopy(new Blob([old]));
+  assert.deepEqual([back?.store.plans.length, back?.store.by, back?.photo], [real.length, undefined, null]);
+  assert.deepEqual(bring({ ...EMPTY_STORE, coach: "Coach Sam", by }, back!.store).by, by, "and takes nothing away");
+});
+
+test("details here stay, and a copy only fills in what is missing", () => {
+  const there: Store = { ...store, by };
+  assert.deepEqual(bring({ ...store, plans: [], by: { phone: "447700900456" } }, there).by, { ...by, phone: "447700900456" });
+});
+
+test("another coach's copy brings their players, and not their number or photo", () => {
+  const here: Store = { ...EMPTY_STORE, coach: "Priya", plans: [] };
+  const there: Store = { ...store, by, was: ["Sam"] };
+  const next = bring(here, there);
+  assert.deepEqual([next.coach, next.by, next.was, next.plans.length, next.plans[0].coach], ["Priya", undefined, undefined, real.length, "Coach Sam"]);
+  assert.equal(sameOwner(here, there), false);
+});
+
+test("a copy in the coach's old name is still theirs", () => {
+  const now: Store = { ...EMPTY_STORE, coach: "Sam Carter", was: ["coach sam"] };
+  const next = bring(now, { ...store, by });
+  assert.deepEqual([next.coach, next.by, next.was, next.plans[0].coach], ["Sam Carter", by, ["coach sam"], "Sam Carter"]);
+});
+
+test("a photo that isn't one, or is far too big, is left out", async () => {
+  const read = (photo: unknown) => readCopy(new Blob([JSON.stringify({ ghost: "players", coach: "Sam", plans: real, pictures: [], photo })]));
+  for (const bad of [7, {}, "not base64!", btoa("<svg onload=x>"), btoa("GIF89a"), btoa(`\xff\xd8${"x".repeat(2_000_000)}`)]) assert.equal((await read(bad))?.photo, null);
+  assert.equal((await read(btoa("\xff\xd8\xff")))?.photo?.type, "image/jpeg");
 });

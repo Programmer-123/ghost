@@ -12,6 +12,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "../ghost/colours";
 import { CourtView } from "../ghost/target/court-view";
+import { chatUrl, shownPhone } from "./details";
 import { courtSide, firstOf, nextRetest, rate, retestsOf, targetOf, whole, type Count, type Plan } from "./plan";
 import { asSet, stepOf } from "./practice";
 import { stepWords } from "./practice-words";
@@ -244,8 +245,12 @@ export function PlanWords({ plan }: { plan: Plan }) {
 
 // ---- sending ------------------------------------------------------------------------------------------------------
 
-/** A message ready to send: the words, then the phone's share sheet (WhatsApp and the rest), or WhatsApp and Copy. */
-export function SendBox({ text, label, quiet = false }: { text: string; label: string; quiet?: boolean }) {
+/** A name can be too long for one line of a small phone's button. */
+const WRAPS = "h-auto! min-h-11 py-2! text-center leading-snug whitespace-normal!";
+
+/** A message ready to send: the words, then the phone's share sheet (WhatsApp and the rest), or WhatsApp and Copy. With
+ *  the number of who it's for (`to`), it opens their own chat, and the rest are there for somebody without WhatsApp. */
+export function SendBox({ text, label, quiet = false, to }: { text: string; label: string; quiet?: boolean; to?: string }) {
   const canShare = useCanShare();
   const id = useId();
   const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
@@ -269,9 +274,20 @@ export function SendBox({ text, label, quiet = false }: { text: string; label: s
         {url && <span className="block truncate text-[12.5px] text-muted-foreground">{url}</span>}
       </p>
       <div className="flex flex-wrap gap-2">
-        {canShare ? (
-          <Button variant={quiet ? "outline" : "default"} onClick={share} className="max-sm:flex-1">
-            <Send aria-hidden /> {label}
+        {to && (
+          <LinkButton variant={quiet ? "outline" : "default"} href={chatUrl(to, whole(text))} target="_blank" rel="noreferrer" className={cn(WRAPS, "max-sm:w-full")}>
+            <Send aria-hidden /> <span className="min-w-0">{label}</span>
+          </LinkButton>
+        )}
+        {to ? (
+          canShare && (
+            <Button variant="outline" onClick={share} className="max-sm:flex-1">
+              Another way
+            </Button>
+          )
+        ) : canShare ? (
+          <Button variant={quiet ? "outline" : "default"} onClick={share} className={cn(WRAPS, "max-sm:flex-1")}>
+            <Send aria-hidden /> <span className="min-w-0">{label}</span>
           </Button>
         ) : (
           <LinkButton variant={quiet ? "outline" : "default"} href={`https://wa.me/?text=${encodeURIComponent(whole(text))}`} target="_blank" rel="noreferrer" className="max-sm:flex-1">
@@ -282,6 +298,7 @@ export function SendBox({ text, label, quiet = false }: { text: string; label: s
           {how?.ok ? <Check aria-hidden /> : <Copy aria-hidden />} {how?.ok ? "Copied" : "Copy"}
         </Button>
       </div>
+      {to && <p className="text-[13px] text-muted-foreground">Opens a WhatsApp chat with {shownPhone(to)}.</p>}
       {how && !how.ok && (
         <p role="status" className="text-[13px] text-(--soft)">
           This browser won&apos;t copy for the page. The message is selected: copy it yourself.

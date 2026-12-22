@@ -6,6 +6,7 @@
 import { YOU_COLOUR } from "../ghost/colours";
 import { BRAND } from "./brand";
 import { INKS, INK_COLOUR, WINDOW, drawMarks, place } from "./frame";
+import type { Words } from "./pdf";
 import { rate, retestsOf, type Count, type Plan } from "./plan";
 import type { Still } from "./stills";
 import { INK_WORDS, VERDICT_WORDS, capital, day, outcome, retestName, shotWords } from "./words";
@@ -122,6 +123,41 @@ export function start(high: number, f: Faces, sharp = 1) {
   return { canvas, g, label, rule, name, top };
 }
 
+/** Is there more to say about the coach than their name? Then what they send opens with them, and our name goes small. */
+export const hasFace = (plan: Plan, photo: Blob | null) => Boolean(photo || plan.by?.line);
+/** Who it's from: their photo, `side` high, with their name and line beside it, made smaller where they are long. What
+ *  was written is given back with its place, for a PDF to hold. */
+export async function drawFrom(g: CanvasRenderingContext2D, f: Faces, plan: Plan, photo: Blob | null, x: number, y: number, side: number, wide: number): Promise<Words[]> {
+  let at = x;
+  if (photo) {
+    const url = URL.createObjectURL(photo);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      g.imageSmoothingQuality = "high";
+      // A badge as wide as three squares still leaves the name more than half of the line.
+      const across = Math.min(side * (image.naturalWidth / image.naturalHeight), wide * 0.45);
+      const high = (across * image.naturalHeight) / image.naturalWidth;
+      g.drawImage(image, x, y + (side - high) / 2, across, high);
+      at += across + side * 0.24;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  const said = ([[plan.coach, 0.36, INK], [plan.by?.line ?? "", 0.25, SOFT]] as const).filter(([text]) => text);
+  return said.map(([text, share, colour], i) => {
+    const font = (size: number) => (g.font = `300 ${size}px ${f.body}`);
+    font(side * share);
+    const size = side * share * Math.min(1, (x + wide - at) / g.measureText(text).width);
+    font(size);
+    g.fillStyle = colour;
+    const base = y + side * (said.length === 1 ? 0.5 + share * 0.36 : i ? 0.82 : 0.44);
+    g.fillText(text, at, base);
+    return { text, x: at, y: base, size };
+  });
+}
+
 /** A kept frame, as it was framed, in a window `wide` across. */
 export async function drawStill(g: CanvasRenderingContext2D, still: Omit<Still, "marks"> & Partial<Still>, x: number, y: number, wide: number, marks: boolean) {
   const url = URL.createObjectURL(still.image);
@@ -144,8 +180,8 @@ export async function drawStill(g: CanvasRenderingContext2D, still: Omit<Still, 
   }
 }
 
-/** The coach's reply: the frame with their drawing on it, what the colours mean, and the cue. */
-export async function drawReply(plan: Plan, still: Still): Promise<HTMLCanvasElement | null> {
+/** The coach's reply: the frame with their drawing on it, what the colours mean, the cue, and who it's from. */
+export async function drawReply(plan: Plan, still: Still, photo: Blob | null = null): Promise<HTMLCanvasElement | null> {
   const f = await faces();
   const ruler = document.createElement("canvas").getContext("2d");
   if (!ruler) return null;
@@ -154,7 +190,8 @@ export async function drawReply(plan: Plan, still: Still): Promise<HTMLCanvasEle
   const said = plan.cue ? lines(ruler, plan.cue, W - 2 * pad, 4) : [];
   const used = INKS.filter((ink) => still.marks.some((m) => m.ink === ink));
   const top = H + (used.length ? 128 : 60);
-  const d = start(top + said.length * 82 + 96, f);
+  const face = hasFace(plan, photo);
+  const d = start(top + said.length * 82 + 96 + (face ? 150 : 0), f);
   if (!d) return null;
   const { canvas, g, label } = d;
   await drawStill(g, still, 0, 0, W, true);
@@ -169,20 +206,26 @@ export async function drawReply(plan: Plan, still: Still): Promise<HTMLCanvasEle
   g.fillStyle = INK;
   said.forEach((l, i) => g.fillText(l, pad, top + 58 + i * 82));
   const foot = canvas.height - 42;
-  label(plan.coach ? `${plan.coach} · ${shotWords(plan)}` : shotWords(plan), pad, foot, { space: 0.12 });
+  if (face) await drawFrom(g, f, plan, photo, pad, foot - 158, 100, W - 2 * pad);
+  label(plan.coach && !face ? `${plan.coach} · ${shotWords(plan)}` : shotWords(plan), pad, foot, { space: 0.12 });
   if (plan.sample) label("[ mock ]", W - pad, foot, { colour: MOCK, right: true });
   return canvas;
 }
 
 /** The before and after. With a picture of both swings, they take the place of the squares that stand for the balls. */
-export async function drawResult(plan: Plan, swings: { before: Still; after: Still } | null = null): Promise<HTMLCanvasElement | null> {
+export async function drawResult(plan: Plan, swings: { before: Still; after: Still } | null = null, photo: Blob | null = null): Promise<HTMLCanvasElement | null> {
   const o = outcome(plan);
   if (!o) return null;
   const f = await faces();
   const d = start(H, f);
   if (!d) return null;
   const { canvas, g, label, rule, top } = d;
-  top(plan.coach, plan.sample);
+  if (hasFace(plan, photo)) {
+    const side = swings ? 96 : 108;
+    const mock = plan.sample ? label("[ mock ]", W - M, 110, { colour: MOCK, right: true }) + 40 : 0;
+    await drawFrom(g, f, plan, photo, M, swings ? 48 : 56, side, W - 2 * M - mock);
+    label(`Made with ${BRAND}`, W - M, H - 64, { size: 20, right: true });
+  } else top(plan.coach, plan.sample);
 
   // Who and what. With no name on it, the shot takes the name's place.
   const title = plan.player || capital(shotWords(plan));

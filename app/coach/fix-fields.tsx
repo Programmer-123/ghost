@@ -55,12 +55,14 @@ type Props = {
   tucked?: boolean;
   /** The fix can wait for their video. */
   optional?: boolean;
+  /** What most of the missed ones did: the cues for that come first. */
+  miss?: { is: string; does: string };
   /** What they have said about this shot to other players. */
   said?: readonly Said[];
 };
 
-export function FixFields({ aim, fix, onFix, ids, missing, tucked = false, optional = false, said = [] }: Props) {
-  const cards = useCards(aim);
+export function FixFields({ aim, fix, onFix, ids, missing, tucked = false, optional = false, miss, said = [] }: Props) {
+  const cards = useCards(aim, miss?.is);
   const [last, setLast] = useState<Card | null>(null);
   // The card they picked, until they pick another or change the shot. Opened again later, it is the one whose words these are.
   const chosen = cards?.find((c) => c.id === last?.id) ?? cards?.find((c) => c.cue === fix.cue);
@@ -90,7 +92,7 @@ export function FixFields({ aim, fix, onFix, ids, missing, tucked = false, optio
     <>
       {optional && <p className="text-[14px] leading-relaxed text-(--soft)">Leave this empty to decide once you&apos;ve seen their video.</p>}
       {said.length > 0 && <SaidBefore said={said} cue={fix.cue} onPick={again} />}
-      {cards && cards.length > 0 && <Faults cards={cards} chosen={chosen} onPick={choose} tucked={tucked || Boolean(fix.cue)} />}
+      {cards && cards.length > 0 && <Faults cards={cards} chosen={chosen} onPick={choose} tucked={tucked || Boolean(fix.cue)} does={miss?.does} />}
       <Field id={ids.cue} label="What you'll say to them">
         <textarea id={ids.cue} rows={rowsFor(fix.cue, 2)} value={fix.cue} maxLength={LIMITS.cue} placeholder="One short cue, in your words" className={AREA} onChange={(e) => onFix({ cue: e.target.value })} {...(missing === ids.cue ? { "aria-invalid": true, "aria-describedby": `${ids.cue}-need` } : {})} />
         {needWords(missing, ids.cue, "Write the one thing to work on.")}
