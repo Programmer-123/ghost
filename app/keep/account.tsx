@@ -245,7 +245,7 @@ function SignIn({ store, onNew }: { store: Store; /** Saved for the first time. 
       <Words>
         {n
           ? `Your ${n === 1 ? "player is" : `${n} players are`} in this browser only. Lose the phone and they go with it. Save them once, and they're on every phone and laptop you sign in on.`
-          : "Your players, on this phone or laptop too. Sign in the way you did on the last one."}
+          : "The same players, here too. Sign in the way you did on your last phone or laptop."}
       </Words>
       <div className="flex flex-col gap-3">
         {again ? (
@@ -290,8 +290,7 @@ function Status({ store, now }: { store: Store; now: number }) {
   return (
     <div role="status" className="flex flex-col gap-2">
       <p className="text-[16.5px] leading-relaxed">
-        {people(n)}. {savedWords(keep.at, now)}
-        {keep.at !== null && "."}
+        {people(n)}. {keep.trouble !== "gone" && keep.at !== null && `${keep.trouble || keep.owed ? "Last saved" : "Saved"} ${savedWords(keep.at, now)}.`}
       </p>
       {lines.map((l) => (
         <p key={String(l)} className="max-w-[40em] text-[15px] leading-relaxed text-pretty text-(--soft)">
@@ -436,7 +435,7 @@ function Earlier() {
                 <li key={d} className="flex min-h-14 items-center justify-between gap-4 border-t py-2 last:border-b">
                   <span className="text-[15.5px]">{dayName(d * DAY_MS)}</span>
                   <Button variant="ghost" disabled={Boolean(doing)} onBlur={() => setSure(null)} onClick={() => (sure === d ? void back(d) : setSure(d))} className="px-0!">
-                    {sure === d ? "Tap again to bring them back" : "Bring back"}
+                    {sure === d ? "Tap again" : "Bring back"}
                   </Button>
                 </li>
               ))}

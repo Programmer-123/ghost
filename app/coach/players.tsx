@@ -11,14 +11,14 @@ import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
 import { SaveThem } from "../keep/links";
 import { KEEPING } from "../keep/on";
 import { CopyDue, KeepCopy } from "./keep-copy";
-import { firstOf, lastOf, membersOf, needsYou, rate, sortPlans, stateOf, teamsOf, type Plan, type State, type Store } from "./plan";
+import { firstOf, lastOf, membersOf, needsYou, rate, sortPlans, stateOf, teamsOf, peopleOf, type Plan, type State, type Store } from "./plan";
 import { headline, totalOf } from "./record";
-import { STATE_WORDS, lineFor, shotWords, who } from "./words";
+import { STATE_WORDS, joinedAt, lineFor, shotWords, who } from "./words";
 
 const TONE: Record<State, Tone> = { fix: "plain", retest: "plain", quiet: "plain", start: "plain", practising: "muted", waiting: "muted", done: "muted" };
 
 /** A player's row: who, what they're on, where they are, and the number then and now. */
-export function PlayerRow({ plan, now, href, fresh = false }: { plan: Plan; now: number; href?: string; /** Their count has just come in. */ fresh?: boolean }) {
+export function PlayerRow({ plan, now, href, fresh = false, twin = false }: { plan: Plan; now: number; href?: string; /** Their count has just come in. */ fresh?: boolean; /** Somebody else here has the same name. */ twin?: boolean }) {
   const state = stateOf(plan, now);
   const [first, last] = [firstOf(plan), lastOf(plan)];
   const moved = first && last && first !== last;
@@ -30,7 +30,7 @@ export function PlayerRow({ plan, now, href, fresh = false }: { plan: Plan; now:
           {plan.sample && <Tag tone="mock">MOCK</Tag>}
           {fresh && <Tag tone="you">JUST IN</Tag>}
         </span>
-        <span className="truncate text-[13.5px] text-(--soft)">{shotWords(plan)}</span>
+        <span className="truncate text-[13.5px] text-(--soft)">{twin ? `Joined ${joinedAt(plan)}. Not the only ${who(plan)}.` : shotWords(plan)}</span>
         <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 pt-0.5 text-[13px] text-muted-foreground">
           <Tag tone={TONE[state]}>{STATE_WORDS[state]}</Tag>
           {lineFor(plan, now)}
@@ -53,12 +53,13 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
   const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
   const made = plans.some((p) => p.sample);
   const total = totalOf(store.plans, now);
+  const players = peopleOf(store.plans);
   return (
     <div className="mx-auto w-full max-w-[1240px] flex-1 px-(--ghost-gutter) pt-6 pb-10">
       <div className="flex max-w-[860px] flex-col gap-8">
         <header className="flex flex-wrap items-end justify-between gap-5">
           <div className="flex flex-col gap-2">
-            <Label>{store.plans.length === 1 ? "1 player" : `${store.plans.length} players`}</Label>
+            <Label>{players === 1 ? "1 player" : `${players} players`}</Label>
             <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none")}>{store.plans.length === 0 ? "No players yet." : waiting === 0 ? "All on track." : waiting === 1 ? "1 needs you." : `${waiting} need you.`}</h1>
           </div>
           <div className="flex gap-2.5 max-sm:w-full">
@@ -75,6 +76,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
           <div className="flex flex-col">
             {teams.map((t) => {
               const members = membersOf(store, t.id);
+              const people = peopleOf(members);
               const need = members.filter((p) => needsYou(stateOf(p, now))).length;
               return (
                 <RowLink key={t.id} href={`#/team/${t.id}`}>
@@ -83,7 +85,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
                     <span className="truncate text-[13.5px] text-(--soft)">{shotWords(t)}</span>
                     <span className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 pt-0.5 text-[13px] text-muted-foreground">
                       <Tag tone={need ? "plain" : "muted"}>Team</Tag>
-                      {members.length === 0 ? "Send them the link" : `${members.length === 1 ? "1 player" : `${members.length} players`}${need ? `, ${need} ${need === 1 ? "needs" : "need"} you` : ""}`}
+                      {members.length === 0 ? "Send them the link" : `${people === 1 ? "1 player" : `${people} players`}${need ? `, ${need} ${need === 1 ? "needs" : "need"} you` : ""}`}
                     </span>
                   </span>
                 </RowLink>

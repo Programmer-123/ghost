@@ -133,7 +133,7 @@ try {
   await phone.top("Sign in");
   await phone.shot("6-new-phone");
   await phone.page.locator("header a[href='#/account']").click();
-  await phone.sees("Your players, on this phone or laptop too.");
+  await phone.sees("The same players, here too.");
   await phone.shot("7-sign-in");
   await phone.tap("Sign in");
   await phone.page.waitForURL("**/#/players");
@@ -204,7 +204,7 @@ try {
   await phone.page.getByText("Removed somebody by mistake?").click();
   await phone.tap("Bring back");
   await phone.shot("12-earlier");
-  await phone.tap("Tap again to bring them back");
+  await phone.tap("Tap again");
   await phone.sees("1 player came back.");
   await laptop.look();
   await laptop.has("Maya,Priya,Theo");

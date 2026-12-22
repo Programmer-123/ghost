@@ -15,12 +15,12 @@ export function shortWords(s: Status): string {
   return !s.owed ? "Saved" : s.trouble ? "Not saved" : "Saving";
 }
 
-export function savedWords(at: number | null, now: number): string {
-  if (at === null) return "";
+/** When it was, to follow "Saved". */
+export function savedWords(at: number, now: number): string {
   const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) return "Saved just now";
-  if (minutes < 60) return `Saved ${minutes === 1 ? "a minute" : `${minutes} minutes`} ago`;
-  return now - at < DAY_MS / 2 ? `Saved at ${clockTime(at)}` : `Saved ${day(at)}`;
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes === 1 ? "a minute" : `${minutes} minutes`} ago`;
+  return now - at < DAY_MS / 2 ? `at ${clockTime(at)}` : `on ${day(at)}`;
 }
 export const clockTime = (at: number) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 

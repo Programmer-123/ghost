@@ -75,14 +75,20 @@ const body = bodyOf(poses, [660, 700, 740], "right", 16 / 9, 30, false, NOW);
 const check: OwnedBody = { id: "sample05", side: "after", kept: { body, frame: new Blob([JPEG], { type: "image/jpeg" }) } };
 const plain = (v: unknown) => JSON.parse(JSON.stringify(v));
 
-test("a body check comes back exactly as it was kept", async () => {
+/** The body without the numbers the page is holding back, which a copy leaves out. */
+const shownOnly = (b: typeof body) => {
+  const keep = (o: object) => Object.fromEntries(Object.entries(o).filter(([id]) => METRICS.some((m) => m.id === id)));
+  return { ...b, swings: b.swings.map((s) => ({ ...s, values: keep(s.values), why: keep(s.why) })) };
+};
+
+test("a body check comes back exactly as it was kept, less the numbers the page holds back", async () => {
   assert.ok(body.swings.length && body.shown, "the made-up swing is read, so there is something to lose");
   const back = await readCopy(new Blob([await writeCopy(store, [], [check])]));
   assert.equal(back?.bodies.length, 1);
   const [{ id, side, kept }] = back!.bodies;
   assert.deepEqual([id, side], ["sample05", "after"]);
   // A new field in Body has to be read in app/swing/read-kept.ts too, or a copy would lose it: this is where that shows.
-  assert.deepEqual(plain(kept.body), plain(body));
+  assert.deepEqual(plain(kept.body), plain(shownOnly(body)));
   assert.deepEqual(new Uint8Array(await kept.frame.arrayBuffer()), JPEG);
 });
 
