@@ -15,10 +15,11 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<
 export const put = (id: string, text: string) => { const n = $(id); if (n.textContent !== text) n.textContent = text; };
 
 /** What each part is called, how to do it, and the short word said when it is missing. */
-export const PART: Record<Part, { name: string; how: string; fix: string }> = {
-  up: { name: "Hand up early", how: "Get your hand up behind you, as high as your shoulder, before the ball bounces. Then the swing only has to come down and through.", fix: "Hand up sooner" },
+/** `court` is for a real racket, which the camera can't see: the exact words aryan approved in the cue library on 22 Dec 2026. Nothing there covers meeting it in front. */
+export const PART: Record<Part, { name: string; how: string; fix: string; court?: string }> = {
+  up: { name: "Hand up early", how: "Get your hand up behind you, as high as your shoulder, before the ball bounces. Then the swing only has to come down and through.", fix: "Hand up sooner", court: "Get your racket up early and keep it up as you move to the ball." },
   front: { name: "Meet it in front", how: "Hit the ball just ahead of your front hip, at the top of its bounce. Wait for a slow one.", fix: "Meet it in front" },
-  through: { name: "Swing through", how: "Don't stop at the ball. Let your hand carry on and come up in front of your chest.", fix: "Swing through" },
+  through: { name: "Swing through", how: "Don't stop at the ball. Let your hand carry on and come up in front of your chest.", fix: "Swing through", court: "Finish with your racket pointing along the line to your target." },
 };
 export function say(line: string, sub = "", tone: "" | "fix" | "you" = "") { put("call-line", line); put("call-sub", sub); $("call").dataset.tone = tone; }
 export function progress(share: number) { $("hold").style.transform = `scaleX(${share.toFixed(3)})`; }
@@ -27,6 +28,8 @@ export const button = (text: string, onclick: () => void, main = false) => el("b
 export const quiet = (text: string, onclick: (e: Event) => void) => el("button", { type: "button", class: "quiet", onclick }, text);
 export const label = (text: string) => el("p", { class: "label" }, `[ ${text} ]`);
 export const voice = (text: string) => el("p", { class: "voice" }, text);
+/** What to take to a real court from the part that went wrong. */
+export const onCourt = (p: Part | null) => (p && PART[p].court ? el("p", { class: "soft" }, el("b", {}, "On court, with a racket. "), PART[p].court!) : null);
 
 /** One thing to change, never two: the first part of the swing that went wrong. */
 export function fixOf(g: Grade, short: boolean): [string, Part] {
