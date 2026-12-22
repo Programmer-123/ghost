@@ -67,18 +67,23 @@ def pack_text(work: Path, packs: Path) -> None:
 
 
 def wanted(work: Path) -> dict[int, list[str]]:
-    """Stills by how soon they are needed: 1 the blind check, 2 learner clips, 3 clips the first pass kept, 4 clips
-    nobody judged, 5 clips it dropped. Clips Opus has judged are left out unless the blind check needs them."""
+    """Stills by how soon they are needed: 1 the blind check and before-and-after pairs, 2 learner clips, 3 clips the
+    first pass kept, 4 clips nobody judged, 5 clips it dropped. Other clips Opus has judged are left out."""
     opus = {r["key"]: r for r in _rows(work / "judged_opus.jsonl")}
     first = {r["key"]: r for r in _rows(work / "judged.jsonl")}
     spare = sorted(k for k, j in opus.items() if j.get("usable") and j.get("frames_show") in ("fault", "fix"))
     blind = {r["key"] for r in _rows(work / "blind_pairs.jsonl")}
     blind |= {k for k in spare if opus[k].get("on_screen") == "student"}
     blind |= set(random.Random(7).sample(spare, min(80, len(spare))))  # to top up from
+    sides: dict[str, dict[str, set[str]]] = {}  # video -> fault or fix -> its clips: two of them may make a pair
+    for k, j in {**first, **opus}.items():
+        if j.get("usable") and j.get("frames_show") in ("fault", "fix"):
+            sides.setdefault(k.split(".npz#")[0].rsplit("_", 1)[0], {}).setdefault(j["frames_show"], set()).add(k)
+    pairs = {k for s in sides.values() if len(s) == 2 for ks in s.values() for k in ks}
     out: dict[int, list[tuple[int, list[str]]]] = {}
     for r in _rows(work / "labels.jsonl"):
         k = f"{r['skeleton']}#{r['advice_t'][0]}"
-        if k in blind:
+        if k in blind or k in pairs:
             tier = 1
         elif k in opus:
             continue

@@ -900,3 +900,92 @@ def test_cloudsync_packs_needed_stills_first_checks_parts_and_keeps_answers_made
     assert {p.name for p in (cloud / "frames").iterdir()} == {f for r in labels for f in r["frames"] if r["video"] != "v1"}
     rows = {r["key"]: r for r in cuejudge._read_jsonl(cloud / "judged_opus.jsonl")}
     assert len(rows) == 3 and rows["v2_0.npz#1.0"]["cue"] == "Judged in the cloud"
+
+
+# ---------------------------------------------------------------- before-and-after pairs from one video
+def _pair_bank(tmp_path, monkeypatch, shown):
+    """shown: {video: [(frames_show, body_part, stroke), ...]}, one clip each, ten seconds apart."""
+    from strokebank import cuejudge
+
+    judged, labels = [], []
+    for v, clips in shown.items():
+        for i, (show, part, stroke) in enumerate(clips):
+            judged.append(_judged(f"{v}_{i}.npz#{i * 10.0}", frames_show=show, body_part=part, stroke=stroke,
+                                  fault="Elbow tucked in", cue="Reach the elbow away"))
+            stills = [f"{v}_{i}_{q}.jpg" for q in range(4)]
+            labels.append({"skeleton": f"{v}_{i}.npz", "advice_t": [i * 10.0, i * 10.0 + 2], "video": v, "frames": stills,
+                           "sport": "squash", "advice": "SECRET CAPTION", "title": "SECRET TITLE"})
+            (tmp_path / "frames").mkdir(exist_ok=True)
+            for f in stills:
+                (tmp_path / "frames" / f).write_bytes(f.encode())
+    (tmp_path / "labels.jsonl").write_text("\n".join(map(json.dumps, labels)))
+    (tmp_path / "judged.jsonl").write_text("\n".join(map(json.dumps, judged)))
+    monkeypatch.setattr(cuejudge, "WORK", tmp_path)
+    monkeypatch.setattr(cuejudge, "OUT", tmp_path / "judged.jsonl")
+    monkeypatch.setattr(cuejudge, "PLAN_OUT", tmp_path / "judged_opus.jsonl")
+
+
+def test_tweak_pairs_need_one_video_one_stroke_and_the_same_body_part(tmp_path, monkeypatch):
+    from strokebank import tweakpairs as tp
+
+    drive = "forehand drive"
+    _pair_bank(tmp_path, monkeypatch, {
+        "a": [("fault", "front knee", drive), ("fix", "elbow", drive), ("fix", "knees", drive), ("fix", "knee", drive)],
+        "b": [("fault", "elbow", drive), ("fix", "elbow", "backhand drive")],
+        "c": [("fix", "elbow", drive), ("fix", "hitting elbow", drive)]})
+    assert [p["key"] for p in tp.candidates(3)] == ["a_0.npz#0.0|a_2.npz#20.0"]  # the closest fix, each clip once
+    assert [p["video"] for p in tp.same_label_pairs(9)] == ["a", "c"]
+    p = {**tp.candidates(3)[0], "fault_looks": "the knee is straight", "fix_looks": "the knee is bent"}
+    said = " ".join(b["text"] for b in tp.content([p]) if b["type"] == "text")
+    assert "SECRET" not in said and "fault" not in said and "fix" not in said and "Reach" not in said
+
+
+def test_tweak_answers_are_read_back_through_both_coin_flips():
+    from strokebank import tweakpairs as tp
+
+    flips = {tp.flips(f"k{i}") for i in range(60)}
+    assert len(flips) == 4
+    for key in (f"k{i}" for i in range(60)):
+        after_first, fix_is_a = tp.flips(key)
+        fix, fault = ("A", "B") if fix_is_a else ("B", "A")
+        truth = (fix, fault) if after_first else (fault, fix)
+        assert tp.read(key, f"1={truth[0]} 2={truth[1]}") == "as_labelled"
+        assert tp.read(key, f"1={truth[1]} 2={truth[0]}") == "reversed"
+        assert tp.read(key, f"both {fix}") == "both_fix" and tp.read(key, f"both {fault}") == "both_fault"
+        assert tp.read(key, "cant_tell") == "cant_tell"
+
+
+def test_tweak_run_verifies_only_one_person_one_stroke_and_resumes(tmp_path, monkeypatch, capsys):
+    from strokebank import blind, cuejudge
+    from strokebank import tweakpairs as tp
+    from strokebank.planclaude import PlanLimit
+
+    clips = [("fault", "elbow", "forehand drive"), ("fix", "elbow", "forehand drive")]
+    _pair_bank(tmp_path, monkeypatch, {f"v{i}": clips for i in range(12)})
+    use, looks = {"in": 1, "out": 1, "list_price_usd": 0.0}, []
+
+    def write(content, out, system, model, effort):
+        n = content.count("Coach asks")
+        return blind.Pairs(pairs=[blind.Pair(item=i, visible=i != 0, fault_looks="the elbow is on the ribs",
+                                             fix_looks="the elbow is off the ribs") for i in range(n)]), use
+
+    def look(content, out, system, model, effort):
+        looks.append(1)
+        if len(looks) == 2:
+            raise PlanLimit("later")
+        n = sum(b["type"] == "text" and b["text"].startswith("--- pair") for b in content)
+        return tp.Comparisons(pairs=[tp.Compared(pair=i, seen="x", same_person="no" if i == 0 else "yes",
+                                                 same_stroke="yes", answer="1=A 2=B", marked=False)
+                                     for i in range(n)]), use
+
+    monkeypatch.setattr(blind, "ask", write)
+    monkeypatch.setattr(tp, "ask", look)
+    argv = ["run", "--workers", "1", "--model", "m"]
+    assert tp.main(argv) == 3 and tp.main(argv) == 0
+    rows = cuejudge._read_jsonl(tmp_path / tp.OUT)
+    assert len(rows) == 11 and len({r["key"] for r in rows}) == 11  # one could not be seen in stills
+    assert all(r["product_use"] == "coaching_model_only_no_media" and not r["commercial_ok"] for r in rows)
+    for r in rows:
+        assert r["verified"] == (r["shows"] == "as_labelled" and r["same_person"] == "yes")
+    assert sum(r["same_person"] == "no" for r in rows) == 3
+    assert "verified" in capsys.readouterr().out

@@ -59,6 +59,16 @@ anything built on it can be found and taken out. This replaces every "research o
    half labelled fault and half fix, plus every clip with a learner on screen. A control repeats it with another
    clip's stills. Answers go to judged_blind.jsonl; no existing label is changed.
 
+8. `strokebank.tweakpairs`: before and after from one video. Coaches show "not like this, like this" with the same body,
+   camera and stroke, so two such clips differ mostly by the tweak. Claude sees both clips' stills in coin-flip order
+   with two neutral descriptions and no caption. A pair counts only when it is one person, one stroke, and each clip
+   matches its own description. A control asks the same about two clips with the same label: the share that comes back
+   verified there is the false-alarm rate. Rows are `tweak-pair-v1` in tweak_pairs.jsonl.
+
+9. `strokebank.cloudsync`: the Claude steps (4, 5, 7, 8 and the checking in 3) need only the text files and the stills,
+   so they run in the cloud. `pack` on the Mac makes small checked parts, most needed first; `unpack` in the cloud
+   checks them and joins the answers of both machines. Search, download and pose stay on the Mac.
+
 Being polite to YouTube (22 Dec): overnight on 21 Dec, with two jobs at once, YouTube asked the Mac to prove it is not
 a bot, and dropped connections left good videos marked as having no captions. Now only one job talks to YouTube at a
 time, with 4 to 10 s between downloads. A request to slow down means waits of 1, 2, 4 and 8 hours and then stopping; no

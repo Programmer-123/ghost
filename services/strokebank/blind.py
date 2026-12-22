@@ -127,13 +127,13 @@ def sample(rows: dict[str, dict], n: int, pairs: dict[str, dict]) -> list[str]:
     return out
 
 
-def write_pairs(rows: list[dict], model: str, effort: str) -> tuple[dict[str, dict], dict]:
+def write_pairs(rows: list[dict], model: str, effort: str, key=cuejudge.key_of) -> tuple[dict[str, dict], dict]:
     lines = [f"{i}. {r['sport']}, {r['stroke']}, {r['phase'].replace('_', ' ')}, {r['body_part']}. "
              f"Fault: {r['fault']}. Coach asks: {r['cue']}" for i, r in enumerate(rows)]
     got, use = ask("\n".join(lines), Pairs, PAIR_SYSTEM, model, effort)
     out: dict[str, dict] = {}
     for p in got.pairs:
-        if 0 <= p.item < len(rows) and (k := cuejudge.key_of(rows[p.item])) not in out:
+        if 0 <= p.item < len(rows) and (k := key(rows[p.item])) not in out:
             tell = bool(TELLS.search(p.fault_looks) or TELLS.search(p.fix_looks))
             out[k] = {"fault_looks": p.fault_looks, "fix_looks": p.fix_looks, "ok": p.visible and not tell,
                       "why_not": "" if p.visible and not tell else "gives it away" if p.visible else "not visible"}
