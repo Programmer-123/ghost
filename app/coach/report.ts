@@ -4,7 +4,7 @@
 // report.test.ts can run it.
 
 import { lineUp, type Body } from "../swing/body";
-import { FEWEST, NOT_ALIKE, compare, notAlike, show, wordFor, type Change } from "../swing/compare";
+import { FEWEST, compare, notAlike, wordFor, type Change, type NotAlike } from "../swing/compare";
 import { LM, metric, sidesOf, type MetricId } from "../swing/measure";
 import { practiceNow } from "./practice";
 import { practiceLine, stepAim } from "./practice-words";
@@ -18,8 +18,12 @@ export type PartId = (typeof PARTS)[number];
 
 /** A measured swing, and the frame it was read from. A made-up player has no frame. */
 export type Swing = { body: Body; frame: Blob | null };
-/** `tilt` = how far the scene is turned in the after video against the before, degrees (`../swing/tilt`), or null when that can't be told. */
-export type Sources = { swings: Record<Side, Swing | null>; stills: Record<Slot, Still | null>; tilt: number | null };
+export type Sources = {
+  swings: Record<Side, Swing | null>;
+  /** How far the phone was tipped between the two videos, as the body check works it out (tilt.ts). Null when it can't tell. */
+  tilt?: number | null;
+  stills: Record<Slot, Still | null>;
+};
 
 /** How their swing can be shown: both, as lines or only as the pictures the coach framed, or the one there is. */
 export type Shape = { kind: "both"; lines: boolean } | { kind: "one"; side: Side };
@@ -44,44 +48,37 @@ export const pictured = ({ swings, stills }: Sources) => Boolean(swings.before?.
 /** A number that really moved, and how many swings each half of it was read on. */
 export type Moved = Change & { read: [before: number, after: number] };
 /** What moved for certain between the two videos, the biggest first. One video alone has nothing to compare with. */
-export function measured({ swings, tilt }: Pick<Sources, "swings" | "tilt">): Moved[] {
+export function measured({ swings, tilt = null }: Pick<Sources, "swings" | "tilt">): Moved[] {
   const [a, b] = [swings.before?.body, swings.after?.body];
   if (!a || !b) return [];
   const read = (body: Body, id: MetricId) => body.summary.find((s) => s.id === id)?.read ?? 0;
   return compare(a, b, tilt).filter((c) => c.real).map((c) => ({ ...c, read: [read(a, c.id), read(b, c.id)] }));
 }
-/** Why no number can go under two videos, for the coach. */
-export function whyNone({ swings, tilt }: Pick<Sources, "swings" | "tilt">): string {
+const NO_NUMBER: Record<NotAlike, string> = {
+  view: "The two videos weren't filmed from the same spot, and that alone moves the numbers.",
+  old: "One video was read by an older version of this page. Open it again in their body check to compare the two.",
+  hand: "One video was read as right-handed and the other as left-handed.",
+  way: "They were hitting to the left in one video and to the right in the other.",
+};
+/** Why there is no number to offer for the two videos. */
+export function whyNone({ swings }: Pick<Sources, "swings">): string {
   const [a, b] = [swings.before?.body, swings.after?.body];
-  const unlike = a && b && notAlike(a, b);
-  if (unlike === "old") return "One of these videos was read by an older version of the page. Open it again on the body check to compare them.";
-  if (unlike) return NOT_ALIKE[unlike];
-  const all = a && b ? compare(a, b, tilt) : [];
-  if (!all.length) return "No number could be read in both videos.";
-  if (all.every((c) => c.why === "few")) return `Too few swings to say what changed. It takes ${FEWEST} that can be read in each video.`;
-  return "Nothing at the hit moved by enough to be sure of.";
+  if (!a || !b) return "";
+  const unlike = notAlike(a, b);
+  if (unlike) return NO_NUMBER[unlike];
+  return Math.min(a.swings.length, b.swings.length) < FEWEST ? `It takes ${FEWEST} swings that can be read in each video.` : "Nothing at the hit moved by more than their swings normally vary.";
 }
 
-/** A number in words anyone reads: 0.75 s and not 750 ms. */
-export function plain(id: MetricId, v: number): { n: string; unit: string } {
-  const { unit } = metric(id);
-  if (unit === "ms") return { n: (v / 1000).toFixed(2), unit: "s" };
-  if (unit === "leg") return { n: `${Math.round(Math.abs(v) * 100)}%`, unit: v < 0 ? "of a leg behind" : "of a leg ahead" };
-  return { n: show(id, v), unit: "" };
-}
-export const plainly = (id: MetricId, v: number) => Object.values(plain(id, v)).filter(Boolean).join(" ");
 /** What the change is, in a line. */
 export const changeWords = (c: Change) => `${metric(c.id).name} at the hit. ${capital(wordFor(c))}.`;
 
+/** The body check says the same of a knee. */
+const COARSE = " The knee is a coarse number, and usually reads a little straighter than it really is.";
+const tipped = ({ tilt = 0 }: Change) => (Math.round(Math.abs(tilt)) ? ` The phone was tipped ${Math.round(Math.abs(tilt))}° between the two videos, and that has been taken off.` : "");
 const swingsSaid = (n: number) => `${n} ${n === 1 ? "swing" : "swings"}`;
-/** Said when the phone's own tip was taken off a number, since it then isn't quite the angle in the picture. */
-const tipped = (c: Change) => {
-  const by = Math.round(Math.abs(c.tilt ?? 0));
-  return by ? ` The phone was tipped ${by}° between the two videos, and that has been taken off.` : "";
-};
 /** What a change rests on, and what it doesn't say. Read by the player, and by a parent. */
 export const basis = (c: Moved, beside: boolean) =>
-  `Your typical swing, from ${swingsSaid(c.read[0])} before and ${c.read[1]} after. It's only called a change because it's bigger than the difference between one of your swings and the next.${tipped(c)}${beside ? " It doesn't prove this is why the count moved." : ""}`;
+  `Your typical swing, from ${swingsSaid(c.read[0])} before and ${c.read[1]} after. The change is bigger than the gap between one of your swings and the next.${beside ? " It doesn't prove this is why the count moved." : ""}${c.id === "knee" ? COARSE : ""}${tipped(c)}`;
 /** Under one swing. It has no numbers: one camera can't give a joint's true angle, only one to compare with the next
  *  video from the same spot. */
 export const startBasis = (read: number) => `Your typical swing, from ${swingsSaid(read)}. We'll film from the same spot next time to see what has moved.`;
@@ -177,10 +174,10 @@ export const fileName = (p: Plan, at: number) => `${p.player ? `${p.player} - le
 // ---- the drawing --------------------------------------------------------------------------------------------------
 
 export type Dot = { x: number; y: number; v: number };
-/** A body at the hit, facing the way it was filmed: hips in the middle, a torso to a unit, up as up. */
+/** A body at the hit, facing the way it was filmed: hips in the middle, a torso to a unit, up as up. `tilt` is turned back out of it. */
 export type Figure = { pts: Dot[]; forward: -1 | 0 | 1 };
 export function figureOf(b: Body, tilt = 0): Figure | null {
-  // lineUp turns everyone to the right. With 1 it only moves and scales them, and takes off the phone's tip.
+  // lineUp turns everyone to the right. With 1 it only moves and scales them.
   return b.shown ? { pts: lineUp(b.shown.points, b.aspect, 1, tilt), forward: b.shown.forward } : null;
 }
 /** Less sure than this and a point isn't drawn, as on the body check. */
@@ -193,8 +190,7 @@ export function typical(b: Body, id: MetricId): boolean {
   return middle != null && drawn !== undefined && Math.abs(drawn - middle) <= metric(id).floor / 2;
 }
 
-/** The angle a number is, as lines on a body: `at` the joint, from the dashed line `from` to the limb `to`. `tilt` = degrees
- *  clockwise the picture under the body is still turned, so that upright is upright in the hall and not in the picture. */
+/** The angle a number is, as lines on a body: `at` the joint, from the dashed line `from` to the limb `to`. `tilt` is how far the figure is still tipped. */
 export type Angle = { at: Dot; from: Dot; to: Dot };
 export function angleOf(id: MetricId, { pts, forward }: Figure, hand: Plan["hand"], tilt = 0): Angle | null {
   const s = sidesOf(hand, pts, forward);
@@ -205,10 +201,11 @@ export function angleOf(id: MetricId, { pts, forward }: Figure, hand: Plan["hand
     const [hip, knee] = [pts[s.frontHip], pts[s.frontKnee]];
     return sure({ at: knee, from: { x: 2 * knee.x - hip.x, y: 2 * knee.y - hip.y, v: hip.v }, to: pts[s.frontAnkle] });
   }
-  if (id === "armAway") return sure({ at: pts[s.shoulder], from: pts[s.hip], to: pts[s.elbow] });
+  if (id === "elbowOut") return sure({ at: pts[s.shoulder], from: pts[s.hip], to: pts[s.elbow] });
   if (id === "bodyLean") {
-    const hips = mid(LM.lHip, LM.rHip), turn = (tilt * Math.PI) / 180;
-    return sure({ at: hips, from: { ...hips, x: hips.x + Math.sin(turn), y: hips.y + Math.cos(turn) }, to: mid(LM.lShoulder, LM.rShoulder) });
+    // From straight up, which leans in the picture when the phone did.
+    const hips = mid(LM.lHip, LM.rHip), up = (tilt * Math.PI) / 180;
+    return sure({ at: hips, from: { ...hips, x: hips.x + Math.sin(up), y: hips.y + Math.cos(up) }, to: mid(LM.lShoulder, LM.rShoulder) });
   }
-  return null; // a distance or a time, not an angle
+  return null;
 }

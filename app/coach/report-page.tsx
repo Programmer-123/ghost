@@ -10,7 +10,7 @@ import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import type { MetricId } from "../swing/measure";
 import { getBody } from "../swing/store";
-import { tiltOf } from "../swing/tilt";
+import { tiltBetween } from "../swing/tilt";
 import { DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
 import { Field, Part } from "./fix-fields";
 import { sendFile, sharesPdf } from "./picture";
@@ -46,12 +46,10 @@ function useSources(plan: Plan): Sources | null {
   useEffect(() => {
     let here = true;
     const made = sampleSwings(plan);
-    void Promise.all([getBody(plan.id, "before"), getBody(plan.id, "after"), getStill(plan.id, "before"), getStill(plan.id, "after"), getStill(plan.id, "reply")]).then(
-      async ([a, b, before, after, reply]) => {
-        const tilt = a && b ? await tiltOf(a, b) : null;
-        if (here) setSrc({ swings: { before: a ?? made.before, after: b ?? made.after }, stills: { before, after, reply }, tilt });
-      },
-    );
+    void Promise.all([getBody(plan.id, "before"), getBody(plan.id, "after"), getStill(plan.id, "before"), getStill(plan.id, "after"), getStill(plan.id, "reply")]).then(async ([a, b, before, after, reply]) => {
+      const tilt = a && b ? await tiltBetween(a, b) : null;
+      if (here) setSrc({ swings: { before: a ?? made.before, after: b ?? made.after }, tilt, stills: { before, after, reply } });
+    });
     return () => {
       here = false;
     };

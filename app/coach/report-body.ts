@@ -168,17 +168,17 @@ async function closeIn({ body, frame }: Swing): Promise<(Size & { image: Blob; v
   }
 }
 
-/** `tilt` = degrees clockwise the phone turned this picture against the other one. */
+/** `tilt` = how far the phone was tipped for it, against the swing beside it. */
 export type Drawn = { swing: Swing; colour: string; tilt?: number };
 /** One swing in a window: over their picture where there is one and it may be shown, or as lines on black, at the same
  *  size as `all` the swings it is seen beside. The angle is left off where this swing isn't close to the number. */
 export async function drawSwing(g: CanvasRenderingContext2D, { swing, colour, tilt = 0 }: Drawn, all: readonly Drawn[], hand: Plan["hand"], angle: MetricId | null, photo: boolean, x: number, y: number, wide: number) {
-  // Over their picture the body stays where the picture has it. On black it is stood up level with the other one.
-  const close = photo ? await closeIn(swing) : null;
-  const figure = figureOf(swing.body, close ? 0 : tilt);
-  if (!figure) return;
   const high = (wide * WINDOW[1]) / WINDOW[0];
   const arc = angle && typical(swing.body, angle) ? angle : null;
+  const close = photo ? await closeIn(swing) : null;
+  // A picture stays as it was filmed. Lines on their own are stood up straight, as the body check draws them.
+  const figure = figureOf(swing.body, close ? 0 : tilt);
+  if (!figure) return;
   g.save();
   if (close) {
     await drawStill(g, close, x, y, wide, false);

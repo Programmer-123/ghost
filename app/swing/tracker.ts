@@ -189,9 +189,16 @@ function rest() {
   idle = setTimeout(closeTracker, IDLE_MS);
   document.addEventListener("visibilitychange", closeWhenHidden);
 }
-function work() {
+/** How many are using it. */
+let using = 0;
+function take() {
+  using += 1;
   clearTimeout(idle);
   document.removeEventListener("visibilitychange", closeWhenHidden);
+}
+function giveBack() {
+  using -= 1;
+  if (!using) rest();
 }
 
 /**
@@ -241,6 +248,47 @@ function isBlack(canvas: HTMLCanvasElement): boolean {
 /** This many black pictures in a row at the start, and the coach is told, rather than blamed for the filming. */
 const BLACK = 6;
 
+type Reader = (canvas: HTMLCanvasElement) => Promise<PoseLandmarkerResult>;
+/** Finds bodies in one picture after another. When the phone takes the graphics away, starts the tracker again and reads the same picture. */
+function reader(onStep: (s: Step) => void, stop?: AbortSignal): Reader {
+  let losses = 0;
+  return async (canvas) => {
+    for (;;) {
+      const now = await orStop(loadTracker(onStep, stop), stop);
+      let got: PoseLandmarkerResult | null = null, error: unknown;
+      try {
+        got = now.landmarker.detect(canvas);
+      } catch (e) {
+        error = e;
+      }
+      // The page gets a turn here: to draw the progress, to hear Stop, and to be told the graphics have gone.
+      await orStop(wait(0), stop);
+      if (got && !now.lost()) return got;
+      closeTracker();
+      losses += 1;
+      if (losses > LOSSES) throw new ClipError(got || now.lost() ? "graphics-lost" : "stopped", error);
+      await inSight(stop);
+      await orStop(wait(500), stop);
+    }
+  };
+}
+
+/** The tracker for pictures from somewhere else. It is kept until `done`, and then let go as it is after a clip. */
+export type Held = { detect: Reader; done: () => void };
+export async function holdTracker(onStep: (s: Step) => void = () => {}, stop?: AbortSignal): Promise<Held> {
+  if (!graphicsWork()) throw new ClipError("graphics-off");
+  let mine = true;
+  const done = () => { if (mine) giveBack(); mine = false; };
+  take();
+  try {
+    await orStop(loadTracker(onStep, stop), stop);
+  } catch (e) {
+    done();
+    throw e;
+  }
+  return { detect: (canvas) => reader(onStep, stop)(canvas), done };
+}
+
 /** One clip at a time: two at once would need two of everything, and a phone has room for one. */
 let last: Promise<unknown> = Promise.resolve();
 let reading = 0;
@@ -252,14 +300,14 @@ export async function readClip(file: Blob, onStep: (s: Step) => void, options: R
   last = new Promise<void>((ok) => { done = ok; });
   if (reading) onStep({ stage: "wait" });
   reading += 1;
+  take();
   try {
     await orStop(before, options.stop);
-    work();
     return await read(file, onStep, options);
   } finally {
     // After a stop while waiting, the clip before is still being read: the next one waits for that too.
     reading -= 1;
-    if (!reading) rest();
+    giveBack();
     void before.then(done);
   }
 }
@@ -282,7 +330,8 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
     // Each picture is copied to a canvas first and the tracker reads that: every browser can copy a video's picture,
     // and a long side of 1280 is all the tracker uses anyway.
     const ctx = canvas.getContext("2d")!;
-    let losses = 0, black = 0, showing = 0;
+    const detect = reader(onStep, stop);
+    let black = 0, showing = 0;
     const copy = async (t: number) => {
       await inSight(stop);
       showing = await orStop(film.goTo(t, 1000 / fps), stop);
@@ -304,8 +353,8 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
         black += 1;
         if (black >= BLACK) throw new ClipError("black");
       } else {
-        got = await detect();
-        if (!got.look && started && isBlack(canvas) && !(await staysBlack(t))) got = await detect();
+        got = bodyIn(await detect(canvas));
+        if (!got.look && started && isBlack(canvas) && !(await staysBlack(t))) got = bodyIn(await detect(canvas));
         onPicture?.(canvas, t, hit);
       }
       plan.saw(k, got.look);
@@ -319,27 +368,6 @@ async function read(file: Blob, onStep: (s: Step) => void, { hand, stop, most = 
       const gone = new Set(clip.leftOut.map((o) => o.hit)), theirs = new Set(clip.pictures.filter((p) => gone.has(p.hit)).map((p) => p.t));
       return all.filter((p) => !theirs.has(p.t));
     };
-    /** The body in the canvas. When the phone takes the graphics away, starts the tracker again and reads the same picture. */
-    const detect = async (): Promise<ReturnType<typeof bodyIn>> => {
-      for (;;) {
-        const now = await orStop(loadTracker(onStep, stop), stop);
-        let got: PoseLandmarkerResult | null = null, error: unknown;
-        try {
-          got = now.landmarker.detect(canvas);
-        } catch (e) {
-          error = e;
-        }
-        // The page gets a turn here: to draw the progress, to hear Stop, and to be told the graphics have gone.
-        await orStop(wait(0), stop);
-        if (got && !now.lost()) return bodyIn(got);
-        closeTracker();
-        losses += 1;
-        if (losses > LOSSES) throw new ClipError(got || now.lost() ? "graphics-lost" : "stopped", error);
-        await inSight(stop);
-        await orStop(wait(500), stop);
-      }
-    };
-
     await orStop(loadTracker(onStep, stop), stop);
     // Twice through, because reading a hit can show that the one before it needed another picture. It almost never does.
     reading: for (const again of [false, true]) {
