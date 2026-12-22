@@ -77,6 +77,15 @@ anything built on it can be found and taken out. This replaces every "research o
 11. `strokebank.regroove`: the cards in the short form a coach picks from on the Regroove page (fault, cue, shot, when,
     how many coaches). Only cards from two or more channels. Two readings that see only the entry judge it as a coach
     would; one "wrong" or two objections take it out. The coach who picks an entry, and may edit it, approves its words.
+    `coaches` counts only channels whose own words ask for exactly that change, because a card also holds near misses (a
+    blind audit of 150 pairs from the same card: 57% the same change, 43% related, none different). `body` names the
+    swing check number the cue should move. `drills` adds the drill and writes drills-<sport>.json for the practice
+    plan. `checked` keeps a person's answers in docs/strokebank/regroove_checked.json: what they approve or reword goes
+    out in exactly those words, what they call wrong never comes back.
+
+12. `strokebank.manyasks`: many "this fault or this fix?" questions about each clip, taken from other channels' cues for
+    the same shot, for the coaching model. On the first 200 clips 204 of 1,339 answers were clear; asked again with the
+    two sides swapped, 40 of 40 clear answers were the same.
 
 What the blind check said (22 Dec, all 1,697 fault and fix clips whose stills could be asked about): four stills settle
 it in 734 (43%). There, the label made with the caption in view was right 87% of the time (45% with the wrong stills,
@@ -87,7 +96,7 @@ label) and `body_shows_weight`.
 Fault and fix by the same person: 24 confirmed pairs from two clips of one video (1 false alarm in 79 shuffled pairs)
 and 105 inside one clip. Both sides of a pair belong in the same split.
 
-10. `strokebank.drills`: the drills coaches really teach, so a player's fix comes with one that has a source. The
+13. `strokebank.drills`: the drills coaches really teach, so a player's fix comes with one that has a source. The
     clips above only used the sentences around an advice moment. Here Claude (Opus 5.6, on the plan) reads the whole
     caption file of each video, squash first, and writes down in our own words the drills the coach sets and the cues
     they give.
@@ -102,7 +111,8 @@ and 105 inside one clip. Both sides of a pair belong in the same split.
     - `audit` asks blind whether a drill is in the captions it came from (half the time it is not), and whether a linked
       drill beats a random one for the same stroke. The judge is also Claude, so a person still has to read a sample.
     - `cues-out` writes the cues from the captions in the clip judgements' shape -> cues_text.jsonl. The cue library
-      does not use them yet.
+      counts them like the clip cues, minus moments already judged as a clip. They have no clip, so `cueset` and
+      `manyasks` do not use them.
 
     No drill wording reaches a player until a person approves that exact text (`drills approve`, listed in
     drill_approvals.json); any change of words needs a new approval. Titles about children, fitness work, injuries and

@@ -3,6 +3,7 @@ Built from strokebank.cuelibrary; YouTube-derived, so no video id, link, channel
 
     python -m strokebank.regroove make --out DIR [--sports squash tennis ...] [--per-stroke 30]   # -> DIR/<sport>.json
     python -m strokebank.regroove drills --out DIR   # fill each entry's drill from strokebank.drills (link it first)
+                                                     # and write every drill to DIR/drills-<sport>.json
     python -m strokebank.regroove checked ANSWERS.json --by NAME   # keep a person's answers from the checking page
 
 Only cards taught by two or more channels go in, best supported first. Claude shortens the words and names the shots;
@@ -51,6 +52,8 @@ SHORT = {"squash": "sq", "tennis": "te", "badminton": "ba", "golf": "go", "crick
 CHUNK = 30
 NEAR = 25  # cues outside an entry's card that are looked at when its coaches are counted
 TRIES = 3
+DRILL_FIELDS = ("id", "name", "sport", "stroke", "short", "steps", "fixes", "feel", "easier", "harder", "target",
+                "equipment", "needs", "alone_or_feed", "home_ok", "safety", "levels", "page_ok")
 
 
 class Entry(BaseModel):
@@ -417,20 +420,32 @@ def take_answers(answers: list[dict], by: str) -> int:
 
 def fill_drills(out: Path) -> int:
     """Puts the best linked drill that fits the page into each entry: one a player can do alone or with a simple feed,
-    in at most 200 characters. `drill_id` points at the drill card; both stay empty when no coach's drill trains it."""
+    in at most 200 characters. `drill_id` points at the drill card; both stay empty when no coach's drill trains it.
+    Every drill of the sport goes in drills-<sport>.json, with the entries it trains (`cues`)."""
     came = json.loads((cl.WORK / FROM).read_text())
     links = json.loads((cl.WORK / "cue_drills.json").read_text())
     drills = {d["id"]: d for f in ("drillbook_all.json", "drillbook.json") if (cl.WORK / f).exists()
               for d in json.loads((cl.WORK / f).read_text())["cards"]}
     for path in sorted(out.glob("*.json")):
-        doc = json.loads(path.read_text())
-        if path.stem not in SPORT_ORDER or not doc.get("cards"):
+        doc, sport = json.loads(path.read_text()), path.stem
+        if sport not in SPORT_ORDER or not doc.get("cards"):
             continue
+        trains: dict[str, list[str]] = defaultdict(list)
         for c in doc["cards"]:
-            fit = [d for i in links.get(came.get(c["id"], ""), []) if (d := drills.get(i)) and d.get("page_ok")]
+            linked = [d for i in links.get(came.get(c["id"], ""), []) if (d := drills.get(i))]
+            for d in linked:
+                trains[d["id"]].append(c["id"])
+            fit = [d for d in linked if d.get("page_ok")]
             c["drill"], c["drill_id"] = (fit[0]["short"], fit[0]["id"]) if fit else ("", "")
         path.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
-        print(f"{path.stem}: {sum(bool(c['drill']) for c in doc['cards'])} of {len(doc['cards'])} entries have a drill")
+        mine = sorted((d for d in drills.values() if d["sport"] == sport),
+                      key=lambda d: (-d["support"]["channels"], -len(trains[d["id"]]), d["id"]))
+        book = [{**{f: d.get(f, "") for f in DRILL_FIELDS}, "doses": [x["dose"] for x in d.get("dose_said", [])],
+                 "coaches": d["support"]["channels"], "cues": trains[d["id"]], "checked": False} for d in mine]
+        (out / f"drills-{sport}.json").write_text(json.dumps(
+            {"sport": sport, "made": date.today().isoformat(), "drills": book}, indent=1, ensure_ascii=False) + "\n")
+        print(f"{sport}: {sum(bool(c['drill']) for c in doc['cards'])} of {len(doc['cards'])} entries have a drill; "
+              f"{len(book)} drills written, {sum(d['coaches'] >= 2 for d in book)} from two or more coaches")
     return 0
 
 

@@ -1174,13 +1174,20 @@ def test_regroove_entries_fit_the_page_and_keep_their_ids(tmp_path, monkeypatch)
     assert [c["body"] for c in doc["cards"]] == [[{"number": "knee", "way": "more"}], []]
 
     # the drill: the first linked one that fits the page, for entries whose card has one
-    drill = {"sport": "squash", "short": "Drive ten into the box."}
+    drill = {"sport": "squash", "short": "Drive ten into the box.", "dose_said": [{"dose": "ten", "channels": 1}]}
     (tmp_path / "drillbook_all.json").write_text(json.dumps({"cards": [
-        {**drill, "id": "d1", "page_ok": False}, {**drill, "id": "d2", "page_ok": True}]}))
+        {**drill, "id": "d1", "page_ok": False, "support": {"channels": 1, "videos": 1}},
+        {**drill, "id": "d2", "page_ok": True, "support": {"channels": 3, "videos": 9}},
+        {**drill, "id": "d3", "sport": "golf", "support": {"channels": 3, "videos": 9}}]}))
     (tmp_path / "cue_drills.json").write_text(json.dumps({"aa": ["gone", "d1", "d2"], "bb": ["d1"]}))
     assert rg.main(["drills", "--out", str(tmp_path / "out")]) == 0
     doc = json.loads((tmp_path / "out" / "squash.json").read_text())
     assert [(c["drill"], c["drill_id"]) for c in doc["cards"]] == [("Drive ten into the box.", "d2"), ("", "")]
+    first, second = (c["id"] for c in doc["cards"])
+    book = json.loads((tmp_path / "out" / "drills-squash.json").read_text())["drills"]
+    assert [(d["id"], d["coaches"], d["cues"], d["doses"]) for d in book] == [
+        ("d2", 3, [first], ["ten"]), ("d1", 1, [first, second], ["ten"])]
+    assert "videos" not in str(book) and "support" not in book[0]
 
     # a rebuild: new wording and new card ids, the same cues behind them, and one new card
     library([("zz", "new", 9, ["9", "12", "13", "14"]), ("b2", "longer", 4, ["4", "5", "10"]),
