@@ -3,7 +3,7 @@
 // after their own coach has picked it. No React, so drills.test.ts can run it.
 
 import type { Card } from "./cues";
-import type { Plan } from "./plan";
+import type { Hand, Plan } from "./plan";
 
 /** `goes` = the cards it trains. `easier` and `harder` are for this drill only, and mostly empty. */
 export type Drill = { drill: string; stroke: string; easier: string; harder: string; goes: string[] };
@@ -12,10 +12,25 @@ const LIBRARY: Record<string, () => Promise<{ default: unknown }>> = {
   squash: () => import("./drills/squash.json"),
   tennis: () => import("./drills/tennis.json"),
 };
-export async function drillsIn(library: string): Promise<readonly Drill[]> {
+/** Every one is written for a right-hander, so a left-hander gets it the other way round. */
+export async function drillsIn(library: string, hand: Hand): Promise<readonly Drill[]> {
   const load = LIBRARY[library];
-  return load ? ((await load()).default as Drill[]) : [];
+  const all = load ? ((await load()).default as Drill[]) : [];
+  return hand === "right" ? all : all.map((d) => ({ ...d, drill: otherWay(d.drill), easier: otherWay(d.easier), harder: otherWay(d.harder) }));
 }
+
+/** "Right" is a side before a part of the body, or on its own after "to the", "with your", "points" and the like. The
+ *  rest of the time it means correct, or exactly: "the right spot", "right behind you". "Left" is always a side. */
+const PART = /^[- ](hand|foot|leg|arm|elbow|hip|wrist|shoulder|cheek|heel)/i;
+const ALONE = [/\b(?:(?:to|with|helping) (?:the|your)|move|points) $/i, /^(?:$|[.,;:]| (?:\(|(?:of|and|while)\b))/i] as const;
+/** A right-hander's drill for a left-hander. */
+export const otherWay = (words: string) =>
+  words.replace(/\b(?:left|right)\b/gi, (side, at: number) => {
+    const after = words.slice(at + side.length);
+    if (/right/i.test(side) && !PART.test(after) && !(ALONE[0].test(words.slice(0, at)) && ALONE[1].test(after))) return side;
+    const other = /right/i.test(side) ? "left" : "right";
+    return /^[A-Z]/.test(side) ? other[0].toUpperCase() + other.slice(1) : other;
+  });
 
 /** Offered at once. More than this is a list to read, not a choice. */
 export const FEW_DRILLS = 4;
