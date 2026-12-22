@@ -24,7 +24,7 @@ export function sportOf({ aim }: Pick<Plan, "aim">): Sport {
   if (aim.on === "court") return "squash";
   if (/\b(iron|driver|wedge|putt\w*|pitch|chip\w*|bunker|fairway|hybrid|golf|tee)\b/i.test(aim.shot)) return "golf";
   if (/\b(padel|badminton|pickleball|table|squash|racketball)\b/i.test(aim.shot)) return "other";
-  if (/\b(serve|return|forehand|backhand|volley|cross-court|lob|smash|topspin|slice|tennis)\b/i.test(aim.shot)) return "tennis";
+  if (/\b(serve|return|forehand|backhand|volley|cross-court|lob|smash|topspin|slice|tennis|split step|rally ball|groundstroke|baseline)\b/i.test(aim.shot)) return "tennis";
   return "other";
 }
 

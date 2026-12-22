@@ -115,11 +115,13 @@ export function evens(a: number, b: number): number {
   return Math.min(1, (2 * tail) / 2 ** n);
 }
 
+/** "Most" of something is at least this share of it. */
+export const MOST_SHARE = 0.5;
 /** The place most of a part's misses went, when it's at least half of those anybody placed and there are a few. */
 export function mostly(c: Cost): { where: Where; n: number; of: number } | null {
   const of = c.where.net + c.where.long + c.where.wide;
   const [where, n] = (Object.entries(c.where) as [Where, number][]).sort((a, b) => b[1] - a[1])[0];
-  return of >= 4 && n * 2 >= of ? { where, n, of } : null;
+  return of >= 4 && n >= of * MOST_SHARE ? { where, n, of } : null;
 }
 
 // ---- how the points were won --------------------------------------------------------------------------------------
@@ -202,6 +204,8 @@ export const FEWEST_POINTS = 40;
 export function partFor(p: Pick<Plan, "aim">): Part | null {
   if (p.aim.on === "court") return null; // squash
   const words = p.aim.shot.toLowerCase();
+  if (/\b(split step|recovery|recover|recovering|movement|footwork)\b/.test(words)) return "movement";
+  if (/\b(rally ball|depth)\b/.test(words)) return "depth";
   if (/\breturn/.test(words)) return "return";
   if (/\b(serve|serves|serving|service|kick|toss)\b/.test(words)) return "serve";
   if (/\b(volley|volleys|smash|overhead|net)\b/.test(words)) return "net";
@@ -210,6 +214,7 @@ export function partFor(p: Pick<Plan, "aim">): Part | null {
   return null;
 }
 
+/** One player's matches and plans, the newest first. */
 export type Game = { name: string; matches: Match[]; plans: Plan[] };
 /** Everything here about one player: a match goes with the player of its name. */
 export function gameOf(name: string, matches: readonly Match[], store: Pick<Store, "plans">): Game {
@@ -219,4 +224,19 @@ export function gameOf(name: string, matches: readonly Match[], store: Pick<Stor
 export const planFor = (g: Game, part: Part): Plan | undefined => {
   const all = g.plans.filter((p) => partFor(p) === part);
   return all.find((p) => !p.ended) ?? all[0];
+};
+
+/**
+ * The matches that say what costs them now: the ones since their newest fix, once there's about a set of them. A part
+ * they've fixed shouldn't still be at the top because of what it cost before.
+ */
+export function lately(g: Game): { matches: Match[]; after: Plan | null } {
+  const fix = g.plans.find((p) => partFor(p) && p.cue);
+  const after = fix ? g.matches.filter((m) => m.at >= fix.made) : [];
+  return fix && after.length < g.matches.length && after.reduce((n, m) => n + m.points.length, 0) >= FEWEST_POINTS ? { matches: after, after: fix } : { matches: g.matches, after: null };
+}
+/** Everybody with a match here, the last one played first. */
+export const namesIn = (matches: readonly Match[]): string[] => {
+  const played = [...matches].filter((m) => m.points.length > 0 && m.player).sort((a, b) => b.at - a.at).map((m) => m.player);
+  return played.filter((n, i) => played.findIndex((o) => sameName(o, n)) === i);
 };
