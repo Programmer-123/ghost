@@ -66,7 +66,7 @@ const made = Object.fromEntries(engines.map((e) => [e, films ? clips(ROOT, e) : 
 for (const m of Object.values(made)) m?.catch(() => {}); // the journey that needs it says so
 
 // The slowest first, so nothing long is left to run on its own at the end.
-const SLOW = ["body check", "film", "coach", "team"];
+const SLOW = ["body check", "film check", "film", "coach", "team"];
 const rank = (n) => (SLOW.includes(n) ? SLOW.indexOf(n) : SLOW.length);
 const jobs = engines.flatMap((engine) => names.map((name) => ({ engine, name }))).sort((a, b) => rank(a.name) - rank(b.name));
 const failed = [];
