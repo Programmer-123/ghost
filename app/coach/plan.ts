@@ -177,9 +177,9 @@ export function merge(mine: Plan, theirs: Plan): Plan {
 const unanswered = (link: Plan, kept: Plan) => (link.solo === kept.solo ? !link.cue && kept.cue !== "" : link.solo === true);
 
 /** A player's own copy when a newer link is opened: the coach's latest words, with this phone's counts, less any the
- *  coach has taken out. The step the coach set last stays, and so does their answer, so going back to an older link
- *  doesn't undo either. The first link is the one a player is told to keep, and it was sent before there was a cue. A
- *  link from before the coach gave their details doesn't lose them. */
+ *  coach has taken out. The step the coach set last stays, and so do their answer and their details, so going back to
+ *  an older link undoes none of them. The first link is the one a player is told to keep, and it was sent before there
+ *  was a cue. */
 export function refresh(kept: Plan, link: Plan): Plan {
   const older = kept.practice && link.practice && kept.practice.at > link.practice.at;
   const from = kept.by && !link.by ? { coach: kept.coach, by: kept.by } : {};

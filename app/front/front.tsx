@@ -25,7 +25,7 @@ const DOORS: [PageId, string, string][] = [
 
 const ASKED: [q: string, a: string, more?: [words: string, href: string] | null][] = [
   ["What is it, exactly?", `A web page that keeps score of one shot. You say what counts as in, count ${TEST_BALLS}, work on one thing, and count ${TEST_BALLS} again.`],
-  ["Who decides what went in?", `You do. Tap In or Out as you hit. Or film it: ${BRAND} listens for the hits, and you say In or Out. In a loud hall, or for soft shots, tap as you hit. It doesn't follow the ball, and it never guesses a number.`],
+  ["Who decides what went in?", `You do. Tap In or Out as you hit. Or film it: ${BRAND} listens for the hits, and you say In or Out. In a loud hall, or for soft shots, you mark them as the video plays. It doesn't follow the ball, and it never guesses a number.`],
   ["How does it know what's luck?", `Hit ${TEST_BALLS} balls twice and the count moves a little by itself. ${BRAND} only calls it up when a gap that size is rarely luck. That says the shot changed. It can't prove why.`],
   ["Which sports?", "Any shot you can call in or out. Squash targets are drawn on a court. For tennis, golf and the rest, you write the target in your own words."],
   ["Where do videos and names go?", "A video never leaves the phone you open it on. Names and counts stay in your browser and in the links you send each other." + (KEEPING ? " A coach can save theirs to use on another phone, locked so that only they can read them." : ""), KEPT_HREF ? [KEEPING ? "Privacy" : "What stays on your phone", KEPT_HREF] : null],
