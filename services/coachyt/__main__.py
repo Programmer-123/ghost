@@ -37,6 +37,7 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--work", required=True)
     q.add_argument("--no-network", action="store_true")
     q.add_argument("--shuffle", action="store_true", help="control: every clip gets someone else's movement")
+    q.add_argument("--no-words", action="store_true", help="hide the cue sentence (added after the first result)")
     q.add_argument("--device", default="auto")
     q.add_argument("--copies", type=int, default=3)
     q.add_argument("--epochs", type=int, default=30)
@@ -66,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
         from coachyt import net
 
         cfg = net.Config(copies=a.copies, epochs=a.epochs, practice_epochs=a.practice)
-    emit(run.test(root, work, cfg, a.device, shuffle=a.shuffle, log=say), None)
+    emit(run.test(root, work, cfg, a.device, shuffle=a.shuffle, log=say, use_words=not a.no_words), None)
     return 0
 
 

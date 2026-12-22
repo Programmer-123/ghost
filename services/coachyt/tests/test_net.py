@@ -70,6 +70,7 @@ def test_the_whole_test_runs_and_its_results_name_nobody(mock_root, tmp_path):
 
 def test_the_shuffled_control_finds_nothing(mock_root, tmp_path):
     run.pack_all(mock_root, tmp_path, log=str)
-    out = run.test(mock_root, tmp_path, None, k=2, rounds=20, shuffle=True, times=30, log=str)
+    out = run.test(mock_root, tmp_path, None, k=2, rounds=20, shuffle=True, times=30, log=str, use_words=False)
     assert out["shuffled_control"] and 0.3 < out["scores"]["fault"]["auc"] < 0.7
-    assert out["scores"]["body"]["gain"] < 0.12 and not (tmp_path / "results.json").exists()
+    assert out["scores"]["body"]["gain"] < 0.12 and not out["cue_words_used"]
+    assert not (tmp_path / "results.json").exists() and (tmp_path / "shuffled_no_words.json").exists()

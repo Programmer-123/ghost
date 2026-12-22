@@ -109,7 +109,7 @@ def _place(d: dict) -> np.ndarray:
 
 
 def fold_answers(rows: list[dict], d: dict, extra: dict, f: np.ndarray, k: int, cfg, dev, feats: np.ndarray,
-                 rounds: int, log) -> dict:
+                 rounds: int, log, use_words: bool = True) -> dict:
     """Every model's answers for fold k, and which one the held-back channels pick for each task."""
     groups = [r["group"] for r in rows]
     test, train = f == k, f != k
@@ -117,7 +117,7 @@ def fold_answers(rows: list[dict], d: dict, extra: dict, f: np.ndarray, k: int, 
     val = vals[0]
     fit = train & ~val
     place, w, ti, vi = _place(d), d["w"], np.flatnonzero(test), np.flatnonzero(val)
-    texts = [str(r.get("cue") or "") for r in rows]
+    texts = [str(r.get("cue") or "") if use_words else "" for r in rows]
     words = simple.Words([t for t, a in zip(texts, train) if a])(texts)
     keys = [d["sport"], place]
     pick_keys = lambda a: [q[a] for q in keys]  # noqa: E731
@@ -281,8 +281,12 @@ def scores(rows: list[dict], d: dict, p: dict, f: np.ndarray, times: int = 1000)
 
 
 def test(root: Path, work: Path, cfg=None, device: str = "auto", k: int = 5, rounds: int = 200, shuffle: bool = False,
-         times: int = 1000, log=print) -> dict:
-    """Run the frozen test. shuffle=True gives every clip someone else's movement: the gains must then vanish."""
+         times: int = 1000, log=print, use_words: bool = True) -> dict:
+    """Run the frozen test. shuffle=True gives every clip someone else's movement: the gains must then vanish.
+
+    use_words=False hides the cue sentence from every method. It was added after the first result, to see what the
+    movement alone says about fault or fix, so its numbers are a lead to follow, never a passed bar.
+    """
     t0 = time.time()
     rows, d, extra = prepare(root, work)
     if shuffle:
@@ -300,19 +304,20 @@ def test(root: Path, work: Path, cfg=None, device: str = "auto", k: int = 5, rou
     log(f"{len(rows)} rows, {len(set(r['group'] for r in rows))} channels, fold sizes {np.bincount(f).tolist()}")
     parts = []
     for i in range(k):
-        parts.append(fold_answers(rows, d, extra, f, i, cfg, dev, feats, rounds, log))
+        parts.append(fold_answers(rows, d, extra, f, i, cfg, dev, feats, rounds, log, use_words))
         log(f"fold {i} done at {time.time() - t0:.0f} s; picked {parts[-1]['picked']}")
     p, picked = gather(parts, len(rows))
     s = scores(rows, d, p, f, times)
     out = {"what": "coachyt first test on unseen channels", **files.PROVENANCE, "report_only": True,
-           "shuffled_control": shuffle, "rows": len(rows), "channels": len({r["group"] for r in rows}),
+           "shuffled_control": shuffle, "cue_words_used": use_words, "rows": len(rows),
+           "channels": len({r["group"] for r in rows}),
            "dropped": extra["dropped"], "unlabelled_pieces": len(extra["x"]), "scores": s, "picked": picked,
            "bars": score.BARS, "verdict": score.verdict(s), "seconds": round(time.time() - t0)}
     if cfg is not None:
         import dataclasses
 
         out["network"] = dataclasses.asdict(cfg) | {"device": str(dev)}
-    name = "shuffled" if shuffle else "results"
+    name = ("shuffled" if shuffle else "results") + ("" if use_words else "_no_words")
     np.savez(work / f"{name}_answers.npz", fold=f, **{f"{t}_{m}": q.astype(np.float32) for t, v in p.items()
                                                        for m, q in v.items()})
     (work / f"{name}.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
