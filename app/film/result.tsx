@@ -16,7 +16,7 @@ import { YOU_COLOUR } from "../ghost/colours";
 import { Beside, clipName, type Seen } from "./angles";
 import { onClip, type Take } from "./line-up";
 import { heardWords } from "./missed";
-import { ENOUGH, anglesAt, isOwn, lettersOf, wristOf, type Clip, type Mark, type Shot, type Wrist } from "./session";
+import { ENOUGH, anglesAt, lettersOf, wristOf, type Clip, type Mark, type Shot, type Wrist } from "./session";
 
 const WRIST: Record<Wrist["unit"], { title: string; unit: string; say: (v: number) => string; most: string }> = {
   turn: { title: "How fast your wrist turned just before the hit", unit: "°/s", say: (v) => Math.round(v).toLocaleString("en-GB"), most: "turned faster" },
@@ -73,7 +73,7 @@ function Choose({ words, n, of, onGo }: { words: string; n: number; of: number; 
 type Film = { takes: readonly Take[]; clips: readonly Clip[]; files: readonly File[]; shots: readonly Shot[] };
 
 /** Any In beside any Out, from the same phone when one saw both. */
-function InBesideOut({ takes, clips, files, shots, own }: Film & { own: readonly number[] }) {
+function InBesideOut({ takes, clips, files, shots }: Film) {
   const [pick, setPick] = useState({ in: 0, out: 0 });
   const [angle, setAngle] = useState<number | null>(null);
   const of = (mark: Mark) => shots.filter((s) => s.mark === mark && anglesAt(takes[s.take], clips, s.t).length > 0);
@@ -98,7 +98,6 @@ function InBesideOut({ takes, clips, files, shots, own }: Film & { own: readonly
         </div>
       )}
       <Beside a={from} b={beside} words={["In", "Out"]} />
-      {[a, b].some((s) => s.byHand && isOwn(takes[s.take], own)) && <p className="text-[14px] leading-relaxed text-(--soft)">You marked these as they played, so the two hits may not land together.</p>}
       <div className="grid grid-cols-2 gap-2">
         <Choose words="went in" n={ins.indexOf(a)} of={ins.length} onGo={(n) => setPick({ ...pick, in: n })} />
         <Choose words="missed" n={outs.indexOf(b)} of={outs.length} onGo={(n) => setPick({ ...pick, out: n })} />
@@ -107,7 +106,7 @@ function InBesideOut({ takes, clips, files, shots, own }: Film & { own: readonly
   );
 }
 
-/** Asked above the button that sends the count, until it's settled: a mishit is often a quiet one, so a count made from sound can be missing it. */
+/** Asked once for a film: a mishit is often a quiet one, so a count made from sound can be missing it. */
 function DidYouHitMore({ missed, onHarder, onAdd, onAll }: { missed: Missed; onHarder: () => boolean; onAdd: () => void; onAll: () => void }) {
   const [noMore, setNoMore] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
@@ -153,8 +152,6 @@ type ResultProps = {
   most: number;
   onUse?: (letters: string) => void;
   onBack: () => void;
-  /** Clips the player marked while they played. */
-  own: readonly number[];
   /** What was heard, while the player hasn't said whether there were more. */
   missed: Missed | null;
   /** Listens harder. False when there is nothing more to hear. */
@@ -162,7 +159,7 @@ type ResultProps = {
   onAdd: () => void;
   onAll: () => void;
 };
-export function ResultScreen({ film, goal, most, onUse, onBack, own, missed, onHarder, onAdd, onAll }: ResultProps) {
+export function ResultScreen({ film, goal, most, onUse, onBack, missed, onHarder, onAdd, onAll }: ResultProps) {
   const title = useRef<HTMLHeadingElement>(null);
   // What it was when this screen opened, so finding nothing more can still be said.
   const [asking, setAsking] = useState(missed);
@@ -184,6 +181,15 @@ export function ResultScreen({ film, goal, most, onUse, onBack, own, missed, onH
         ) : (
           <p className="text-[15px] leading-relaxed text-(--soft)">You said none of them were your shots.</p>
         )}
+        {onUse && all && (
+          <div className="flex flex-col gap-3 pt-2">
+            <Button type="button" onClick={() => onUse(letters)} className="h-14 w-full">
+              Use {hit(letters)} of {letters.length} as my count
+            </Button>
+            {all.length > most && <p className="text-[14px] leading-relaxed text-(--soft)">A count is {most} balls, so it uses the first {most}.</p>}
+            {goal !== null && letters.length < goal && <p className="text-[14px] leading-relaxed text-pretty text-(--soft)">You were asked for {goal}. {letters.length} still counts, it just says less.</p>}
+          </div>
+        )}
         {asking && (
           <DidYouHitMore
             missed={asking}
@@ -196,22 +202,13 @@ export function ResultScreen({ film, goal, most, onUse, onBack, own, missed, onH
             }}
           />
         )}
-        {onUse && all && (
-          <div className="flex flex-col gap-3 pt-2">
-            <Button type="button" onClick={() => onUse(letters)} className="h-14 w-full">
-              Use {hit(letters)} of {letters.length} as my count
-            </Button>
-            {all.length > most && <p className="text-[14px] leading-relaxed text-(--soft)">A count is {most} balls, so it uses the first {most}.</p>}
-            {goal !== null && letters.length < goal && <p className="text-[14px] leading-relaxed text-pretty text-(--soft)">You were asked for {goal}. {letters.length} still counts, it just says less.</p>}
-          </div>
-        )}
         <Button type="button" variant="outline" onClick={onBack} className="h-12 self-start">
           Back to the balls
         </Button>
         {wrist && <WristPart wrist={wrist} />}
       </div>
       <div className="min-w-0">
-        <InBesideOut {...film} own={own} />
+        <InBesideOut {...film} />
       </div>
     </div>
   );

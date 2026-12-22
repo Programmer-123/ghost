@@ -11,8 +11,9 @@ const HOLD = { webkit: devices["iPhone 15"], chromium: devices["Pixel 7"] };
 export const SMALL = { width: 320, height: 568 };
 
 // Said by the browser or by the test itself, not by the page: the tracker's maker asks for a report on its use, which
-// the page refuses to send, and Safari's engine turns away the style Playwright adds to take a picture.
-const EXPECTED = [/odml\.pa\.googleapis\.com/, /Refused to apply a stylesheet because its hash/];
+// the page refuses to send, Safari's engine turns away the style Playwright adds to take a picture, and it reports the
+// worker's file as turned away when a page is left while that is still on its way. site/offline/check.mjs tests the worker.
+const EXPECTED = [/odml\.pa\.googleapis\.com/, /Refused to apply a stylesheet because its hash/, /\/sw\.js due to access control checks/];
 
 const WAIT = 15_000;
 
@@ -38,7 +39,7 @@ export async function phone(browser, engine, base, { who, small = false, saved =
     }
   }, saved);
   const page = await context.newPage();
-  page.on("pageerror", (e) => problems.push(`error: ${e.message}`));
+  page.on("pageerror", (e) => !EXPECTED.some((x) => x.test(e.message)) && problems.push(`error: ${e.message}`));
   page.on("console", (m) => m.type() === "error" && !EXPECTED.some((e) => e.test(m.text())) && problems.push(`console: ${m.text().slice(0, 300)}`));
   let now = at;
   if (now) await context.clock.setFixedTime(now);
@@ -66,6 +67,8 @@ export async function phone(browser, engine, base, { who, small = false, saved =
     /** The screen as it stands: it has a heading, nothing sticks out sideways, no words are cut off in a button, no
      *  number came out as nonsense, and there is a way out of it without the browser's own back button. */
     async look() {
+      // A link to a screen of its own hides the page drawn at build until the script has drawn that screen.
+      await page.waitForFunction(() => !document.querySelector(".wait [data-drawn]"));
       await page.locator("h1, h2").first().waitFor({ state: "attached" });
       const seen = await page.evaluate(() => ({
         wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
