@@ -5,7 +5,7 @@
 // own copy in another, so opening a plan link never fills a player's phone with the coach's side of the page.
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { BRAND } from "./brand";
 import { Home } from "./home";

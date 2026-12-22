@@ -4,7 +4,7 @@
 // court; every other sport is in the coach's own words.
 
 import { Segment, Segments } from "@/components/ghost/blocks";
-import { Input } from "@/components/ui/input";
+import { Input } from "@/components/ghost/controls";
 import { SHOTS } from "../ghost/target/shots";
 import { Aim } from "./bits";
 import { FIELD, Field, needWords } from "./fix-fields";

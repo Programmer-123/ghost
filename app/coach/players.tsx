@@ -4,9 +4,9 @@
 
 import { Plus } from "lucide-react";
 import { Tag, type Tone } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
-import { look } from "../ghost/look";
 import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
 import { KeepCopy } from "./keep-copy";
 import { firstOf, lastOf, membersOf, needsYou, rate, sortPlans, stateOf, teamsOf, type Plan, type State, type Store } from "./plan";
@@ -35,7 +35,7 @@ export function PlayerRow({ plan, now, href, fresh = false }: { plan: Plan; now:
         </span>
       </span>
       {first && last && (
-        <span className={cn(look.value, "shrink-0 text-right text-[19px] leading-none")}>
+        <span className={cn(mono.value, "shrink-0 text-right text-[19px] leading-none")}>
           {moved && <span className="text-muted-foreground">{rate(first)} → </span>}
           <span className="text-(--you)">{rate(last)}%</span>
         </span>
@@ -104,7 +104,7 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
             <RowLink href="#/record">
               <span className="flex items-center justify-between gap-4">
                 <span className={cn(DISPLAY, "min-w-0 text-[25px] leading-[1.15] text-balance")}>{headline(total)}</span>
-                <span className={cn(look.value, "shrink-0 text-right text-[19px] leading-none")}>
+                <span className={cn(mono.value, "shrink-0 text-right text-[19px] leading-none")}>
                   <span className="text-muted-foreground">{total.before} → </span>
                   <span className="text-(--you)">{total.after}%</span>
                 </span>

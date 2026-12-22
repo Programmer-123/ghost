@@ -6,10 +6,10 @@
 
 import { Check, ExternalLink, Minus } from "lucide-react";
 import { Segment, Segments } from "@/components/ghost/blocks";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { BRAND } from "../coach/brand";
 import { DISPLAY, Label } from "../coach/bits";
-import { look } from "../ghost/look";
 import { SPORTS, type Sport } from "../coach/words";
 
 export const PHONES = [1, 2, 3, 4] as const;
@@ -133,7 +133,7 @@ function Steps({ kit }: { kit: Kit }) {
     <dl className="flex flex-col">
       {steps.map(([k, v]) => (
         <div key={k} className="grid grid-cols-[72px_1fr] items-baseline gap-3 border-t py-3 last:border-b">
-          <dt className={cn(look.label, "text-muted-foreground")}>{k}</dt>
+          <dt className={cn(mono.label, "text-muted-foreground")}>{k}</dt>
           <dd className="text-[15px] leading-relaxed text-pretty">{v}</dd>
         </div>
       ))}

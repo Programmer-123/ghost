@@ -6,9 +6,9 @@
 
 import { RotateCcw, Undo2 } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
-import { look } from "../look";
 import { YOU_COLOUR } from "../colours";
 import { CHANGE_WORDS, changeOf, inOf, percent, type Round } from "./tally";
 
@@ -20,7 +20,7 @@ export function TallyBar({ round, goal, question, how = "Your partner taps", onM
       <div className="flex min-h-11 items-center justify-between gap-3">
         {round ? (
           <>
-            <p aria-live="polite" className={cn(look.value, "text-[15px]")}>
+            <p aria-live="polite" className={cn(mono.value, "text-[15px]")}>
               <span style={{ color: YOU_COLOUR }}>{inOf(round)} in</span>
               <span className="text-(--soft)">
                 {" "}
@@ -60,11 +60,11 @@ export function TallyBar({ round, goal, question, how = "Your partner taps", onM
 function Rate({ round, label, now = false }: { round: Round; label: string; now?: boolean }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2">
-      <span className={cn(look.label, "text-muted-foreground")}>{label}</span>
+      <span className={cn(mono.label, "text-muted-foreground")}>{label}</span>
       <span className="ghost-swing-display text-[clamp(52px,15vmin,120px)] leading-none" style={{ color: now ? YOU_COLOUR : undefined, opacity: now ? 1 : 0.65 }}>
         {percent(round)}%
       </span>
-      <span className={cn(look.value, "text-[15px] text-(--soft)")}>
+      <span className={cn(mono.value, "text-[15px] text-(--soft)")}>
         {inOf(round)} of {round.marks.length} in
       </span>
       <div aria-hidden className="grid max-w-64 grid-cols-10 gap-1 [@media(max-height:480px)]:hidden">

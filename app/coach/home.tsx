@@ -6,9 +6,9 @@
 
 import type { ReactNode } from "react";
 import { Tag } from "@/components/ghost/blocks";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { KitPlan } from "../film/kit";
-import { look } from "../ghost/look";
 import { BRAND } from "./brand";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, planOf, sortPlans } from "./plan";
@@ -119,7 +119,7 @@ export function Home({ onLookRound, bringBack }: { onLookRound: () => void; brin
           <dl className="flex flex-col">
             {KITS.map(([k, v]) => (
               <div key={k} className="flex flex-col gap-1.5 border-t py-4 last:border-b">
-                <dt className={cn(look.label, "text-muted-foreground")}>{k}</dt>
+                <dt className={cn(mono.label, "text-muted-foreground")}>{k}</dt>
                 <dd className="text-[15px] leading-relaxed text-pretty">{v}</dd>
               </div>
             ))}

@@ -6,11 +6,11 @@
 import { useState, type CSSProperties, type MouseEvent } from "react";
 import { Pause, Play } from "lucide-react";
 import { Segment, Segments } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { Label } from "../coach/bits";
 import { urlOf } from "../coach/stage";
-import { look } from "../ghost/look";
 import { AFTER_S, BEFORE_S, useTogether, type Together } from "./together";
 
 /** Videos open at once. A phone can only decode so many. */
@@ -55,7 +55,7 @@ function Tile({ tall = "max-h-[min(48svh,640px)] lg:max-h-[64svh]", seen, with: 
           style={zoom ? { transform: `scale(${CLOSER})`, transformOrigin: `${100 * zoom[0]}% ${100 * zoom[1]}%` } : undefined}
         />
       )}
-      <span className={cn(look.label, "absolute bottom-0 left-0 bg-black px-2 py-1 text-[9.5px]! tracking-[0.14em]! text-(--soft)")}>{clipName(seen.clip)}</span>
+      <span className={cn(mono.label, "absolute bottom-0 left-0 bg-black px-2 py-1 text-[9.5px]! tracking-[0.14em]! text-(--soft)")}>{clipName(seen.clip)}</span>
     </button>
   );
 }

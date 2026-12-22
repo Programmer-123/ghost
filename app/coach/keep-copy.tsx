@@ -5,7 +5,7 @@
 
 import { useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
 import { BRAND_FILE } from "./brand";
 import { bring, readCopy, writeCopy, type Owned } from "./copy";
 import { sendFile } from "./picture";

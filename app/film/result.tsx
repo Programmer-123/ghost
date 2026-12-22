@@ -7,11 +7,11 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { HonestyTag, Segment } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { Big, ByHand, DISPLAY, Label } from "../coach/bits";
 import { YOU_COLOUR } from "../ghost/colours";
-import { look } from "../ghost/look";
 import { Beside, clipName, type Seen } from "./angles";
 import { onClip, type Take } from "./line-up";
 import { ENOUGH, anglesAt, lettersOf, wristOf, type Clip, type Mark, type Shot, type Wrist } from "./session";
@@ -40,7 +40,7 @@ function WristPart({ wrist }: { wrist: Wrist }) {
             </dt>
             <dd className={cn(DISPLAY, "text-[clamp(34px,10vw,56px)] leading-none")} style={{ color: YOU_COLOUR }}>
               {w.say(v)}
-              <span className={cn(look.value, "pl-1.5 text-[13px] text-(--soft)")}>{w.unit}</span>
+              <span className={cn(mono.value, "pl-1.5 text-[13px] text-(--soft)")}>{w.unit}</span>
             </dd>
           </div>
         ))}
@@ -58,7 +58,7 @@ function Choose({ words, n, of, onGo }: { words: string; n: number; of: number; 
       <Button type="button" variant="outline" aria-label={`Another that ${words}: the one before`} disabled={of < 2} onClick={() => onGo((n + of - 1) % of)} className="size-11 p-0!">
         <ChevronLeft aria-hidden />
       </Button>
-      <span className={cn(look.value, "text-[13px] text-(--soft)")}>
+      <span className={cn(mono.value, "text-[13px] text-(--soft)")}>
         {n + 1} of {of}
       </span>
       <Button type="button" variant="outline" aria-label={`Another that ${words}: the one after`} disabled={of < 2} onClick={() => onGo((n + 1) % of)} className="size-11 p-0!">

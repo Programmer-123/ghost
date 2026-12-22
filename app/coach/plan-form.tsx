@@ -7,8 +7,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { Segment, Segments, Summary } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
