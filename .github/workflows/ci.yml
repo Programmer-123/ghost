@@ -136,7 +136,7 @@ jobs:
 
   # The coach site with no signal, new releases reaching phones, and the off switch (site/offline/README.md).
   offline:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # where webkit2gtk-driver is, and what the checks were written on
     timeout-minutes: 15
 
     steps:
