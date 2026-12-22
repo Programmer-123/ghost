@@ -17,21 +17,22 @@ export function TallyBar({ round, goal, question, how = "Your partner taps", onM
   const n = round?.marks.length ?? 0;
   return (
     <div className="flex w-full shrink-0 flex-col gap-2.5 [touch-action:manipulation]">
-      <div className="flex min-h-11 items-center justify-between gap-3">
+      {/* Here from the start and read out whole, or a screen reader misses the first ball and then says bare numbers. */}
+      <p aria-live="polite" aria-atomic="true" className="sr-only">
+        {round && `${inOf(round)} in, ${n} of ${goal}`}
+      </p>
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3">
         {round ? (
           <>
-            <p aria-live="polite" className={cn(mono.value, "text-[15px]")}>
-              <span style={{ color: YOU_COLOUR }}>{inOf(round)} in</span>
-              <span className="text-(--soft)">
-                {" "}
-                · {n} of {goal}
-              </span>
+            <p className={cn(mono.value, "text-[15px]")}>
+              <span style={{ color: YOU_COLOUR }}>{inOf(round)} in</span> · {n} of {goal}
             </p>
-            <div className="flex gap-1">
-              <Button variant="ghost" onClick={onUndo}>
+            {/* As bright as a word gets: this row is read on court, in daylight, at arm's length. */}
+            <div className="-mr-2.5 flex">
+              <Button variant="ghost" onClick={onUndo} className="px-2.5! text-[12px]! text-foreground!">
                 <Undo2 aria-hidden /> Undo
               </Button>
-              <Button variant="ghost" onClick={onStop}>
+              <Button variant="ghost" onClick={onStop} className="px-2.5! text-[12px]! text-foreground!">
                 Finish
               </Button>
             </div>
@@ -48,7 +49,7 @@ export function TallyBar({ round, goal, question, how = "Your partner taps", onM
         <Button onClick={() => onMark(true)} className="h-[clamp(72px,13svh,112px)] text-[22px]!">
           In
         </Button>
-        <Button variant="outline" onClick={() => onMark(false)} className="h-[clamp(72px,13svh,112px)] text-[22px]!">
+        <Button variant="outline" onClick={() => onMark(false)} className="h-[clamp(72px,13svh,112px)] text-[22px]! text-foreground!">
           Out
         </Button>
       </div>
