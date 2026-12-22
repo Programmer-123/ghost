@@ -1,7 +1,7 @@
 // Builds the public site for its own web address, and the page left behind at the old one. Customers see the name Regroove;
 // Ghost is the project.
 //
-//   node site/build.mjs          # out/coach/: the coach page, the terms and privacy notice, and /move/
+//   node site/build.mjs          # out/coach/: the front, coach, player and team pages, /privacy/, the terms once there is a seller, and /move/
 //   node site/build.mjs --old    # out/old/: sends every old link on to the new address, and brings saved players along
 //
 // The two addresses are in site/address.json. The seller's details come from build settings (SELLER_NAME,
@@ -9,10 +9,12 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { headersFor } from "./headers.mjs";
+import { offline } from "./offline/make.mjs";
 import { footer, legalPages, sellerFrom, shell } from "./pages.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,20 +54,31 @@ async function newSite() {
   await mkdir(path.join(site, "move"));
   await writeFile(path.join(site, "move", file), js);
   await writeFile(path.join(site, "move/index.html"), mover("Bringing your players | Regroove", "../", file));
-  await writeFile(path.join(site, "_headers"), "/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Strict-Transport-Security: max-age=31536000\n");
+  await writeFile(path.join(site, "404.html"), shell({ title: "Nothing here | Regroove", up: "/", css, index: false, body: '<a class="mark" href="/#/about" aria-label="Regroove, front page">REGROOVE</a>\n<main class="move"><h1>Nothing here.</h1>\n<p>The end of the address may have been cut off. If someone sent you a link, ask them to send it again.</p>\n<div class="actions"><a class="button" href="/#/about">Go to the front page</a></div></main>' }));
 
-  if (!seller) return console.log("wrote out/coach/ without terms or a privacy notice: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't set");
   for (const { at, page } of await legalPages(new URL("./legal/", import.meta.url), seller, css)) {
     await mkdir(path.join(site, at));
     await writeFile(path.join(site, at, "index.html"), page);
   }
-  // The coach page itself isn't edited: its own build writes it, and this adds a line under it.
-  const front = path.join(site, "index.html");
-  const was = await readFile(front, "utf8");
-  const now = was.replace("</head>", `<link rel="stylesheet" href="${css}">\n</head>`).replace('<div id="page"></div>', `<div id="page"></div>\n${footer(seller)}`);
-  if (!now.includes('class="foot"') || !now.includes(css)) throw new Error("scripts/build-coach-site.mjs changed, so the terms links have nowhere to go");
-  await writeFile(front, now);
-  console.log("wrote out/coach/ with terms and a privacy notice");
+  // The pages themselves aren't edited: their own build writes them, and this fills the place it leaves under each one.
+  const filled = [];
+  for (const file of await readdir(site, { recursive: true })) {
+    if (path.basename(file) !== "index.html") continue;
+    const was = await readFile(path.join(site, file), "utf8");
+    if (!was.includes("<!--foot-->")) continue;
+    await writeFile(path.join(site, file), was.replace("</head>", `<link rel="stylesheet" href="${css}">\n</head>`).replace("<!--foot-->", footer(seller)));
+    filled.push(file);
+  }
+  if (!filled.includes("index.html") || filled.length < 2) throw new Error("scripts/build-coach-site.mjs changed, so the links under each page have nowhere to go");
+
+  // After every page is finished, because it takes the fingerprint of each file (site/offline/README.md). "on": false in
+  // switch.json is the way to take the kept copies back off every phone.
+  await offline(site, JSON.parse(await readFile(path.join(ROOT, "site/offline/switch.json"), "utf8")));
+
+  const files = (await readdir(site, { recursive: true })).map((f) => f.split(path.sep).join("/"));
+  const pages = await Promise.all(files.filter((f) => f.endsWith("index.html")).sort().map(async (f) => ({ at: `/${f.replace(/index\.html$/, "")}`, page: await readFile(path.join(site, f), "utf8") })));
+  await writeFile(path.join(site, "_headers"), headersFor(pages, files));
+  console.log(seller ? "wrote out/coach/ with terms and a privacy notice" : "wrote out/coach/ with what stays on your phone, and no terms: SELLER_NAME, SELLER_ADDRESS and SELLER_EMAIL aren't set");
 }
 
 async function oldSite() {

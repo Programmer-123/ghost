@@ -8,7 +8,7 @@ import { momentsOf, shotsIn } from "./hits";
 import { impactsIn } from "./impacts";
 import { lineUpWatch, onClip, onTake } from "./line-up";
 import { dice, hearing, practice, wristFile, type Noise, type Phone } from "./make-sound";
-import { ENOUGH, NOTHING, answer, anglesAt, findingFor, guess, keep, lettersOf, luck, parseKept, recall, shotsOf, takesOf, without, wornFor, wristOf, type Clip, type Marked, type Shot } from "./session";
+import { ENOUGH, NOTHING, addOne, answer, anglesAt, findingFor, guess, keep, lettersOf, luck, parseKept, recall, shotsOf, takesOf, without, wornFor, wristOf, type Clip, type Marked, type Shot } from "./session";
 import { asHeard, openWatch, readWatch } from "./watch";
 import { unzip } from "./zip";
 
@@ -22,6 +22,28 @@ test("one stop for each shot, at the hit and not at its wall or bounce", () => {
   const near = hitsOf(p).filter((t) => shots.some((s) => Math.abs(s.t - t) < 0.05));
   assert.equal(near.length, 20);
   assert.equal(shots.length, 20);
+});
+
+test("a hit added twice in one place is one ball, whichever phone it was found on", () => {
+  const clips: Clip[] = [{ heard: null, seconds: 60 }, { heard: null, seconds: 60 }];
+  const takes = [{ clips: [{ clip: 0, shift: 0, rate: 1, by: null }, { clip: 1, shift: 5, rate: 1, by: null }] }];
+  const added = [{ clip: 0, t: 12 }, { clip: 0, t: 12.05 }, { clip: 1, t: 7.02 }, { clip: 0, t: 14 }].reduce<ReturnType<typeof addOne>>((all, one) => addOne(all, takes, one), []);
+  const shots = shotsOf({ takes, clips, finding: findingFor("squash"), marks: answer([], takes, { take: 0, t: 12.02 }, "in"), added, worn: [] });
+  assert.deepEqual(shots.map((s) => [s.t, s.mark]), [[12.02, "in"], [14, null]]);
+});
+
+test("filmed from behind, a wall much louder than the strings doesn't take their place, and a soft bounce before the hit doesn't either", () => {
+  const hits = Array.from({ length: 12 }, (_, i) => 3 + 4 * i);
+  const soft = (dB: number) => 10 ** (-dB / 20);
+  const p = hits.flatMap((t): Noise[] => [
+    { t: t - 0.22, loud: 0.8 * soft(18), ring: 0.004, hz: 2400 },
+    { t, loud: 0.8 * soft(15), ring: 0.007, hz: 3000 },
+    { t: t + 0.1, loud: 0.8, ring: 0.007, hz: 2600 },
+  ]);
+  const heard = ear(p, { from: 0, seconds: 52, echo: 0.05 }, 63);
+  const shots = shotsIn(momentsOf({ clips: [{ clip: 0, shift: 0, rate: 1, by: null }] }, [heard]), findingFor("squash"));
+  assert.equal(shots.length, 12);
+  shots.forEach((s, i) => assert.ok(Math.abs(s.t - hits[i]) < 0.03, `${s.t} for ${hits[i]}`));
 });
 
 test("a watch is read in both of the ways Sensor Logger writes one", () => {

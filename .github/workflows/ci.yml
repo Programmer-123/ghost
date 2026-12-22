@@ -5,7 +5,7 @@ permissions:
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'release/**'] # a release is where branches first meet
   push:
     branches: [main]
 
@@ -96,3 +96,69 @@ jobs:
             ${{ runner.temp }}/ui-lab-server.log
           if-no-files-found: ignore
           retention-days: 7
+
+  # What people do with the coach site, on phones, in Safari's engine and in Chrome (tests/journeys/README.md).
+  journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Both browsers and what they need are already in here. Fetching them each time took from two to twelve minutes.
+    # The number is the version of @playwright/test in package.json: tests/journeys/README.md, "A new Playwright".
+    container: mcr.microsoft.com/playwright:v1.65.0-noble
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+      - name: Install ffmpeg
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg
+
+      - name: Play the journeys
+        run: npm run test:site
+
+      - name: Keep the pictures of what failed
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: journeys-${{ github.run_attempt }}
+          path: out/journeys/failed/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The coach site with no signal, new releases reaching phones, and the off switch (site/offline/README.md).
+  offline:
+    runs-on: ubuntu-24.04 # where webkit2gtk-driver is, and what the checks were written on
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+      - name: Install Chromium and Safari's engine
+        run: |
+          npm exec --no -- playwright install --with-deps chromium
+          sudo apt-get install -y webkit2gtk-driver xvfb dbus-x11
+
+      - name: Play it with no signal
+        run: node site/offline/check.mjs

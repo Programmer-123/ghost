@@ -1,0 +1,53 @@
+# Filming a swing so it can be read
+
+- `#/filming` (or `#/filming/squash/right/backhand`): where the phone goes for that sport, hand and shot, and what it should see.
+- The player's page (`app/coach/player-link.tsx`) shows the spot for their own shot.
+
+| File | What it does |
+|---|---|
+| `spots.ts` | One spot for each sport, hand and shot. One, not a choice: the second video has to be filmed from the same place. |
+| `where.tsx` | The court from above, and a frame with a head line and a feet line. No drawn player. |
+| `level.ts` | Whether the phone was tipped between two videos. |
+
+The spot is side on because that is where the lean and the front knee can be read. On a squash court that is by the other side wall, since the near one is too close. From there the racket arm is behind the body at the hit, so the elbow can't be read. Golf's is "Face on", as in the ball counter (`app/film/kit.tsx`).
+
+## What was tested
+
+aryan's side-on squash forehands (clip 5382, 15 hits, 640x360 at 60 a second) and three other clips were spoiled one way at a time and read again with the body check's tracker.
+
+| Spoiled by | What happened | So the page says |
+|---|---|---|
+| Standing further away | Head to feet at 0.17 of the picture's longer side: at most 1 picture in 100 lost. At 0.14 to 0.15, 15 to 35 lost. At 0.10 to 0.13, 54 to 91. Smaller, nobody found. | 4 or 5 big steps, 1x, about half the height of a sideways picture. |
+| Somebody else in the picture | The tracker follows the nearer one. A front knee of 40° read as 10° and as 7°, called as real changes. | Nobody else in the picture. |
+| Feet or head out of the picture | No knee without the feet, and fewer readings of everything without the head. Nothing made up. | Head and feet lines, both inside the frame. |
+| Phone tipped | Lean wrong by the same number of degrees. | Stand it up straight. |
+| Slow motion | Hits not found by their sound. | Normal video, sound on. |
+| Dim to 6% of the light, blur, a slow shutter, haze, a hand-held phone | At most 3 pictures in 100 lost, and no false change. | Nothing. |
+| Next court's noise, a quiet or muffled recording | Same hits found. | Nothing. |
+
+The steps come from an iPhone's 1x lens (about 39° up and down in a sideways video): at 5 m it sees 3.5 m, so somebody 1.8 m tall fills half of it.
+
+**Not tested:** any player but aryan, tennis, golf, a real iPhone, a phone on the floor tilted up at the player (worked out, not filmed: it bends the lean by a few degrees near the picture's edges, so the frame has the player in the middle), and whether people follow the picture.
+
+## Was the phone tipped between two videos? (`level.ts`)
+
+A lean is measured against the picture's own upright. Lean the phone over and the lean moves by the same amount. On aryan's side-on forehands (clip 5382, 15 hits), tipping the picture gave this:
+
+| Phone tipped by | Lean read (6° when level) | What the body check called |
+|---|---|---|
+| 3° | 10° | nothing |
+| 6° | 12° | a change in lean that never happened |
+| 10° | 16° | the same, and a change in how early the hand was up |
+
+Two of aryan's own November clips, filmed from about the same spot, are tipped 6.4° against each other, so this happens without anyone noticing.
+
+`turnBetween(first, second, { first: box, second: box })` finds the same corners and scuffs on the walls and floor in the two pictures, leaving out the box round the player, and says how far the second scene is turned, zoomed and moved against the first. It answers null when too few marks agree. It can't say whether either phone was level, only how they stood against each other: two phones tipped the same way give 0.
+
+**Checked (22 December):**
+
+- 118 pairs with a known answer: aryan's clips from the side, from behind and from November, some then turned by up to 10°, moved by up to a fifth of the picture and zoomed by up to 15%. The untouched pairs' answers come from OpenCV's SIFT. 106 were answered: half within 0.1°, nine in ten within 0.8°, the worst 0.8°. 12 came back null.
+- 63 pairs of different views or different courts: none was answered.
+- About half a second a pair on a desktop. Not yet timed on a phone.
+- Made-up courts, a bare wall and two phones tipped alike: `level.test.ts`.
+
+**Not checked:** outdoor courts, where people, trees and shadows move; a golf range; any player's court but aryan's.

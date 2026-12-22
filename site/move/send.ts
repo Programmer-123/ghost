@@ -4,10 +4,10 @@
 // inside the browser: it never goes to a server.
 
 import { writeCopy, type Owned } from "@/app/coach/copy";
-import { encode, merge, parseRoute, decode, planOf } from "@/app/coach/plan";
-import { SLOTS, getStill } from "@/app/coach/stills";
+import { PLANS_KEY, encode, parseRoute, decode, planOf, refresh } from "@/app/coach/plan";
+import { SLOTS, dropStills, getStill } from "@/app/coach/stills";
 import { el, get, show } from "./bits";
-import { MOVED_KEY, anySaved, ownHash, readSaved, type Answer, type HandOver } from "./saved";
+import { MINE_KEY, MOVED_KEY, anySaved, ownHash, readSaved, type Answer, type HandOver } from "./saved";
 
 declare const NEW_SITE: string; // put in by site/build.mjs, and always ends in "/"
 const NEW_ORIGIN = new URL(NEW_SITE).origin;
@@ -38,7 +38,15 @@ function onward(): string {
   const route = parseRoute(hash());
   const plan = route.to === "plan" ? decode(route.code) : null;
   const kept = plan && planOf(saved.mine, plan.id);
-  return NEW_SITE + (plan && kept ? `#plan=${encode(merge(plan, kept))}` : hash());
+  return NEW_SITE + (plan && kept ? `#plan=${encode(refresh(kept, plan))}` : hash());
+}
+
+/** Once the new address has read everything back, nobody's name or counts stay behind here, where no page shows them. */
+function clear() {
+  void dropStills(saved.store.plans.map((p) => p.id));
+  try {
+    for (const key of [PLANS_KEY, MINE_KEY]) window.localStorage.removeItem(key);
+  } catch {}
 }
 
 const without = () => el("a", { href: onward(), className: "quiet" }, coach ? "Carry on without them" : "Carry on");
@@ -59,6 +67,7 @@ function bring() {
     try {
       window.localStorage.setItem(MOVED_KEY, String(Date.now()));
     } catch {}
+    clear();
     show("That's everything.", `${coach ? "Your players are" : "Your counts are"} at ${HOST} now. You can close this page.`, el("a", { href: NEW_SITE + hash(), className: "button" }, "Open Regroove"));
   };
   const hear = async (e: MessageEvent<Answer>) => {
@@ -85,6 +94,7 @@ function stuck() {
 }
 
 function start() {
+  if (get(MOVED_KEY)) clear();
   if (get(MOVED_KEY) || !anySaved(saved)) return window.location.replace(NEW_SITE + hash());
   show("Ghost is now Regroove.", `It's at ${HOST} now. ${what} still saved here. Tap once to bring ${players === 1 ? "that player" : coach && !players ? "it" : "them"} with you.`, button(coach && !players ? "Bring my team" : coach ? "Bring my players" : "Bring my counts", bring), without());
 }

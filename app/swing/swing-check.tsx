@@ -6,15 +6,16 @@
 // them. It says what moved. It never says the change made the count go up, or that the fix made the change.
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Video } from "lucide-react";
+import { Video } from "lucide-react";
 import { Segment, Segments, Summary as Disclosure, Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
+import { Back } from "../coach/menu";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { BONES, bodyOf, lineUp, shownOf, type Body } from "./body";
-import { compare, show, showBy, wordFor, type Change } from "./compare";
-import { METRICS, NEVER, WHY, metric, type Hand } from "./measure";
+import { FEWEST, compare, show, showBy, wordFor, type Change } from "./compare";
+import { ENOUGH, METRICS, NEVER, WHY, metric, type Hand } from "./measure";
 import { ClipError, frameAt, readClip, type Step } from "./tracker";
 import { getBody, putBody, type Kept, type Side } from "./store";
 
@@ -39,10 +40,13 @@ type Props = {
   title: string;
   back: { href: string; label: string };
   /** The count before and after, when the player has both, to set beside the swing. */
-  counts?: { before: string; after: string } | null;
+  counts?: Counts | null;
   /** Shown under the title. */
   children?: ReactNode;
 };
+
+/** The two counts as words, and whether they moved by more than luck usually gives (`verdict` in plan.ts). */
+export type Counts = { before: string; after: string; moved: boolean };
 
 export function SwingCheck({ id, hand: known, title, back, counts, children }: Props) {
   const [hand, setHand] = useState<Hand>(known ?? "right");
@@ -63,12 +67,10 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-8 px-(--ghost-gutter) pt-2 pb-14">
       <header className="flex flex-col gap-3">
-        <a href={back.href} className="ghost-inlineLink self-start">
-          <ArrowLeft aria-hidden className="size-4" /> {back.label}
-        </a>
+        <Back href={back.href}>{back.label}</Back>
         <h1 className={cn(DISPLAY, "text-[clamp(34px,9.4vw,56px)] leading-none text-balance")}>{title}</h1>
         <p className="flex flex-wrap items-center gap-2 text-[14px] leading-relaxed text-(--soft)">
-          <TestingTag /> Checked on one player and a research set so far, not yet on many phones.
+          <TestingTag /> Checked on one player and a research set so far, not yet on a real phone.
         </p>
         {children}
         {!known && (
@@ -106,6 +108,8 @@ function stepWords(s: Step | null): string {
 const TROUBLE: Record<ClipError["why"], string> = {
   tracker: "The body tracker didn't start. Check you're online for the first go (it's about 30 MB, once), then try again.",
   video: "This browser can't open that video. Try it on your phone, or a copy that has been sent on WhatsApp.",
+  black: "This browser couldn't read the pictures in that video, so nothing was measured. It isn't how it was filmed. Load the page again and retry, or try it in another browser.",
+  stopped: "Reading stopped part way through, so nothing was measured. The video itself may be fine. Load the page again and retry.",
   "no-hits": "No hits could be heard in this video, so there's nothing to measure. A clip with the sound on, of real balls being hit, works best.",
 };
 
@@ -149,7 +153,7 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
       )}
       {!kept && !busy && (
         <p className="text-[15px] leading-relaxed text-(--soft)">
-          {side === "before" ? "Their video from before the fix." : "Their video since."} Up to {12} hits are measured, so a clip of about ten swings is right.
+          {side === "before" ? "Their video from before the fix." : "Their video since."} Film about ten swings from the side, at normal speed and not in slow motion. Up to {12} hits are measured.
         </p>
       )}
       {trouble && (
@@ -172,6 +176,7 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   const { body } = kept;
   const shown = shownOf(body);
+  const noWay = body.swings.filter((s) => !s.forward).length > body.swings.length / 2;
   return (
     <div className="flex flex-col gap-4">
       <figure className="relative border">
@@ -200,7 +205,13 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
           ))}
         </dl>
       ) : (
-        <p className="text-[15px] leading-relaxed text-(--soft)">Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light.</p>
+        <p className="text-[15px] leading-relaxed text-(--soft)">
+          {body.swings.length < ENOUGH.swings
+            ? `Too few swings to give a number: ${body.swings.length} could be read. It takes ${ENOUGH.swings}, and at least ${FEWEST} in each video to call a change. About ten is right.`
+            : noWay
+              ? "It couldn't tell which way they were hitting in most of these swings, so the front leg and the lean aren't given. Filming may be fine: backhands are often read this way for now."
+              : "Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light."}
+        </p>
       )}
     </div>
   );
@@ -208,12 +219,24 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
 
 // ---- the two together -----------------------------------------------------------------------------------------------
 
-function Changes({ before, after, counts }: { before: Body; after: Body; counts: { before: string; after: string } | null }) {
+function Changes(props: { before: Body; after: Body; counts: Counts | null }) {
+  // The front leg and the hitting arm depend on the hand, so the same clip read both ways looks like a change.
+  if (props.before.hand !== props.after.hand)
+    return (
+      <section className="ghost-hud p-6 sm:p-10" aria-label="What changed">
+        <p className="text-[17px] leading-relaxed text-pretty">One video was read as right-handed and the other as left-handed, so they can&apos;t be compared. Choose the hand they play with, then open both videos again.</p>
+      </section>
+    );
+  return <Compared {...props} />;
+}
+
+function Compared({ before, after, counts }: { before: Body; after: Body; counts: Counts | null }) {
   const changes = useMemo(() => compare(before.summary, after.summary), [before, after]);
   const real = changes.filter((c) => c.real);
   const quiet = changes.filter((c) => !c.real);
   const missing = METRICS.filter((m) => !changes.some((c) => c.id === m.id));
-  const single = before.byHand || after.byHand || before.swings.length < 3 || after.swings.length < 3;
+  const swings = Math.min(before.swings.length, after.swings.length);
+  const few = swings < ENOUGH.swings || (changes.length > 0 && changes.every((c) => c.few));
   return (
     <section className="ghost-hud flex flex-col gap-8 p-6 sm:p-10" aria-label="What changed">
       <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-14">
@@ -231,7 +254,7 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
             </ul>
           ) : (
             <p className="text-[17px] leading-relaxed text-pretty">
-              Nothing moved by more than their swings normally vary{changes.length ? "" : ", or nothing could be read in both videos"}.
+              {few ? "Too few swings to say what changed." : !changes.length ? "Nothing could be read in both videos." : "Nothing changed by enough to be sure of."}
             </p>
           )}
           {counts && (
@@ -241,11 +264,11 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
                 <span style={{ color: YOU_COLOUR }}>{counts.before}</span> → <span style={{ color: GHOST_COLOUR }}>{counts.after}</span>
               </p>
               <p className="text-[14px] leading-relaxed text-(--soft)">
-                {real.length ? "The swing changed and so did the count. That's worth showing them, but it doesn't prove one caused the other." : "The count is from your taps; the swing numbers are from the videos."}
+                {!real.length ? "The count is from your taps; the swing numbers are from the videos." : counts.moved ? "The swing changed and so did the count. That's worth showing them, but it doesn't prove one caused the other." : "The swing changed. The count hasn't clearly moved."}
               </p>
             </div>
           )}
-          {single && <p className="text-[14px] leading-relaxed text-(--soft)">With fewer than three swings in a video there&apos;s no spread to go on, so only changes bigger than the tracker&apos;s own error are called.</p>}
+          {few && <p className="text-[14px] leading-relaxed text-(--soft)">Each video needs at least {FEWEST} swings that can be read before a change is called, because swings differ from each other anyway. Film about ten each time.</p>}
         </div>
       </div>
       <details className="border-t">
@@ -293,7 +316,7 @@ function Row({ c }: { c: Change }) {
     <div className="flex items-baseline justify-between gap-4 border-b py-3 text-[15px]">
       <span className="flex flex-col">
         <span>{metric(c.id).name}</span>
-        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : "within their normal spread"}</span>
+        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : c.few ? "too few swings to call" : "too small a change to call"}</span>
       </span>
       <span className={cn(mono.value, "shrink-0 text-right")}>
         {show(c.id, c.before)} → {show(c.id, c.after)} <span className="text-muted-foreground">({showBy(c.id, c.by)})</span>
@@ -336,7 +359,8 @@ function HowItWorks() {
       <div className="flex max-w-[68ch] flex-col gap-3 pb-4 text-[15px] leading-relaxed text-(--soft)">
         <p>Each hit is found by its sound. A body tracker made by Google runs on this phone and finds the joints in the pictures round each one. Nothing is uploaded.</p>
         <p>A number is only read where both body parts it joins face across the camera, and it holds still either side of the hit. Each video&apos;s number is the middle of its swings, and a change is only called when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
-        <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. The hitting elbow&apos;s bend was tried and left out: the same player&apos;s swings varied too much to trust it.</p>
+        <p>Lean is measured against the edge of the picture, so keep the phone level, and the same way up in both videos. Have only the player in the picture: with somebody else there, the tracker can follow the wrong person.</p>
+        <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. Other numbers, like where the ball was met, how far the elbow was from the body and how early the racket hand got up, are left out until they&apos;ve been checked properly on real videos.</p>
         <p>Early version: checked on one squash player&apos;s filmed forehands and a public set of tennis players&apos; swings, not yet against a lab. Treat it as a second pair of eyes, not the final word.</p>
       </div>
     </details>

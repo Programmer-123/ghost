@@ -3,33 +3,38 @@
 // The before and after: what the coach sends to the player or a parent. The same card is the coach's screen, with the
 // buttons that send it, and the page the link opens. It says the count moved, never that the fix is what moved it.
 
-import { useCallback, useMemo, useState } from "react";
-import { ArrowLeft, Plus, Send, X } from "lucide-react";
+import { useCallback, useMemo } from "react";
+import { Plus, Send, X } from "lucide-react";
 import { Segment, Segments } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
+import { pageHref } from "../front/pages";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";
 import { drawResult, fileOf, sendFile } from "./picture";
-import { encode, nameless, otherOf, practiceOf, retestsOf, type Plan, type Side } from "./plan";
+import { Back } from "./menu";
+import { between as practiceBetween, encode, nameless, otherOf, retestsOf, type Plan, type Side } from "./plan";
 import { FindFrame, StillView, urlOf } from "./stage";
-import { dropStill, putStill, type Still } from "./stills";
+import { dropStill, isLatest, putStill, type Still } from "./stills";
 import { go, useLink } from "./use-page";
 import { usePicture, useStill } from "./use-stills";
 import { VERDICT_WORDS, capital, outcome, resultMessage, retestName, shotWords, targetWords } from "./words";
+
+/** How long the longest word is: a name like Bartholomew has to fit a phone in one piece. */
+const longest = (text: string) => Math.max(...text.split(" ").map((w) => w.length));
 
 /** The card itself. */
 function Card({ plan }: { plan: Plan }) {
   const o = outcome(plan);
   if (!o) return null;
-  const between = practiceOf(plan).length;
+  const between = practiceBetween(plan).length;
   const other = otherOf(plan);
   return (
     <article className="ghost-hud relative flex flex-col gap-8 p-6 sm:p-10">
       <header className="flex flex-col gap-2.5">
         {plan.coach && <Label>{plan.player ? `From ${plan.coach}` : `Coached by ${plan.coach}`}</Label>}
-        <h1 className={cn(DISPLAY, "leading-[0.98] text-balance wrap-anywhere", plan.player ? "text-[clamp(48px,14vw,84px)]" : "text-[clamp(38px,10.5vw,64px)]")}>{plan.player || capital(shotWords(plan))}</h1>
+        <h1 className={cn(DISPLAY, "text-balance wrap-anywhere", longest(plan.player) < 10 && plan.player ? "text-[clamp(48px,14vw,84px)]" : "text-[clamp(36px,10.5vw,64px)]", "leading-[0.98]")}>{plan.player || capital(shotWords(plan))}</h1>
         {plan.player && <p className="text-[16px] text-(--soft)">{capital(shotWords(plan))}</p>}
       </header>
       <BeforeAfter plan={plan} />
@@ -59,31 +64,33 @@ function Card({ plan }: { plan: Plan }) {
 }
 
 /** The coach's screen: the card, whether the player's name is on it, and the ways to send it. */
-export function CardScreen({ plan, pick }: { plan: Plan; /** Choosing one of the two swings. */ pick?: Side }) {
-  const [named, setNamed] = useState(true);
+export function CardScreen({ plan, pick, onPlan }: { plan: Plan; /** Choosing one of the two swings. */ pick?: Side; onPlan: (p: Plan) => void }) {
+  const named = !plan.nameOff;
   const [before, setBefore] = useStill(plan.id, "before");
-  const [after, setAfter] = useStill(plan.id, "after");
+  const [kept, setAfter] = useStill(plan.id, "after");
+  const retests = retestsOf(plan);
+  // The second check is a new swing as well as a new number, so the first re-test's picture steps aside.
+  const after = kept && !isLatest(kept, retests) ? null : kept;
   const link = useLink();
   const shown = useMemo(() => (named ? plan : nameless(plan)), [plan, named]);
   const swings = useMemo(() => (before && after ? { before, after } : null), [before, after]);
   const make = useCallback(async () => fileOf(await drawResult(shown, swings), `${BRAND_FILE}-result`, Boolean(swings)), [shown, swings]);
   const file = usePicture(make);
   const here = `/p/${plan.id}/result`;
-  const sides = { before: { still: before, set: setBefore, name: "First count" }, after: { still: after, set: setAfter, name: retestName(plan, retestsOf(plan).length - 1) } };
+  const sides = { before: { still: before, set: setBefore, name: "First count" }, after: { still: after, set: setAfter, name: retestName(plan, retests.length - 1) } };
 
   if (pick) {
     const other = sides[pick === "before" ? "after" : "before"].still;
     return (
       <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-6 px-(--ghost-gutter) pt-2 pb-12">
         <header className="flex flex-col gap-2">
-          <a href={`#${here}`} className="ghost-inlineLink self-start">
-            <ArrowLeft aria-hidden className="size-4" /> Result
-          </a>
+          <Back href={`#${here}`}>Result</Back>
           <h1 className={cn(DISPLAY, "text-[clamp(34px,9.4vw,56px)] leading-none text-balance")}>{pick === "before" ? "The swing before." : "The swing after."}</h1>
         </header>
         <FindFrame
           action="Use this frame"
-          onKeep={(s) => {
+          onKeep={(shot) => {
+            const s = pick === "after" ? { ...shot, of: retests.at(-1)?.at } : shot;
             sides[pick].set(s);
             void putStill(plan.id, pick, s);
             go(here);
@@ -101,18 +108,16 @@ export function CardScreen({ plan, pick }: { plan: Plan; /** Choosing one of the
   }
   return (
     <div className="mx-auto grid w-full max-w-[1240px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-8 px-(--ghost-gutter) pt-2 pb-12 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:gap-x-20">
-      <a href={`#/p/${plan.id}`} className="ghost-inlineLink self-start justify-self-start lg:col-span-2">
-        <ArrowLeft aria-hidden className="size-4" /> {plan.player || "Back"}
-      </a>
+      <Back href={`#/p/${plan.id}`} className="justify-self-start lg:col-span-2">{plan.player || "Back"}</Back>
       <Card plan={shown} />
       <div className="flex flex-col gap-10">
         <section className="flex flex-col gap-3">
           <Label>Their name on it</Label>
           <Segments aria-label="Show the player's name" className="[&>*]:flex-1">
-            <Segment pressed={named} onClick={() => setNamed(true)}>
+            <Segment pressed={named} onClick={() => onPlan({ ...plan, nameOff: undefined })}>
               Show
             </Segment>
-            <Segment pressed={!named} onClick={() => setNamed(false)}>
+            <Segment pressed={!named} onClick={() => onPlan({ ...plan, nameOff: true })}>
               Leave off
             </Segment>
           </Segments>
@@ -184,7 +189,7 @@ export function ResultLink({ plan }: { plan: Plan }) {
       <Card plan={plan} />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="text-[15px] text-(--soft)">Do you coach?</p>
-        <LinkButton variant="outline" href="#">
+        <LinkButton variant="outline" href={pageHref("coach")}>
           See how it works
         </LinkButton>
       </div>

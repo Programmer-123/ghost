@@ -4,7 +4,7 @@
 // because there is no server: a player's count is here once the captain has opened the link that player sent.
 
 import { useCallback, useMemo, useState } from "react";
-import { ArrowLeft, Download, Pencil, Trash2 } from "lucide-react";
+import { Download, Pencil, Trash2 } from "lucide-react";
 import { Summary } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,8 @@ import { ByHand, DISPLAY, Label, LinkButton, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";
 import { drawPoster } from "./poster";
 import { fileOf, sendFile } from "./picture";
-import { encode, membersOf, sortPlans, type Plan, type Store, type Team } from "./plan";
+import { Back } from "./menu";
+import { encode, hasTwin, membersOf, peopleIn, sameAim, sortPlans, type Plan, type Store, type Team } from "./plan";
 import { PlayerRow } from "./players";
 import { qrOf, qrPath } from "./qr";
 import { ENOUGH, headline, totalOf } from "./record";
@@ -36,20 +37,20 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
   const [sure, setSure] = useState(false);
   const url = useLink()("team", encode(team));
   const members = useMemo(() => sortPlans(membersOf(store, team.id), now), [store, team.id, now]);
-  const counted = new Set(members.filter((p) => p.counts.length > 0).map((p) => p.player.trim().toLowerCase())).size;
+  // How it's going is said about the shot they're on now. The ones before it are on the page of every re-test.
+  const onIt = members.filter((p) => sameAim(p.aim, team.aim));
+  const counted = peopleIn(onIt);
   const [on, before] = [members.filter((p) => !p.ended), members.filter((p) => p.ended)];
-  const total = totalOf(members, now);
+  const total = totalOf(onIt, now);
   const squares = useMemo(() => qrOf(url), [url]);
   const make = useCallback(async () => (squares ? fileOf(await drawPoster(team, squares), `${BRAND_FILE}-${team.team.name.toLowerCase().replace(/\W+/g, "-")}`, false) : null), [team, squares]);
   const poster = usePicture(make);
   const name = team.team.name;
-  const row = (p: Plan) => <PlayerRow key={p.id} plan={p} now={now} href={`#/p/${p.id}`} fresh={p.id === from} />;
+  const row = (p: Plan) => <PlayerRow key={p.id} plan={p} now={now} href={`#/p/${p.id}`} fresh={p.id === from} twin={hasTwin(members, p)} />;
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-10 px-(--ghost-gutter) pt-2 pb-12">
       <header className="flex flex-col gap-3">
-        <a href="#/players" className="ghost-inlineLink self-start">
-          <ArrowLeft aria-hidden className="size-4" /> Players
-        </a>
+        <Back href="#/players">Players</Back>
         <h1 className={cn(DISPLAY, "text-[clamp(44px,12.4vw,80px)] leading-[0.98] text-balance wrap-anywhere")}>{name}</h1>
         <p className="text-[15px] leading-relaxed text-(--soft)">
           {capital(shotWords(team))}. {targetWords(team)}.
@@ -75,7 +76,7 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
         </section>
 
         <section aria-label="Who has counted" className="flex min-w-0 flex-col gap-5">
-          <h2 className="text-[clamp(24px,6.4vw,30px)] leading-[1.15] text-balance">{counted === 0 ? "Nobody has counted yet." : total.rows.length >= ENOUGH ? headline(total) : counted === 1 ? "1 player has counted." : `${counted} players have counted.`}</h2>
+          <h2 className="text-[clamp(24px,6.4vw,30px)] leading-[1.15] text-balance">{counted === 0 ? (peopleIn(members) ? "Nobody has counted this shot yet." : "Nobody has counted yet.") : total.rows.length >= ENOUGH ? headline(total) : counted === 1 ? "1 player has counted." : `${counted} players have counted.`}</h2>
           {total.rows.length >= ENOUGH && <Slopes total={total} className="py-2" />}
           {on.length > 0 && <div className="flex flex-col">{on.map(row)}</div>}
           {before.length > 0 && (
@@ -84,8 +85,8 @@ export function TeamScreen({ team, store, now, from, onDrop }: { team: Team; sto
               <div className="flex flex-col pt-2">{before.map(row)}</div>
             </details>
           )}
-          <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: nothing goes through a server.</p>
-          {counted > 0 && <span><ByHand /></span>}
+          <p className="text-[14px] leading-relaxed text-(--soft)">Open the link each player sends back, once, on this phone. That&apos;s what puts them on this list: nothing goes through a server. In the team&apos;s chat, anyone else who taps it only sees the count.</p>
+          {members.some((p) => p.counts.length > 0) && <span><ByHand /></span>}
         </section>
       </div>
 

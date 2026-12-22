@@ -3,7 +3,7 @@
 // The coach's results, for them to look at and to post: how many hit the target more often when they counted again.
 
 import { useCallback, useMemo, useState } from "react";
-import { ArrowLeft, Send } from "lucide-react";
+import { Send } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { ByHand, DISPLAY, Label, MadeUp } from "./bits";
 import { BRAND_FILE } from "./brand";
 import { fileOf, sendFile } from "./picture";
+import { Back } from "./menu";
 import { rate, type Store } from "./plan";
 import { ENOUGH, LINE_WORDS, clearWords, headline, months, range, totalOf, whoWords, type Total } from "./record";
 import { drawRecord } from "./record-picture";
@@ -57,9 +58,7 @@ export function Record({ store, now }: { store: Store; now: number }) {
   const more = ENOUGH - total.rows.length;
   return (
     <div className="mx-auto grid w-full max-w-[1240px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-(--ghost-gutter) pt-2 pb-12 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:gap-x-20">
-      <a href="#/players" className="ghost-inlineLink self-start justify-self-start lg:col-span-2">
-        <ArrowLeft aria-hidden className="size-4" /> Players
-      </a>
+      <Back href="#/players" className="justify-self-start lg:col-span-2">Players</Back>
       <div className="flex min-w-0 flex-col gap-9">
         <header className="flex flex-col gap-3">
           <span className="flex items-baseline justify-between gap-4">
@@ -111,7 +110,7 @@ export function Record({ store, now }: { store: Store; now: number }) {
               <Button type="button" onClick={() => file && sendFile(file)} disabled={!file} className="h-14 max-sm:w-full sm:self-start sm:px-7!">
                 <Send aria-hidden /> Send the picture
               </Button>
-              <p className="max-w-[24em] text-[14px] leading-relaxed text-(--soft)">No names are on it. It says the counts moved, not why.</p>
+              <p className="max-w-[24em] text-[14px] leading-relaxed text-(--soft)">No players&apos; names are on it. It says the counts moved, not why.</p>
             </>
           ) : (
             <p className="max-w-[24em] text-[15px] leading-relaxed text-(--soft)">{more === 1 ? "One more re-test" : `${more} more re-tests`} and there&apos;s a picture here for players you haven&apos;t met yet.</p>

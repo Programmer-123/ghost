@@ -6,12 +6,18 @@
 // opening the latest one on any phone brings the player back. The part after "#" is never sent to the web server.
 // Every count is COUNTED BY HAND by whoever is tapping. Ghost measures nothing here.
 
+import type { PageId } from "../front/pages";
 import { fisher } from "../ghost/target/tally";
 import { EMPTY, FLOOR, SHOT_IDS, onFloor, type Floor, type ShotId, type Target } from "../ghost/target/target";
 import { withShot } from "../ghost/target/shots";
 import { FIX_IDS, fixOf, type FixId } from "./fixes";
+import { STEPS, asksCoach, type Practice, type Step } from "./practice";
 
 export const PLANS_KEY = "ghost.coach.plans.v1";
+/** Where the film counter keeps the balls marked in a video, so a page that closes loses nothing. */
+export const FILM_KEY = "ghost.film.kept.v1";
+/** How hard the film counter listened to each of those videos. */
+export const EARS_KEY = "ghost.film.ears.v1";
 export const DAY_MS = 86_400_000;
 /** Balls in the first count and the re-test, and in a practice count. */
 export const TEST_BALLS = 40;
@@ -25,15 +31,18 @@ export const START_GAP: Gap = 2;
 /** The re-test, then the check that it stuck. */
 export const RETESTS = 2;
 
-export const LIMITS = { name: 24, coach: 32, team: 32, shot: 40, aim: 90, cue: 120, drill: 220, counts: 80, players: 1000, teams: 40 } as const;
+export const LIMITS = { name: 24, coach: 32, team: 32, shot: 40, aim: 90, cue: 120, drill: 220, step: 160, counts: 80, players: 1000, teams: 40, note: 420, when: 60, lessons: 60, sets: 60, gone: 500, out: 40 } as const;
 
 export type Kind = "first" | "practice" | "retest";
 export const KINDS: readonly Kind[] = ["first", "practice", "retest"];
 /**
  * One finished count: when its last ball was tapped (ms since 1970), how many went in, out of how many. `other` marks
- * a count of the shot that isn't being coached, which is only there to compare with.
+ * a count of the shot that isn't being coached, which is only there to compare with. `step` is how a practice count was
+ * made when it wasn't at the coach's own target with the same ball each time (practice.ts).
  */
-export type Count = { at: number; kind: Kind; hit: number; of: number; other?: true };
+export type Count = { at: number; kind: Kind; hit: number; of: number; other?: true; step?: Step };
+/** Which count: one player can only finish one of a kind in a minute. */
+export type CountId = Pick<Count, "at" | "kind" | "other">;
 export type Stroke = "forehand" | "backhand";
 export type Hand = "right" | "left";
 
@@ -65,15 +74,26 @@ export type Plan = {
   counts: Count[];
   /** They film and count on their own, first time and re-test, and the coach answers from the video. */
   remote?: boolean;
-  /** The fix was set for a whole team, so their coach isn't waiting for a video from each of them. */
+  /** Set up for a whole team, with one fix for everyone or only a count, so their coach isn't waiting for a video. */
   noVideo?: boolean;
   /** The coach has moved on to another fix, so nothing more is due on this one. */
   ended?: boolean;
+  /** Their practice changes with their counts. Missing = 20 balls the same way each time, as on every older link. */
+  practice?: Practice;
   /** Made-up player, for showing people the page. */
   sample?: boolean;
   /** The team they joined it from. */
   team?: TeamName;
+  /** What the coach wrote in each lesson report. It stays on the coach's phone: a link leaves it out. */
+  lessons?: Lesson[];
+  /** Counts the coach took out, the last one last, so a link that still has one can't bring it back. */
+  out?: CountId[];
+  /** The coach took their name off the result. Kept here so it stays off next time, and never put in a link. */
+  nameOff?: boolean;
 };
+/** One lesson, in the coach's words: what they said (a line for each thing), what to practise until the next one, and
+ *  when that is, as the phone's own date picker gives it ("2027-01-06T18:00"). */
+export type Lesson = { at: number; note: string; next: string; when: string };
 export type TeamName = { id: string; name: string };
 /** What a captain sends a whole team: a plan with nobody's name on it yet, whose id is the team's. */
 export type Team = Plan & { team: TeamName };
@@ -85,6 +105,8 @@ const byTime = (a: Count, b: Count) => a.at - b.at;
 const main = (p: Plan, k: Kind) => p.counts.filter((c) => c.kind === k && !c.other).sort(byTime);
 export const firstOf = (p: Plan): Count | undefined => main(p, "first")[0];
 export const retestsOf = (p: Plan) => main(p, "retest");
+/** Practice between the first count and the newest re-test. What came after says nothing about how they got there. */
+export const between = (p: Plan) => practiceOf(p).filter((c) => c.at >= (firstOf(p)?.at ?? Infinity) && c.at <= (retestOf(p)?.at ?? -Infinity));
 /** The newest re-test. */
 export const retestOf = (p: Plan) => retestsOf(p).at(-1);
 export const practiceOf = (p: Plan) => main(p, "practice");
@@ -103,34 +125,77 @@ export function nextRetest(p: Plan): number | null {
   return f && n < RETESTS && !p.ended ? f.at + (n + 1) * p.gap * 7 * DAY_MS : null;
 }
 
-export type Verdict = "up" | "down" | "level";
+/** A count can be finished early, and stopping while it looks good makes luck look like progress: with no real change,
+ *  stopping at the best moment after 10 balls gives a false "up" 6 times in 100, after 30 about 3, at 40 fewer than 2. */
+export const FEWEST = 30;
+export type Verdict = "up" | "down" | "level" | "short";
 /** Did the rate move by more than luck usually gives? A two-sided 5% test (Fisher's exact test), as on the target page. */
 export function verdict(before: Count, after: Count): Verdict {
+  if (Math.min(before.of, after.of) < FEWEST) return "short";
   if (fisher(after.hit, after.of, before.hit, before.of) >= 0.05) return "level";
   return after.hit / after.of > before.hit / before.of ? "up" : "down";
 }
 
 /** A finished set as a count: `marks` has a letter a ball, "i" for in. */
-export const countOf = (marks: string, kind: Kind, other = false): Count => ({ at: clock(), kind, hit: marks.split("i").length - 1, of: marks.length, ...(other ? { other: true as const } : {}) });
+export const countOf = (marks: string, kind: Kind, other = false, step?: Step): Count => ({ at: clock(), kind, hit: marks.split("i").length - 1, of: marks.length, ...(other ? { other: true as const } : {}), ...(kind === "practice" && step !== undefined ? { step } : {}) });
 
-const same = (a: Count, b: Count) => a.at === b.at && a.kind === b.kind && !a.other === !b.other;
+const same = (a: CountId, b: CountId) => a.at === b.at && a.kind === b.kind && !a.other === !b.other;
+const without = (counts: readonly Count[], out: readonly CountId[] = []) => counts.filter((c) => !out.some((o) => same(o, c)));
 /** A count added, or put back when it is already there (same time). */
 export function addCount(p: Plan, c: Count): Plan {
-  return { ...p, counts: [...p.counts.filter((o) => !same(o, c)), c].sort(byTime).slice(-LIMITS.counts) };
+  return withOut({ ...p, counts: fit([...without(p.counts, [c]), c].sort(byTime)) }, p.out?.filter((o) => !same(o, c)));
+}
+/** A count taken out: made by mistake, or not a fair one. The plan remembers which it was. */
+export const dropCount = (p: Plan, c: CountId): Plan =>
+  withOut({ ...p, counts: without(p.counts, [c]) }, [...(p.out ?? []), { at: c.at, kind: c.kind, ...(c.other ? { other: true as const } : {}) }]);
+function withOut(p: Plan, out: readonly CountId[] = []): Plan {
+  const next: Plan = { ...p, out: out.filter((o, i) => out.findIndex((q) => same(q, o)) === i).slice(-LIMITS.out) };
+  if (!out.length) delete next.out;
+  return next;
+}
+/** No more counts than a plan holds. The oldest practice goes first: a first count or a re-test is what the rest is
+ *  measured against, so nothing that comes in later can push one out. */
+function fit(counts: Count[]): Count[] {
+  let over = counts.length - LIMITS.counts;
+  return over <= 0 ? counts : counts.filter((c) => c.kind !== "practice" || over-- <= 0).slice(0, LIMITS.counts);
 }
 
-/** The same player's plan from another phone: this phone's plan with the counts of both. */
+/** The same player's plan from another phone: this phone's plan with the counts and the lessons of both. A count this
+ *  phone already has stays as it is, whatever the other one says it was, and one taken out here stays out. */
 export function merge(mine: Plan, theirs: Plan): Plan {
-  return theirs.counts.reduce(addCount, mine);
+  const both = without(theirs.counts, [...mine.counts, ...(mine.out ?? [])]).reduce(addCount, mine);
+  return [...(theirs.lessons ?? []), ...(mine.lessons ?? [])].reduce(putLesson, both);
+}
+
+/** A player's own copy when a newer link is opened: the coach's latest words, with this phone's counts, less any the
+ *  coach has taken out. The step the coach set last stays, so going back to an older link doesn't undo it. */
+export function refresh(kept: Plan, link: Plan): Plan {
+  const older = kept.practice && link.practice && kept.practice.at > link.practice.at;
+  const next = { ...link, ...(older ? { practice: kept.practice } : {}), counts: without(merge(kept, link).counts, link.out) };
+  return withOut(next, [...(kept.out ?? []), ...(link.out ?? [])]);
 }
 
 /** How many counts `next` has that `was` didn't. */
-export const gained = (was: Plan, next: Plan) => next.counts.filter((c) => !was.counts.some((o) => same(o, c))).length;
+export const gained = (was: Plan, next: Plan) => without(next.counts, was.counts).length;
+
+// ---- lessons ------------------------------------------------------------------------------------------------------
+
+const sameDay = (at: number) => (l: Lesson) => daysBetween(l.at, at) === 0;
+/** What was written for the lesson on this day, if anything was. */
+export const lessonOn = (p: Plan, at: number) => p.lessons?.find(sameDay(at));
+/** A lesson kept. A day has one, so the last thing written that day is what stands; one with nothing in it goes. */
+export function putLesson(p: Plan, l: Lesson): Plan {
+  const { lessons = [], ...rest } = p;
+  if (lessons.some((o) => sameDay(l.at)(o) && o.at > l.at)) return p;
+  const others = lessons.filter((o) => !sameDay(l.at)(o));
+  const all = (l.note || l.next || l.when ? [...others, l] : others).sort((a, b) => a.at - b.at).slice(-LIMITS.lessons);
+  return all.length ? { ...rest, lessons: all } : rest;
+}
 
 // ---- where a player is --------------------------------------------------------------------------------------------
 
 /** What a player needs from the coach, most pressing first (the list is sorted in this order). */
-export const STATES = ["fix", "retest", "quiet", "start", "practising", "waiting", "done"] as const;
+export const STATES = ["fix", "retest", "look", "quiet", "start", "practising", "waiting", "done"] as const;
 export type State = (typeof STATES)[number];
 
 const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
@@ -141,15 +206,19 @@ export const daysBetween = (from: number, to: number) => Math.round((midnight(to
 export function stateOf(p: Plan, now: number): State {
   if (p.ended) return "done";
   if (!firstOf(p)) return "start";
-  if (!p.cue) return "fix"; // their count is in, and the coach still owes them the one thing to work on
+  if (!p.cue && !p.noVideo) return "fix"; // their count is in, and the coach still owes them the one thing to work on
   const due = nextRetest(p);
   if (due === null) return "done";
   if (daysBetween(now, due) <= 0) return "retest";
+  if (asksCoach(p)) return "look";
   if (retestOf(p)) return "waiting";
-  return daysBetween(lastOf(p)?.at ?? p.made, now) >= QUIET_DAYS ? "quiet" : "practising";
+  return !justCounts(p) && daysBetween(lastOf(p)?.at ?? p.made, now) >= QUIET_DAYS ? "quiet" : "practising";
 }
 
-export const needsYou = (s: State) => s === "fix" || s === "retest" || s === "quiet";
+export const needsYou = (s: State) => s === "fix" || s === "retest" || s === "look" || s === "quiet";
+
+/** Nobody is waiting on a fix: they count now and again at the re-test, and practise in between if they like. */
+export const justCounts = (p: Plan) => Boolean(p.noVideo && !p.cue);
 
 /** They film for the coach as well as counting. */
 export const filmsToo = (p: Plan) => Boolean(p.remote && !p.noVideo);
@@ -228,11 +297,12 @@ export function encode(p: Plan): string {
   const a = p.aim;
   const made = min(p.made);
   const fix = fixOf(p.fix);
+  const how = p.practice;
   const own = (text: string, listed: string | undefined) => (text === listed ? 0 : text);
-  const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.other ? [1] : [])]);
+  const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.step !== undefined ? [0, c.step] : c.other ? [1] : [])]);
   const aim = a.on === "court" ? [a.stroke === "backhand" ? 1 : 0, a.shot, SIZE_IDS.indexOf(a.size)] : [a.shot, a.target];
   const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0) + (p.noVideo ? 16 : 0);
-  return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team ? [[p.team.id, p.team.name]] : [])]));
+  return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team || p.out || how ? [p.team ? [p.team.id, p.team.name] : 0] : []), ...(p.out || how ? [(p.out ?? []).map((c) => [min(c.at) - made, KIND_CODE[c.kind], ...(c.other ? [1] : [])])] : []), ...(how ? [[min(how.at) - made, how.step ?? -1, how.hold ? 1 : 0, how.own ?? ""]] : [])]));
 }
 
 /** A plan from a link, or null when it isn't one. Everything in it is checked: a link can come from anyone. */
@@ -245,19 +315,22 @@ export function decode(code: string): Plan | null {
     return null;
   }
   if (!Array.isArray(v) || v[0] !== VERSION) return null;
-  const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts, team] = v as unknown[];
+  const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts, team, out, how] = v as unknown[];
   const a: unknown[] = Array.isArray(aim) ? aim : [];
   const listed = fixOf(FIX_IDS.find((x) => x === fix));
+  const which = (at: unknown, k: unknown, o: unknown) => ({ at: (num(made) + num(at)) * MINUTE, kind: KINDS.find((x) => KIND_CODE[x] === k), other: o === 1 });
   const bit = (n: number) => typeof flags === "number" && (flags & n) !== 0;
   return readPlan({
     id, made: num(made) * MINUTE, coach, player, hand: bit(1) ? "left" : "right",
     aim: a.length === 2 ? { on: "words", shot: a[0], target: a[1] } : { on: "court", stroke: a[0] === 1 ? "backhand" : "forehand", shot: a[1], size: SIZE_IDS[num(a[2])] },
     fix, cue: cue === 0 ? listed?.cue : cue, drill: drill === 0 ? listed?.drill : drill, gap, other,
     counts: (Array.isArray(counts) ? counts : []).map((c: unknown) => {
-      const [at, k, hit, of, o] = Array.isArray(c) ? (c as unknown[]) : [];
-      return { at: (num(made) + num(at)) * MINUTE, kind: KINDS.find((x) => KIND_CODE[x] === k), hit, of, other: o === 1 };
+      const [at, k, hit, of, o, step] = Array.isArray(c) ? (c as unknown[]) : [];
+      return { ...which(at, k, o), hit, of, step };
     }),
+    out: (Array.isArray(out) ? out : []).map((c: unknown) => (Array.isArray(c) ? which(c[0], c[1], c[2]) : null)),
     sample: bit(2), ended: bit(4), remote: bit(8), noVideo: bit(16), team: Array.isArray(team) ? { id: team[0], name: team[1] } : null,
+    practice: Array.isArray(how) ? { at: (num(made) + num(how[0])) * MINUTE, step: how[1], hold: how[2] === 1, own: how[3] } : null,
   });
 }
 
@@ -267,11 +340,15 @@ export type Side = "before" | "after";
 /** What is after "#" in the address: a screen of the coach's page, or a link somebody sent. */
 export type Route =
   | { to: "home" }
+  /** A page for someone new (app/front), whoever is on this phone. */
+  | { to: "page"; page: PageId }
   | { to: "players" }
   /** Every re-test added up. */
   | { to: "record" }
   /** Counting a practice from video, with no coach. */
   | { to: "film" }
+  /** Where the phone goes for a sport and shot. `about` is app/filming/spots.ts's. */
+  | { to: "filming"; about: string }
   /** Setting a team up, or changing the one with this `id`. */
   | { to: "new-team"; id?: string }
   /** A captain's team; `from` = the player whose count has just come in from their link. */
@@ -284,21 +361,28 @@ export type Route =
   | { to: "card"; id: string; pick?: Side }
   /** Drawing on a frame of their video. */
   | { to: "reply"; id: string }
+  /** Writing the lesson report and sending it: today's, or one from before (`at`). */
+  | { to: "report"; id: string; at?: number }
   | { to: "count"; id: string; kind: Kind; other: boolean }
   /** Two videos measured on this phone: a player's (`id`), or any two. */
   | { to: "swing"; id?: string }
+  /** What a player sees once they have taken themselves off this phone. */
+  | { to: "gone" }
   | { to: "plan" | "counts" | "result" | "join"; code: string };
 
 export function parseRoute(hash: string): Route {
   const h = hash.replace(/^#/, "");
-  const link = /^(plan|counts|result)=([\w-]+)$/.exec(h);
-  if (link) return { to: link[1] as "plan" | "counts" | "result", code: link[2] };
-  const join = /^team=([\w-]+)$/.exec(h);
-  if (join) return { to: "join", code: join[1] };
+  // A chat can put a full stop on the end of a link, or write its "=" another way. What's left is still the link.
+  const link = /^(plan|counts|result|team)(?:=|%3[dD])([\w-]*)/.exec(h);
+  if (link) return { to: link[1] === "team" ? "join" : (link[1] as "plan" | "counts" | "result"), code: link[2] };
   const [a, b, c, d, e] = h.replace(/^\//, "").split("/");
+  if (a === "about") return { to: "page", page: "front" };
+  if (a === "coach" || a === "play" || (a === "team" && !b)) return { to: "page", page: a };
   if (a === "players") return { to: "players" };
   if (a === "record") return { to: "record" };
   if (a === "film") return { to: "film" };
+  if (a === "filming") return { to: "filming", about: [b, c, d, e].join("/") };
+  if (a === "gone") return { to: "gone" };
   if (a === "swing") return { to: "swing" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
   if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };
@@ -306,6 +390,7 @@ export function parseRoute(hash: string): Route {
   if (a === "p" && b && c === "count") return { to: "count", id: b, kind: KINDS.find((k) => k === d) ?? "practice", other: e === "other" };
   if (a === "p" && b && c === "result") return { to: "card", id: b, ...(d === "before" || d === "after" ? { pick: d } : {}) };
   if (a === "p" && b && c === "reply") return { to: "reply", id: b };
+  if (a === "p" && b && c === "report") return { to: "report", id: b, ...(/^\d{1,15}$/.test(d ?? "") ? { at: Number(d) } : {}) };
   if (a === "p" && b && c === "swing") return { to: "swing", id: b };
   if (a === "p" && b && c === "edit") return { to: "new", edit: b };
   if (a === "p" && b) return { to: "player", id: b, news: c === "new" ? Math.min(LIMITS.counts, Number.parseInt(d ?? "", 10) || 0) : 0 };
@@ -335,12 +420,41 @@ export const joined = (t: Team, player: string, hand: Hand): Plan => ({ ...t, id
 export const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const newestFirst = (plans: readonly Plan[]) => [...plans].sort((a, b) => b.made - a.made);
 
-/** Everyone on this phone who came in by this team's link and is still on the shot it sets, the last to join first. A
+/** Everyone on this phone who came in by this team's link, on whatever shot it set then, the last to join first. A
  *  player whose coach has given them a next fix has a plan for each, and it is the newest they carry on with. */
-export const joinedBefore = (s: Store, t: Team) =>
-  newestFirst(s.plans.filter((p) => p.team?.id === t.id && sameAim(p.aim, t.aim))).filter((p, i, all) => all.findIndex((o) => sameName(o.player, p.player)) === i);
+export const onThisPhone = (s: Store, t: Team) => newestFirst(s.plans.filter((p) => p.team?.id === t.id)).filter(newest);
+/** The ones among them who are on the shot the link sets now. */
+export const joinedBefore = (s: Store, t: Team) => newestFirst(s.plans.filter((p) => p.team?.id === t.id && sameAim(p.aim, t.aim))).filter(newest);
+const newest = (p: Plan, i: number, all: readonly Plan[]) => all.findIndex((o) => sameName(o.player, p.player)) === i;
 
 export const membersOf = (s: Store, id: string) => s.plans.filter((p) => p.team?.id === id);
+
+/** Somebody else on the same shot has the same name, and both are still going: two people, until a captain says not. */
+const alike = (a: Plan, b: Plan) => a.id !== b.id && !a.ended && !b.ended && sameName(a.player, b.player) && sameAim(a.aim, b.aim);
+export const hasTwin = (members: readonly Plan[], p: Plan) => members.some((o) => alike(o, p));
+
+/** How many people have counted. */
+export const peopleIn = (members: readonly Plan[]) => peopleOf(members.filter((p) => p.counts.length > 0));
+
+/** How many people these plans are for. Somebody on their next fix or a new shot has a plan for each, and is one person. */
+export function peopleOf(plans: readonly Plan[]): number {
+  const names = new Map<string, number>();
+  for (const p of plans) {
+    const name = `${p.team?.id ?? ""} ${p.player.trim().toLowerCase()}`;
+    names.set(name, Math.max(names.get(name) ?? 1, 1 + plans.filter((o) => o.team?.id === p.team?.id && alike(o, p)).length));
+  }
+  return [...names.values()].reduce((n, m) => n + m, 0);
+}
+
+/** A team as its link sets it, made from one of its players. Their fix may be theirs alone, so it stays behind. */
+export const teamFrom = (p: Plan & { team: TeamName }): Team => ({ ...p, id: p.team.id, player: "", counts: [], out: undefined, lessons: undefined, practice: undefined, fix: null, cue: "", drill: "", ended: undefined });
+
+/** What the team is asked for now, on a player's plan that has no fix of its own. */
+export const asTeam = (p: Plan, t: Team): Plan => (p.cue || p.ended || !sameAim(p.aim, t.aim) ? p : { ...p, fix: t.fix, cue: t.cue, drill: t.drill, noVideo: t.noVideo });
+
+/** Are this player's counts kept in this browser? A link with a count in it can be opened by anyone it was sent to. */
+export const keepsFor = (s: Store, p: Plan) =>
+  !wasRemoved(s, p) && Boolean(planOf(s, p.id) || (p.team && teamsOf(s).some((t) => t.id === p.team!.id)) || (s.coach && sameName(s.coach, p.coach)));
 
 /** The plan a player in a team moved on to when the shot changed, if they have: the next they started, on another shot. */
 export const movedTo = (plans: readonly Plan[], p: Plan): Plan | undefined =>
@@ -349,7 +463,8 @@ export const movedTo = (plans: readonly Plan[], p: Plan): Plan | undefined =>
 /** A player's plan with what has just come in. Once somebody has started on their team's new shot, nothing more is due
  *  on the one before it. A second shot their coach gave them alone ends nothing. */
 export function takeIn(s: Store, p: Plan): Store {
-  const next = putPlan(s, p);
+  const set = s.teams?.find((t) => t.id === p.team?.id);
+  const next = putPlan(s, set ? asTeam(p, set) : p);
   const team = p.team && teamsOf(s).find((t) => t.id === p.team!.id);
   if (!team || !sameAim(p.aim, team.aim)) return next;
   return { ...next, plans: next.plans.map((o) => (!o.ended && movedTo([p], o) ? { ...o, ended: true } : o)) };
@@ -359,25 +474,41 @@ export function takeIn(s: Store, p: Plan): Store {
 export function teamsOf(s: Store): Team[] {
   const teams = [...(s.teams ?? [])];
   for (const p of [...s.plans].sort((a, b) => b.made - a.made)) {
-    if (p.team && !teams.some((t) => t.id === p.team!.id)) teams.push({ ...p, id: p.team.id, team: p.team, player: "", counts: [], fix: null, cue: "", drill: "", ended: undefined });
+    if (p.team && !teams.some((t) => t.id === p.team!.id)) teams.push(teamFrom({ ...p, team: p.team }));
   }
   return teams;
 }
-export const putTeam = (s: Store, t: Team): Store => ({ ...s, teams: [...(s.teams ?? []).filter((o) => o.id !== t.id), t].slice(-LIMITS.teams) });
+/** A team saved, and what it now asks for given to everyone in it who has no fix of their own. */
+export const putTeam = (s: Store, t: Team): Store => ({
+  ...s, teams: [...(s.teams ?? []).filter((o) => o.id !== t.id), t].slice(-LIMITS.teams), plans: s.plans.map((p) => (p.team?.id === t.id ? asTeam(p, t) : p)),
+});
 /** A team gone, and everyone in it. */
-export const dropTeam = (s: Store, id: string): Store => ({ ...s, teams: (s.teams ?? []).filter((t) => t.id !== id), plans: s.plans.filter((p) => p.team?.id !== id), open: membersOf(s, id).some((p) => p.id === s.open?.id) ? null : s.open });
+export const dropTeam = (s: Store, id: string): Store =>
+  membersOf(s, id).reduce<Store>((left, p) => dropPlan(left, p.id), { ...withGone(s, id), teams: (s.teams ?? []).filter((t) => t.id !== id) });
 
-/** What a result page is allowed to say about who it is: a player's name only goes on it when the coach keeps it. */
-export const nameless = (p: Plan): Plan => ({ ...p, player: "" });
+/** What a result page is allowed to say about who it is: a player's name only goes on it when the coach keeps it.
+ *  Without it the team, the player's own code and the time of day come out of the link too, since any of them could be
+ *  matched to somebody. The days stay right: every time becomes noon, a minute apart so no two counts are one. */
+export function nameless(p: Plan): Plan {
+  const noon = (at: number, i = 0) => new Date(at).setHours(12, i, 0, 0);
+  return { ...p, id: "nameless", player: "", team: undefined, out: undefined, practice: undefined, made: noon(p.made), counts: p.counts.map((c, i) => ({ ...c, at: noon(c.at, i) })) };
+}
 
 // ---- reading anything untrusted -----------------------------------------------------------------------------------
 
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : NaN);
-/** One line of plain text: no control characters, no more than `max` long. */
+/** Half an emoji, left by a cut or put there on purpose, is taken out: no address can be made from text with one in. */
+export const whole = (text: string) => text.replace(/\p{Cs}/gu, "");
+/** One line of plain text: no control characters, no more than `max` long. The marks that hold an emoji or some
+ *  scripts' letters together stay, but they are nothing on their own. */
 export const clean = (v: unknown, max: number): string =>
   typeof v === "string"
-    ? v.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, max)
+    ? whole(v.replace(/(?![\u200C\u200D\u{E0020}-\u{E007F}])[\p{Cc}\p{Cf}\u2028\u2029]/gu, " ").replace(/\s+/g, " ").replace(/^[\s\u200C\u200D\u{E0020}-\u{E007F}]+|[\s\u200C\u200D]+$/gu, "").slice(0, max))
     : "";
+
+/** The same for words that keep their lines: each one cleaned, the empty ones gone. */
+export const cleanLines = (v: unknown, max: number): string =>
+  typeof v === "string" ? whole(v.split(/\r?\n/).map((l) => clean(l, max)).filter(Boolean).join("\n").slice(0, max)).trim() : "";
 
 const YEAR_2020 = 1_577_836_800_000;
 const time = (v: unknown): number | null => {
@@ -385,13 +516,27 @@ const time = (v: unknown): number | null => {
   return t >= YEAR_2020 && t < YEAR_2020 * 2.5 ? Math.round(t / MINUTE) * MINUTE : null;
 };
 
-function readCount(v: unknown): Count[] {
+function readCountId(v: unknown): CountId[] {
   const c = (v ?? {}) as Record<string, unknown>;
   const at = time(c.at);
   const kind = KINDS.find((k) => k === c.kind);
+  return at === null || !kind ? [] : [{ at, kind, ...(c.other === true && kind !== "practice" ? { other: true as const } : {}) }];
+}
+function readCount(v: unknown): Count[] {
+  const c = (v ?? {}) as Record<string, unknown>;
   const [hit, of] = [num(c.hit), num(c.of)];
-  if (at === null || !kind || !Number.isInteger(hit) || !Number.isInteger(of) || of < 1 || of > TEST_BALLS || hit < 0 || hit > of) return [];
-  return [{ at, kind, hit, of, ...(c.other === true && kind !== "practice" ? { other: true as const } : {}) }];
+  const step = STEPS.find((s) => s === c.step);
+  if (!Number.isInteger(hit) || !Number.isInteger(of) || of < 1 || of > TEST_BALLS || hit < 0 || hit > of) return [];
+  return readCountId(c).map((id) => ({ ...id, hit, of, ...(id.kind === "practice" && step !== undefined ? { step } : {}) }));
+}
+
+function readPractice(v: unknown): Practice | null {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const at = time(o.at);
+  if (at === null) return null;
+  const step = STEPS.find((s) => s === o.step) ?? null;
+  const own = step === null ? "" : clean(o.own, LIMITS.step);
+  return { at, step, ...(o.hold === true && step !== null ? { hold: true as const } : {}), ...(own ? { own } : {}) };
 }
 
 function readAim(v: unknown): CourtAim | WordsAim | null {
@@ -402,6 +547,12 @@ function readAim(v: unknown): CourtAim | WordsAim | null {
   }
   const shot = SHOT_IDS.find((s) => s === a.shot);
   return shot ? { on: "court", stroke: a.stroke === "backhand" ? "backhand" : "forehand", shot, size: SIZE_IDS.find((z) => z === a.size) ?? "standard" } : null;
+}
+
+function readLesson(v: unknown): Lesson[] {
+  const l = (v ?? {}) as Record<string, unknown>;
+  const at = time(l.at);
+  return at === null ? [] : [{ at, note: cleanLines(l.note, LIMITS.note), next: clean(l.next, LIMITS.drill), when: clean(l.when, LIMITS.when) }];
 }
 
 const ID = /^[a-z0-9]{4,16}$/;
@@ -420,6 +571,7 @@ export function readPlan(v: unknown): Plan | null {
   if (typeof o.id !== "string" || !ID.test(o.id) || made === null || !aim) return null;
   const counts = (Array.isArray(o.counts) ? o.counts.slice(0, LIMITS.counts * 2) : []).flatMap(readCount);
   const team = readTeam(o.team);
+  const practice = readPractice(o.practice);
   const plan: Plan = {
     id: o.id,
     made,
@@ -437,9 +589,13 @@ export function readPlan(v: unknown): Plan | null {
     ...(o.remote === true && o.noVideo === true ? { noVideo: true } : {}),
     ...(o.ended === true ? { ended: true } : {}),
     ...(o.sample === true ? { sample: true } : {}),
+    ...(o.nameOff === true ? { nameOff: true } : {}),
     ...(team ? { team } : {}),
+    ...(practice ? { practice } : {}),
   };
-  return counts.reduce(addCount, plan);
+  const out = (Array.isArray(o.out) ? o.out.slice(-LIMITS.out) : []).flatMap(readCountId);
+  const lessons = (Array.isArray(o.lessons) ? o.lessons.slice(-LIMITS.lessons) : []).flatMap(readLesson);
+  return lessons.reduce(putLesson, withOut(without(counts, out).reduce(addCount, plan), out));
 }
 
 export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join("");
@@ -449,7 +605,7 @@ export const clock = () => stamp(Date.now());
 
 // ---- what this browser remembers ----------------------------------------------------------------------------------
 
-export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** When a copy was last saved. */ copied?: number; /** The teams a captain has set up. */ teams?: Team[] };
+export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** Sets left half done before it: other players', or another count of the same one's. The last touched is first. */ held?: Open[]; /** The ids of plans and teams that were removed, the last one last, so an old link or another device can't quietly bring one back. */ gone?: string[]; /** When a copy was last saved. */ copied?: number; /** The teams a captain has set up. */ teams?: Team[] };
 export type Open = { id: string; kind: Kind; other?: true; marks: string };
 export const EMPTY_STORE: Store = { coach: "", plans: [], open: null };
 
@@ -462,24 +618,75 @@ export function parseStore(raw: string | null): Store {
   }
   if (!v || typeof v !== "object") return EMPTY_STORE;
   const o = v as Record<string, unknown>;
-  const open = (o.open ?? {}) as Record<string, unknown>;
-  const kind = KINDS.find((k) => k === open.kind);
   const plans = (Array.isArray(o.plans) ? o.plans : []).slice(0, LIMITS.players).flatMap((p) => readPlan(p) ?? []);
   const teams = (Array.isArray(o.teams) ? o.teams : []).slice(0, LIMITS.teams).map(readPlan).filter(isTeam);
-  return {
+  const store: Store = {
     coach: clean(o.coach, LIMITS.coach),
     plans: plans.filter((p, i) => plans.findIndex((q) => q.id === p.id) === i),
-    open: typeof open.id === "string" && kind && typeof open.marks === "string" && /^[io]{1,40}$/.test(open.marks) ? { id: open.id, kind, marks: open.marks, ...(open.other === true ? { other: true as const } : {}) } : null,
+    open: null,
     ...(time(o.copied) === null ? {} : { copied: num(o.copied) }),
     ...(teams.length ? { teams: teams.filter((t, i) => teams.findIndex((o) => o.id === t.id) === i) } : {}),
   };
+  const gone = (Array.isArray(o.gone) ? o.gone : []).filter((id): id is string => typeof id === "string" && ID.test(id));
+  return withSets(markGone(store, [...new Set(gone)]), [o.open, ...(Array.isArray(o.held) ? o.held.slice(0, LIMITS.sets) : [])].flatMap(readOpen));
+}
+function readOpen(v: unknown): Open[] {
+  const o = (v ?? {}) as Record<string, unknown>;
+  const kind = KINDS.find((k) => k === o.kind);
+  if (typeof o.id !== "string" || !kind || typeof o.marks !== "string" || !/^[io]{1,40}$/.test(o.marks)) return [];
+  return [{ id: o.id, kind, marks: o.marks, ...(o.other === true ? { other: true as const } : {}) }];
 }
 
 export const planOf = (s: Store, id: string) => s.plans.find((p) => p.id === id);
-/** A plan saved. The first real player clears the made-up ones away. */
+/** A plan saved. The first real player clears the made-up ones away, and one who was removed is no longer gone. */
 export function putPlan(s: Store, p: Plan): Store {
   const rest = p.sample ? s.plans : s.plans.filter((o) => !o.sample);
-  return { ...s, plans: rest.some((o) => o.id === p.id) ? rest.map((o) => (o.id === p.id ? p : o)) : [...rest, p].slice(-LIMITS.players) };
+  return { ...putBack(s, [p.id, p.team?.id]), plans: rest.some((o) => o.id === p.id) ? rest.map((o) => (o.id === p.id ? p : o)) : [...rest, p].slice(-LIMITS.players) };
 }
-export const dropPlan = (s: Store, id: string): Store => ({ ...s, plans: s.plans.filter((p) => p.id !== id), open: s.open?.id === id ? null : s.open });
+/** A plan taken off this phone, and remembered as gone. The made-up ones aren't worth remembering. */
+export function dropPlan(s: Store, id: string): Store {
+  const left = dropOpen({ ...s, plans: s.plans.filter((p) => p.id !== id) }, id);
+  return planOf(s, id)?.sample ? left : withGone(left, id);
+}
+function markGone(s: Store, gone: string[]): Store {
+  const next: Store = { ...s, gone: gone.slice(-LIMITS.gone) };
+  if (!gone.length) delete next.gone;
+  return next;
+}
+const withGone = (s: Store, ...ids: string[]): Store => markGone(s, [...(s.gone ?? []).filter((x) => !ids.includes(x)), ...ids]);
+/** These are wanted again, so nothing says they were removed. */
+export const putBack = (s: Store, ids: readonly (string | undefined)[]): Store => markGone(s, (s.gone ?? []).filter((id) => !ids.includes(id)));
+/** Taken off this phone by its owner, or in a team that was. It only comes back when they say so. */
+export const wasRemoved = (s: Store, p: Plan) => !planOf(s, p.id) && Boolean(s.gone?.some((id) => id === p.id || id === p.team?.id));
+/** One player's plan with the finished ones that came before it on the same shot, so removing them leaves nothing. When
+ *  two players share a name, nobody can say whose the finished ones were, and only this one goes. */
+export const plansOf = (s: Store, p: Plan) =>
+  s.plans.filter((o) => o.id === p.id || (o.ended && p.player && !hasTwin(s.plans, p) && sameName(o.player, p.player) && o.team?.id === p.team?.id && sameAim(o.aim, p.aim)));
+/** One person on this phone: every plan they have from this coach or in this team, on this shot and the ones before it.
+ *  Without a name there is nothing to tell them by, so it is this plan alone. */
+export const theirs = (s: Store, p: Plan) =>
+  s.plans.filter((o) => o.id === p.id || (p.player !== "" && sameName(o.player, p.player) && (p.team ? o.team?.id === p.team.id : !o.team && sameName(o.coach, p.coach))));
+export const dropPlayer = (s: Store, p: Plan): Store => theirs(s, p).reduce((next, o) => dropPlan(next, o.id), s);
 export const ballsFor = (k: Kind) => (k === "practice" ? PRACTICE_BALLS : TEST_BALLS);
+
+// ---- sets left half done ------------------------------------------------------------------------------------------
+
+/** Which set: whose, which count, and whether it's the shot that isn't coached. */
+type Which = Omit<Open, "marks">;
+const isSet = (a: Which, b: Which) => a.id === b.id && a.kind === b.kind && !a.other === !b.other;
+const setsOf = (s: Store): Open[] => [...(s.open ? [s.open] : []), ...(s.held ?? [])];
+function withSets(s: Store, sets: Open[]): Store {
+  const [open = null, ...held] = sets.filter((o, i) => sets.findIndex((q) => isSet(o, q)) === i).slice(0, LIMITS.sets);
+  const next: Store = { ...s, open, held };
+  if (!held.length) delete next.held;
+  return next;
+}
+
+/** The balls tapped so far in this set, a letter for each, or "" when there are none. */
+export const marksIn = (s: Store, w: Which) => setsOf(s).find((o) => isSet(o, w))?.marks ?? "";
+/** A set as it stands after a tap. Everybody else's stay as they were left. One with no balls in it is over. */
+export const keepOpen = (s: Store, o: Open): Store => withSets(s, [...(o.marks ? [o] : []), ...setsOf(s).filter((q) => !isSet(o, q))]);
+/** One player's half-done sets gone. */
+export const dropOpen = (s: Store, id: string): Store => withSets(s, setsOf(s).filter((o) => o.id !== id));
+/** Balls already tapped in this set, when it was left half done. */
+export const tapped = (s: Store, id: string, kind: Kind) => marksIn(s, { id, kind }).length;

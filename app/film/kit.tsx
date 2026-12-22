@@ -10,7 +10,9 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { BRAND } from "../coach/brand";
 import { DISPLAY, Label } from "../coach/bits";
+import { boxOf, courtSide, floorFor, type CourtAim, type Hand } from "../coach/plan";
 import { SPORTS, type Sport } from "../coach/words";
+import { FLOOR } from "../ghost/target/target";
 
 export const PHONES = [1, 2, 3, 4] as const;
 export type Kit = { phones: (typeof PHONES)[number]; watch: boolean };
@@ -31,7 +33,7 @@ const SPOTS: Record<Sport, [Spot, Spot, Spot]> = {
   squash: [
     { at: [120, 262], look: 0, where: "Behind you", sees: "The whole shot, and where it lands. Outside the glass or up in the gallery is best." },
     { at: [54, 196], look: 90, where: "Side on", sees: "Your swing. On the floor by the other side wall, out of your way." },
-    { at: [186, 244], look: -28, where: "The back corner on your shot's side", sees: "Down the wall, for how tight and how deep it is." },
+    { at: [178, 266], look: 4, where: "Behind the glass, or up in the gallery, on your shot's side", sees: "Down the wall, for how tight and how deep it is." },
   ],
   tennis: [
     { at: [120, 270], look: 0, where: "Behind you", sees: "The whole shot, and where it lands. On the back fence, as high as you can." },
@@ -39,9 +41,9 @@ const SPOTS: Record<Sport, [Spot, Spot, Spot]> = {
     { at: [186, 16], look: 205, where: "The far end", sees: "Where the ball lands, close up." },
   ],
   golf: [
-    { at: [120, 264], look: 0, where: "Behind you, looking at the target", sees: "Your swing, and which way the ball starts." },
-    { at: [208, 170], look: -90, where: "Facing you", sees: "Your weight, and where the ball sits in your stance." },
-    { at: [166, 232], look: -42, where: "Low and close, behind the ball", sees: "The club meeting the ball." },
+    { at: [112, 264], look: 0, where: "Down the line", sees: "Behind you, looking at the target, at hand height. Your swing, and which way the ball starts." },
+    { at: [212, 170], look: -90, where: "Face on", sees: "Level with the ball, facing your chest. Your weight, and where the ball sits in your stance." },
+    { at: [156, 264], look: -16, where: "Low, and at least 2 metres behind the ball", sees: "The club meeting the ball. Zoom in. Don't move it closer: the club has to miss it." },
   ],
   other: [
     { at: [120, 262], look: 0, where: "Behind you", sees: "The whole shot, and where it goes." },
@@ -51,7 +53,17 @@ const SPOTS: Record<Sport, [Spot, Spot, Spot]> = {
 };
 const YOU: Record<Sport, [number, number]> = { squash: [150, 196], tennis: [128, 236], golf: [98, 170], other: [120, 190] };
 
-function Ground({ sport }: { sport: Sport }) {
+/** The squash shot being counted, so the plan shows its own box and side. */
+export type Court = { aim: CourtAim; hand: Hand };
+const WALLS = { left: 43, front: 20, wide: 154, long: 234 };
+/** A place on the squash court's floor, in metres from the shot's own side wall and the front wall, on the drawing. */
+const onCourt = (x_m: number, z_m: number, left: boolean): [number, number] => {
+  const x = (x_m / FLOOR.width_m) * WALLS.wide;
+  return [left ? WALLS.left + x : WALLS.left + WALLS.wide - x, WALLS.front + (z_m / FLOOR.length_m) * WALLS.long];
+};
+const isLeft = (court?: Court) => court !== undefined && courtSide(court.hand, court.aim.stroke) === "left";
+
+export function Ground({ sport, court }: { sport: Sport; court?: Court }) {
   const line = { stroke: "var(--line-strong)", fill: "none" };
   const aim = { stroke: "var(--ghost)", fill: "none" };
   if (sport === "squash") {
@@ -60,7 +72,7 @@ function Ground({ sport }: { sport: Sport }) {
         <rect x={43} y={20} width={154} height={234} {...line} />
         <path d="M43 20H197" stroke="var(--soft)" strokeWidth={3} />
         <path d="M43 150.6H197M120 150.6V254M43 189H81.4V150.6M158.6 150.6V189H197" {...line} />
-        <rect x={173} y={189} width={24} height={36} {...aim} />
+        {court ? <Box court={court} /> : <rect x={173} y={189} width={24} height={36} {...aim} />}
       </>
     );
   }
@@ -92,13 +104,31 @@ function Ground({ sport }: { sport: Sport }) {
   );
 }
 
+function Box({ court }: { court: Court }) {
+  const f = floorFor(court.aim);
+  const [a, b] = [onCourt(f.x_m - f.half_width_m, f.z_m - f.half_length_m, isLeft(court)), onCourt(f.x_m + f.half_width_m, f.z_m + f.half_length_m, isLeft(court))];
+  return <rect x={Math.min(a[0], b[0])} y={a[1]} width={Math.abs(b[0] - a[0])} height={b[1] - a[1]} stroke="var(--ghost)" fill="none" />;
+}
+
+/** Where the player stands and the phones go. On a squash court that follows the shot: the other side swaps them over,
+ *  a drop is played from further up, and the phone on the floor keeps out of a cross-court's box. */
+function placed(sport: Sport, court?: Court): { you: [number, number]; spots: readonly Spot[] } {
+  if (sport !== "squash" || !court) return { you: YOU[sport], spots: SPOTS[sport] };
+  const { deep, far } = boxOf(court.aim.shot);
+  const y = deep || far ? YOU.squash[1] : 122;
+  const [back, side, corner] = SPOTS.squash;
+  const spots = [back, deep && far ? { ...side, at: [side.at[0], 130] as [number, number], look: 122 } : { ...side, at: [side.at[0], y] as [number, number] }, corner];
+  if (!isLeft(court)) return { you: [YOU.squash[0], y], spots };
+  return { you: [240 - YOU.squash[0], y], spots: spots.map((s) => ({ ...s, at: [240 - s.at[0], s.at[1]], look: -s.look })) };
+}
+
 /** The court from above, with the phones on it. */
-export function KitPlan({ sport, phones, className }: { sport: Sport; phones: number; className?: string }) {
-  const [x, y] = YOU[sport];
+export function KitPlan({ sport, phones, court, className }: { sport: Sport; phones: number; court?: Court; className?: string }) {
+  const { you: [x, y], spots } = placed(sport, court);
   return (
     <svg viewBox="0 0 240 288" role="img" aria-label={`From above: you, the target, and ${phones === 1 ? "one phone behind you" : `${Math.min(phones, 3)} phones round you`}.`} className={cn("mx-auto block h-auto w-full max-w-[300px]", className)}>
-      <Ground sport={sport} />
-      {SPOTS[sport].map((s, i) => {
+      <Ground sport={sport} court={court} />
+      {spots.map((s, i) => {
         const on = i < phones;
         return (
           <g key={i} transform={`translate(${s.at[0]} ${s.at[1]})`} opacity={on ? 1 : 0.28}>
@@ -126,7 +156,7 @@ function Steps({ kit }: { kit: Kit }) {
     ["Camera", `Normal video with the sound on, not slow motion, which stretches the sound ${BRAND} listens to.`],
     ["Hold it", several ? "Tripods, a bag, a fence or a friend's hand. Any mix will do." : "Lean it on a bag, or give it to a friend. It doesn't need a tripod."],
     ...(kit.watch ? ([["Watch", "On your hitting wrist. Start it recording before the first ball, in the Sensor Logger app."]] as [string, string][]) : []),
-    ["Record", several ? `Start every phone, whenever you like, and leave them all running. ${BRAND} lines them up by the sound of the ball.` : `Start it and leave it running until you've finished. ${BRAND} finds each ball by its sound.`],
+    ["Record", several ? `Start every phone, whenever you like, and leave them all running. ${BRAND} lines them up by the sound of the hits.` : `Start it and leave it running until you've finished. ${BRAND} finds each hit by its sound.`],
     ...(several ? ([["After", "Send every video to one phone. AirDrop is quickest, and WhatsApp works too."]] as [string, string][]) : []),
   ];
   return (
@@ -161,6 +191,13 @@ function Watch() {
   );
 }
 
+/** How far to trust the listening, in the sports where it misses more. The counts behind these are in the README. */
+const HEARD: Record<Sport, string> = {
+  squash: "",
+  tennis: ` ${BRAND} misses more hits in tennis than in squash. You can add any it doesn't hear.`,
+  golf: ` ${BRAND} hears most drives, but only about half of putts, so tap your putts instead of filming them. You can add any hit it misses.`,
+  other: " Finding hits by sound has only been tried on squash, tennis and golf. If it misses some, you can add them.",
+};
 function Gets({ kit, sport }: { kit: Kit; sport: Sport }) {
   const rows: [boolean, string][] = [
     [true, "Your hits found by their sound, ready to mark In or Out"],
@@ -180,12 +217,12 @@ function Gets({ kit, sport }: { kit: Kit; sport: Sport }) {
           </li>
         ))}
       </ul>
-      <p className="text-[14px] leading-relaxed text-(--soft)">You decide what went in. {BRAND} doesn&apos;t follow the ball or measure its speed.{sport !== "squash" && " Finding hits by sound has only been tested on squash so far. If it misses some, you can add them."}</p>
+      <p className="text-[14px] leading-relaxed text-(--soft)">You decide what went in. {BRAND} doesn&apos;t follow the ball or measure its speed.{HEARD[sport]}</p>
     </section>
   );
 }
 
-export function KitScreen({ sport, onSport, kit, onKit }: { sport: Sport; /** Given when no shot has been set, so the sport has to be asked. */ onSport?: (s: Sport) => void; kit: Kit; onKit: (k: Kit) => void }) {
+export function KitScreen({ sport, court, onSport, kit, onKit }: { sport: Sport; court?: Court; /** Given when no shot has been set, so the sport has to be asked. */ onSport?: (s: Sport) => void; kit: Kit; onKit: (k: Kit) => void }) {
   const spots = SPOTS[sport].slice(0, kit.phones);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-2 lg:gap-x-20">
@@ -225,7 +262,7 @@ export function KitScreen({ sport, onSport, kit, onKit }: { sport: Sport; /** Gi
       </div>
       <div className="flex min-w-0 flex-col gap-8">
         <figure className="flex flex-col gap-5">
-          <KitPlan sport={sport} phones={kit.phones} />
+          <KitPlan sport={sport} phones={kit.phones} court={court} />
           <figcaption>
             <ol className="flex flex-col">
               {spots.map((s, i) => (

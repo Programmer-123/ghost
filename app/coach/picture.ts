@@ -15,8 +15,8 @@ export const H = 1350;
 export const M = 84;
 export const INK = "#edeff5";
 export const SOFT = "#a9b0be";
-const QUIET = "#8a92a3";
-const RULE = "rgb(237 239 245 / 0.22)";
+export const QUIET = "#8a92a3";
+export const RULE = "rgb(237 239 245 / 0.22)";
 export const MOCK = "#ffd236";
 
 export type Faces = { body: string; mono: string; serif: string };
@@ -29,29 +29,53 @@ export async function faces(): Promise<Faces> {
   return f;
 }
 
-/** The text cut into lines no wider than `max`, at most `most` of them. */
+/** The text cut into lines no wider than `max`, at most `most` of them. A word too long for a line, or a language
+ *  written without spaces, is cut where the line ends. */
 export function lines(g: CanvasRenderingContext2D, text: string, max: number, most: number): string[] {
   const out: string[] = [];
   let line = "";
   for (const word of text.split(" ")) {
     const next = line ? `${line} ${word}` : word;
-    if (line && g.measureText(next).width > max) {
-      out.push(line);
-      line = word;
-    } else line = next;
+    if (g.measureText(next).width <= max) {
+      line = next;
+      continue;
+    }
+    if (line) out.push(line);
+    line = "";
+    for (const c of word) {
+      if (line && g.measureText(line + c).width > max) {
+        out.push(line);
+        line = "";
+      }
+      line += c;
+    }
   }
   out.push(line);
   return out.length > most ? [...out.slice(0, most - 1), `${out[most - 1]}…`] : out;
 }
 
+/** Words the coach wrote, as big as they can be and still all there: a cue with its end cut off is no cue. */
+function fitted(g: CanvasRenderingContext2D, face: string, text: string, max: number, sizes: readonly { size: number; most: number }[]) {
+  for (const { size, most } of sizes) {
+    g.font = `italic 400 ${size}px ${face}`;
+    const said = lines(g, text, max, Infinity);
+    if (said.length <= most) return { size, said };
+  }
+  return { size: sizes[sizes.length - 1].size, said: lines(g, text, max, sizes[sizes.length - 1].most) };
+}
+
 type Said = { colour?: string; size?: number; right?: boolean; space?: number };
-/** A black picture, with the two things every one of them draws the same way. */
-export function start(high: number, f: Faces) {
+/** Words whose letters can be spaced out one at a time. Letters that join up, run the other way, or sit on one another
+ *  only read right drawn together. */
+const APART = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Nd}\p{P}\p{Zs}\p{Sm}\p{Sc}]*$/u;
+/** A black picture, with the two things every one of them draws the same way. `sharp` = pixels to each of its units. */
+export function start(high: number, f: Faces, sharp = 1) {
   const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = high;
+  canvas.width = W * sharp;
+  canvas.height = high * sharp;
   const g = canvas.getContext("2d");
   if (!g) return null;
+  g.scale(sharp, sharp);
   g.fillStyle = "#000";
   g.fillRect(0, 0, W, high);
   g.textBaseline = "alphabetic";
@@ -59,7 +83,8 @@ export function start(high: number, f: Faces) {
   const label = (text: string, x: number, y: number, { colour = QUIET, size = 23, right = false, space = 0.18 }: Said = {}) => {
     g.font = `400 ${size}px ${f.mono}`;
     g.fillStyle = colour;
-    const chars = [...text.toUpperCase()];
+    const said = text.toUpperCase();
+    const chars = APART.test(said) ? [...said] : [said];
     const step = chars.map((c) => g.measureText(c).width + size * space);
     const wide = step.reduce((a, b) => a + b, 0);
     let at = right ? x - wide + size * space : x;
@@ -98,7 +123,7 @@ export function start(high: number, f: Faces) {
 }
 
 /** A kept frame, as it was framed, in a window `wide` across. */
-async function drawStill(g: CanvasRenderingContext2D, still: Still, x: number, y: number, wide: number, marks: boolean) {
+export async function drawStill(g: CanvasRenderingContext2D, still: Omit<Still, "marks"> & Partial<Still>, x: number, y: number, wide: number, marks: boolean) {
   const url = URL.createObjectURL(still.image);
   try {
     const image = new Image();
@@ -112,7 +137,7 @@ async function drawStill(g: CanvasRenderingContext2D, still: Still, x: number, y
     g.clip();
     g.imageSmoothingQuality = "high";
     g.drawImage(image, x + b.left, y + b.top, b.width, b.height);
-    if (marks) drawMarks(g, still.marks, { ...b, left: x + b.left, top: y + b.top }, wide / 100);
+    if (marks && still.marks) drawMarks(g, still.marks, { ...b, left: x + b.left, top: y + b.top }, wide / 100);
     g.restore();
   } finally {
     URL.revokeObjectURL(url);
@@ -216,13 +241,12 @@ export async function drawResult(plan: Plan, swings: { before: Still; after: Sti
   g.fillText(VERDICT_WORDS[o.means], M, swings ? 1142 : 1010, W - 2 * M);
   rule(swings ? 1168 : 1050);
   g.fillStyle = INK;
-  g.font = `italic 400 ${swings ? 50 : 62}px ${f.serif}`;
-  if (!swings) lines(g, plan.cue, W - 2 * M, 2).forEach((l, i) => g.fillText(l, M, 1132 + i * 68));
-  else if (g.measureText(plan.cue).width <= W - 2 * M) g.fillText(plan.cue, M, 1228);
-  else {
-    g.font = `italic 400 40px ${f.serif}`;
-    lines(g, plan.cue, W - 2 * M, 2).forEach((l, i) => g.fillText(l, M, 1208 + i * 42));
-  }
+  const cue = fitted(g, f.serif, plan.cue, W - 2 * M, swings
+    ? [{ size: 50, most: 1 }, { size: 40, most: 2 }, { size: 34, most: 2 }, { size: 28, most: 3 }]
+    : [{ size: 62, most: 2 }, { size: 50, most: 3 }, { size: 42, most: 3 }, { size: 36, most: 4 }]);
+  // The first line's place, then one line under another: two at 62, or three at 50, fill the same space.
+  const first = swings ? (cue.said.length === 1 ? 1228 : 1174 + cue.size * 0.85) : 1070 + cue.size;
+  cue.said.forEach((l, i) => g.fillText(l, M, first + i * cue.size * (swings ? 1.05 : 1.1)));
   label("[ counted by hand ]", M, H - 64);
   return canvas;
 }
@@ -234,16 +258,21 @@ export async function fileOf(canvas: HTMLCanvasElement | null, name: string, pho
   return blob && new File([blob], `${name}.${photo ? "jpg" : "png"}`, { type });
 }
 
-/** Opens a phone's share sheet with the file. A laptop saves it instead, ready to drop into a chat. */
-export async function sendFile(file: File): Promise<void> {
-  if (window.matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
-    await navigator.share({ files: [file] }).catch(() => {}); // closing the share sheet isn't an error
+/** Whether files go through a phone's share sheet. A laptop saves them instead, even where its browser could share. */
+const shares = (files: File[]) => window.matchMedia("(pointer: coarse)").matches && Boolean(navigator.canShare?.({ files }));
+export const sharesPdf = () => shares([new File(["%PDF-"], "a.pdf", { type: "application/pdf" })]);
+/** Opens a phone's share sheet with the files. A laptop saves them instead, ready to drop into a chat. */
+export async function sendFile(...files: File[]): Promise<void> {
+  if (shares(files)) {
+    await navigator.share({ files }).catch(() => {}); // closing the share sheet isn't an error
     return;
   }
-  const url = URL.createObjectURL(file);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = file.name;
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  for (const file of files) {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = file.name;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
 }

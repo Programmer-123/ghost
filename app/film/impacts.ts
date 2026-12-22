@@ -12,6 +12,12 @@ const BEFORE_S = 0.02;
 const SKIP_S = 0.001;
 export const THRESHOLD_DB = 9;
 const MIN_GAP_S = 0.03;
+/** The low part, for `fall`, and the rate it is read at. */
+const LOW_HZ = [200, 1200] as const;
+const LOW_RATE = 4000;
+/** Saving a video smears a little sound in front of a hit, and the picker can land on that, up to 6 ms early. So how loud a
+ *  hit was is read from its loudest 3 ms, starting anywhere from the pick to this long after it, s. */
+const SMEAR_S = 0.006;
 /** Steps a second in `Heard.rise`, the curve two clips are lined up by. */
 export const RISE_HZ = 500;
 
@@ -22,6 +28,11 @@ export type Impact = {
   sharp: number;
   /** How loud it was, dB above the clip's middle level. */
   loud: number;
+  /** How far it stood above the sound of the 0.15 s before it, dB. A voice or music builds up. A hit comes out of nowhere. */
+  jump?: number;
+  /** How far its low part had dropped 0.03 to 0.08 s later, dB. A voice carries on. A struck ball is over. Like `jump`,
+   *  there only when it came from sound: a knock on a watch has neither. */
+  fall?: number;
 };
 
 export type Heard = {
@@ -57,11 +68,41 @@ function run(x: Float32Array, f: Biquad) {
 }
 
 /** The band a ball's crack sits in. Changes `x` itself, because a long clip is tens of megabytes. */
-export function band(x: Float32Array, rate = RATE) {
-  for (const q of Q4) run(x, biquad("high", BAND_HZ[0], rate, q));
-  for (const q of Q4) run(x, biquad("low", Math.min(BAND_HZ[1], 0.45 * rate), rate, q));
+export function band(x: Float32Array, rate = RATE, [low, high]: readonly [number, number] = BAND_HZ) {
+  for (const q of Q4) run(x, biquad("high", low, rate, q));
+  for (const q of Q4) run(x, biquad("low", Math.min(high, 0.45 * rate), rate, q));
   return x;
 }
+
+/** The power of the low part, once a step. Six samples are averaged into one first, so it is quick. */
+function lowPower(x: Float32Array, rate: number): Float32Array {
+  const by = Math.max(1, Math.round(rate / LOW_RATE));
+  const y = new Float32Array(Math.floor(x.length / by));
+  for (let i = 0, at = 0; i < y.length; i += 1) {
+    let sum = 0;
+    for (let k = 0; k < by; k += 1, at += 1) sum += x[at];
+    y[i] = sum / by;
+  }
+  return powerOf(band(y, rate / by, LOW_HZ), Math.max(1, Math.round((STEP_S * rate) / by)));
+}
+/** Power in blocks of one step, so the windows below are sums of a few numbers. */
+function powerOf(x: Float32Array, step: number): Float32Array {
+  const power = new Float32Array(Math.floor(x.length / step));
+  for (let i = 0, at = 0; i < power.length; i += 1) {
+    let sum = 0;
+    for (let k = 0; k < step; k += 1, at += 1) sum += x[at] * x[at];
+    power[i] = sum / step;
+  }
+  return power;
+}
+/** The mean of a stretch of blocks, from `from` up to `to`, both in seconds from block `at`. */
+function around(power: Float32Array, at: number, from: number, to: number): number {
+  const [a, b] = [Math.max(0, at + Math.round(from / STEP_S)), Math.min(power.length, at + Math.round(to / STEP_S))];
+  let sum = 0;
+  for (let i = a; i < b; i += 1) sum += power[i];
+  return b > a ? sum / (b - a) : 0;
+}
+const over = (a: number, b: number) => 10 * Math.log10((a + 1e-14) / (b + 1e-14));
 
 /** The sample where a stretch of sound changes from background to impact (the Akaike picker used for earthquakes). */
 function pick(x: Float32Array, from: number, to: number): number {
@@ -78,6 +119,18 @@ function pick(x: Float32Array, from: number, to: number): number {
   return from + at;
 }
 
+/** The power of the loudest stretch `long` samples long that starts from `from` to `to`. */
+function loudest(x: Float32Array, from: number, to: number, long: number): number {
+  let sum = 0;
+  for (let k = from; k < Math.min(x.length, from + long); k += 1) sum += x[k] * x[k];
+  let top = sum;
+  for (let k = from; k < Math.min(to, x.length - long); k += 1) {
+    sum += x[k + long] * x[k + long] - x[k] * x[k];
+    if (sum > top) top = sum;
+  }
+  return top / Math.max(1, Math.min(long, x.length - from));
+}
+
 export function middle(values: ArrayLike<number>): number {
   const v = Float64Array.from(values).sort();
   return v.length ? (v[(v.length - 1) >> 1] + v[v.length >> 1]) / 2 : NaN;
@@ -85,18 +138,13 @@ export function middle(values: ArrayLike<number>): number {
 
 /** Every sharp sound in a clip. `x` is one channel at RATE samples a second, and is filtered in place. */
 export function impactsIn(x: Float32Array, start = 0, rate = RATE): Heard {
+  const low = lowPower(x, rate);
   band(x, rate);
   const seconds = x.length / rate;
   const step = Math.max(1, Math.round(STEP_S * rate));
   const [next, before, skip] = [Math.round(NEXT_S * rate), Math.round(BEFORE_S * rate), Math.round(SKIP_S * rate)];
-  // Power in blocks of one step, so the windows below are sums of a few numbers.
-  const blocks = Math.floor(x.length / step);
-  const power = new Float32Array(blocks);
-  for (let i = 0, at = 0; i < blocks; i += 1) {
-    let sum = 0;
-    for (let k = 0; k < step; k += 1, at += 1) sum += x[at] * x[at];
-    power[i] = sum / step;
-  }
+  const power = powerOf(x, step);
+  const blocks = power.length;
   const [bn, bb, bs] = [Math.round(next / step), Math.round(before / step), Math.round(skip / step)];
   // Digital silence (a muted stretch) would make the first breath after it look like an explosion.
   const floor = Math.max(1e-12, middle(power.filter((_, i) => i % 7 === 0)) / 1000);
@@ -126,10 +174,14 @@ export function impactsIn(x: Float32Array, start = 0, rate = RATE): Heard {
   for (const p of taken.sort((a, b) => a - b)) {
     const at = p * step;
     const s = pick(x, Math.max(0, at - Math.round(0.012 * rate)), Math.min(x.length, at + Math.round(0.004 * rate)));
-    let sum = 0;
-    const end = Math.min(x.length, s + next);
-    for (let k = s; k < end; k += 1) sum += x[k] * x[k];
-    impacts.push({ t: start + s / rate, sharp: score[p], loud: 10 * Math.log10(sum / Math.max(1, end - s) / quiet + 1e-20) });
+    const k = Math.round(s / step);
+    impacts.push({
+      t: start + s / rate,
+      sharp: score[p],
+      loud: 10 * Math.log10(loudest(x, s, s + Math.round(SMEAR_S * rate), next) / quiet + 1e-20),
+      jump: over(around(power, k, 0, 0.003), around(power, k, -0.15, -0.003)),
+      fall: over(around(low, k, 0, 0.006), around(low, k, 0.03, 0.08)),
+    });
   }
   const per = Math.round(1 / STEP_S / RISE_HZ);
   const rise = new Float32Array(Math.floor(blocks / per));
