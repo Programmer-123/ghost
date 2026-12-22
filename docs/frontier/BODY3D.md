@@ -147,7 +147,7 @@ aryan's 21 squash swings, filmed at once from the front quarter and from behind,
 picture (app/swing/README.md on feat/swing-more), and **20.2 and 19.8 in 3D**. Swing by swing nine in ten were within 5.5.
 InstantHMR put the same two views at 14.7 and 19.9, so the bigger model isn't clearly better on squash.
 
-**What to use.** The trunk's lean from the tracker's own 3D points (`app/swing3d/lean.ts`), nothing to download. InstantHMR
+**What to use.** The trunk's lean from the tracker's own 3D points (`lean3d` in `app/swing/measure.ts`, PR #260), nothing to download. InstantHMR
 stays a bench tool.
 
 **What still can't be read from one phone,** by any reader here: a true knee or elbow angle, the elbow's distance from
