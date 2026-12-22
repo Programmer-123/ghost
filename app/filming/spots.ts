@@ -48,6 +48,22 @@ export function phoneSide(a: About): "left" | "right" {
   return racketSide(a);
 }
 
+/**
+ * Which way the chest faces when the ball is hit, degrees clockwise from where the ball is going, for a right-hander.
+ * Seen on aryan's squash forehands and on 60 swings of other people's public tennis and golf clips (README).
+ */
+const CHEST = { forehand: 45, backhand: -60, golf: 75 } as const;
+/**
+ * Where the body check should see the phone from this spot: degrees round the player as `View.turn` in app/swing/body.ts
+ * gives them, 0 behind their back, 90 on their left, 180 in front and -90 on their right.
+ */
+export function turnFrom(a: About): number {
+  // A serve or a smash is hit with the racket arm, chest turned about as far as on a forehand.
+  const chest = CHEST[a.sport === "golf" ? "golf" : a.reach === "high" ? "forehand" : a.stroke] * (a.hand === "right" ? 1 : -1);
+  const turn = (phoneSide(a) === "right" ? 90 : -90) - chest + 180;
+  return turn > 180 ? turn - 360 : turn;
+}
+
 export type SpotWords = {
   /** What the spot is called. The ball counter uses the same names. */
   name: "Side on" | "Face on";

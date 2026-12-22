@@ -41,7 +41,7 @@ export function Filming({ about: words, onLeave }: { /** The rest of the page's 
     setState({ at: "busy", step: null, run: mine });
     window.scrollTo(0, 0);
     try {
-      const checked = await checkClip(file, about.hand, spot.fix, (step) => say({ at: "busy", step, run: mine }), mine.signal);
+      const checked = await checkClip(file, about, (step) => say({ at: "busy", step, run: mine }), mine.signal);
       say({ at: "done", checked });
     } catch (e) {
       say(e instanceof Stopped ? { at: "ready" } : { at: "trouble", words: troubleOf(e) });

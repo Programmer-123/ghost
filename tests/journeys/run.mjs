@@ -96,6 +96,10 @@ async function play({ engine, name }) {
   await Promise.all(phones.map((p) => p.context.close().catch(() => {})));
   console.log(`${wrong ? "FAIL" : "ok  "} ${engine.padEnd(8)} ${name.padEnd(15)} ${since(t)}${wrong ? `\n${wrong.replace(/^/gm, "     ")}` : ""}`);
 }
+// Without a graphics card, Chrome's body check takes every core. Beside the others on GitHub it went from 100 s to past
+// its 150 s limit on a slow day, so it goes first, by itself.
+const alone = jobs.findIndex((j) => j.engine === "chromium" && j.name === "body check");
+if (alone >= 0) await play(jobs.splice(alone, 1)[0]);
 await Promise.all(Array.from({ length: Number(arg.at) }, async () => {
   while (jobs.length) await play(jobs.shift());
 }));

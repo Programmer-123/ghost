@@ -10,36 +10,37 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { BONES, bodyOf, type Body } from "../swing/body";
-import { ENOUGH, METRICS, SEEN_ARM, WHY, metric, type Hand } from "../swing/measure";
+import { METRICS, SEEN_ARM, whyNot, type MetricId, type Why } from "../swing/measure";
 import { ClipError, readClip, type Clip, type Step } from "../swing/tracker";
 import { TROUBLE } from "../swing/trouble";
-import { LOOKED_AT, factsOf, verdictOf, type Verdict } from "./check";
+import { LOOKED_AT, TRY, factsOf, fromSpot, verdictOf, type Verdict } from "./check";
 import { lightOf } from "./light";
+import type { About } from "./spots";
 
 const DISPLAY = "ghost-swing-display";
 
 export type Checked = { verdict: Verdict; body: Body; frame: Blob };
-/** Reads a video and says what's wrong with it. `side` is the fix for one filmed from somewhere else. */
-export async function checkClip(file: File, hand: Hand, side: string, onStep: (s: Step) => void, stop: AbortSignal): Promise<Checked> {
+/** Reads a video and says what's wrong with it, given the shot it was filmed for. */
+export async function checkClip(file: File, about: About, onStep: (s: Step) => void, stop: AbortSignal): Promise<Checked> {
   const lights: number[] = [];
-  const measure = (c: Clip) => bodyOf(c.poses, c.hits, hand, c.aspect, c.fps, c.byHand);
+  const measure = (c: Clip) => fromSpot(bodyOf(c.poses, c.hits, about.hand, c.aspect, c.fps, c.byHand), about);
   const clip = await readClip(file, onStep, {
     most: LOOKED_AT, stop,
     onPicture: (picture) => void lights.push(lightOf(picture)),
     draw: (c) => measure(c).shown?.t ?? c.hits[0],
   });
   const light = lights.length ? lights.reduce((a, b) => a + b, 0) / lights.length : undefined;
-  const held = !clip.heldBack ? null : clip.leftOut.some((o) => o.why === "two") ? "two" : "jump";
-  const facts = factsOf({ poses: clip.poses, pictures: clip.pictures, hits: clip.hits, heard: clip.heard, held, aspect: clip.aspect, light }, hand);
-  const body = measure(clip), numbers = body.summary.map((s) => ({ name: metric(s.id).name, read: s.read >= s.of / 2 }));
-  return { verdict: verdictOf(facts, side, numbers), body, frame: clip.frame! };
+  const held = !clip.heldBack ? null : clip.leftOut.some((o) => o.why === "two") ? "two" : "jump", body = measure(clip);
+  return { verdict: verdictOf(factsOf({ ...clip, held, light }, body, about), about), body, frame: clip.frame! };
 }
 
 /** Why a video couldn't even be opened, or had no hits in it. */
 export const troubleOf = (e: unknown): string => TROUBLE[e instanceof ClipError ? e.why : "tracker"];
 
-/** The body check's words, but for one: the player can see they're in the picture, so the doubt is put on the tracker. */
-const NOT_READ = { ...WHY, unseen: "the tracker wasn't sure where it was at the hit" };
+/** The body check's words, but for two. The player can see they're in the picture, so that doubt is put on the tracker, and
+ *  this page talks to the player, not about them. */
+const notRead = (id: MetricId, why: Why): string =>
+  why === "unseen" ? "the tracker wasn't sure where it was at the hit" : why === "way" ? "which way you were hitting wasn't clear" : whyNot(id, why);
 
 const mb = (bytes: number) => Math.round(bytes / 1e6);
 export function stepWords(s: Step | null): string {
@@ -65,18 +66,19 @@ export function Result({ verdict, body, frame }: Checked) {
             {fix}
           </p>
         )}
-        {!stops && body.swings.length >= ENOUGH.swings && (
+        {(!stops || fault === "blank") && body.swings.length >= TRY && (
           <dl aria-label="What could be read" className="flex w-full flex-col">
             {METRICS.map((m) => {
               const s = body.summary.find((x) => x.id === m.id);
-              if (!s) return null;
+              // From the side the elbow is hidden, and this page asks for the side: it's listed only when it could be read.
+              if (!s || (m.behind && !s.read)) return null;
               return (
                 <div key={m.id} className="flex flex-col gap-1 border-t py-3 text-[15px] last:border-b">
                   <dt className="flex items-baseline justify-between gap-4">
                     {m.name}
                     <span className={cn(mono.value, "shrink-0 text-(--soft)")}>{s.read} of {s.of} swings</span>
                   </dt>
-                  {s.read < s.of / 2 && <dd className="text-[13.5px] leading-relaxed text-muted-foreground">Not read: {NOT_READ[s.why ?? "unseen"]}.</dd>}
+                  {s.read < s.of / 2 && <dd className="text-[13.5px] leading-relaxed text-muted-foreground">Not read: {notRead(m.id, s.why ?? "unseen")}.</dd>}
                 </div>
               );
             })}

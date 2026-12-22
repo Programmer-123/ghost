@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bodyOf } from "../swing/body";
+import { asksWay, bodyOf, withWay } from "../swing/body";
 import { LM, METRICS, type Pose, type Spot3 } from "../swing/measure";
 import { bring, copyDue, readCopy, writeCopy, type Owned, type OwnedBody } from "./copy";
 import { DAY_MS, EMPTY_STORE, planOf, type Store } from "./plan";
@@ -65,14 +65,16 @@ test("a captain's teams are in the copy, and one already here is left as it is",
 
 // ---- body checks ----------------------------------------------------------------------------------------------------
 
-/** A made-up body standing side on, its hand crossing the picture from right to left as it hits. */
-const poses: Pose[] = Array.from({ length: 41 }, (_, i) => ({
+/** Three made-up swings, 2 s apart, standing side on. The hand crosses the picture from right to left as it hits, or stays
+ *  where it is across it, and then the page can't tell which way they were hitting. */
+const swings = (across: number): Pose[] => Array.from({ length: 180 }, (_, i) => ({
   t: i * 33,
-  p: Array.from({ length: 33 }, (_, k) => ({ x: k === LM.rWrist ? 0.9 - i * 0.02 : 0.5 + (k % 2) * 0.02, y: 0.1 + k * 0.025, v: 0.9 })),
+  p: Array.from({ length: 33 }, (_, k) => ({ x: k === LM.rWrist ? 0.9 - (i % 60) * across : 0.5 + (k % 2) * 0.02, y: 0.1 + k * 0.025, v: 0.9 })),
   w: Array.from({ length: 33 }, (_, k): Spot3 => [(k % 2) * 0.1, k * 0.05, 0]),
 }));
-const body = bodyOf(poses, [660, 700, 740], "right", 16 / 9, 30, false, NOW);
-const check: OwnedBody = { id: "sample05", side: "after", kept: { body, frame: new Blob([JPEG], { type: "image/jpeg" }), left: 2 } };
+const bodyFrom = (across: number) => bodyOf(swings(across), [990, 2970, 4950], "right", 16 / 9, 30, false, NOW);
+const body = bodyFrom(0.01);
+const check: OwnedBody = { id: "sample05", side: "after", kept: { body, frame: new Blob([JPEG], { type: "image/jpeg" }), left: 2, frozen: 1 } };
 const plain = (v: unknown) => JSON.parse(JSON.stringify(v));
 
 /** The body without the numbers the page is holding back, which a copy leaves out. */
@@ -90,18 +92,28 @@ test("a body check comes back exactly as it was kept, less the numbers the page 
   // A new field in Body has to be read in app/swing/read-kept.ts too, or a copy would lose it: this is where that shows.
   assert.deepEqual(plain(kept.body), plain(shownOnly(body)));
   assert.deepEqual(new Uint8Array(await kept.frame.arrayBuffer()), JPEG);
+  assert.ok(kept.body.view && kept.body.shown?.motion && kept.body.swings[0].turn !== undefined);
   // The same goes for anything kept beside the body, read in copy.ts.
   assert.deepEqual({ ...kept, body: 0, frame: 0 }, { ...check.kept, body: 0, frame: 0 });
 });
 
 test("a copy made before left-out swings were counted opens, and an impossible count is dropped", async () => {
   const file = JSON.parse(await writeCopy(store, [], [check]));
-  const [{ left, ...older }] = file.bodies;
-  assert.equal(left, 2);
-  for (const was of [older, ...[-1, 1.5, 1e9, "2", null].map((n) => ({ ...older, left: n }))]) {
+  const [{ left, frozen, ...older }] = file.bodies;
+  assert.deepEqual([left, frozen], [2, 1]);
+  for (const was of [older, ...[-1, 1.5, 1e9, "2", null].map((n) => ({ ...older, left: n, frozen: n }))]) {
     const back = await readCopy(new Blob([JSON.stringify({ ...file, bodies: [was] })]));
-    assert.deepEqual([back!.bodies.length, "left" in back!.bodies[0].kept], [1, false]);
+    assert.deepEqual([back!.bodies.length, "left" in back!.bodies[0].kept, "frozen" in back!.bodies[0].kept], [1, false, false]);
   }
+});
+
+test("the coach's answer to which way they were hitting comes back, and can still be changed", async () => {
+  const asked = bodyFrom(0), told = withWay(asked, "left");
+  assert.ok(asksWay(asked) && !asksWay(body));
+  const back = await readCopy(new Blob([await writeCopy(store, [], [{ ...check, kept: { ...check.kept, body: told } }])]));
+  const kept = back!.bodies[0].kept.body;
+  assert.deepEqual(plain(kept), plain(told));
+  assert.deepEqual(plain(withWay(kept, "neither")), plain(withWay(asked, "neither")));
 });
 
 test("a body check that has been changed can't break the page or put anything but numbers on it", async () => {
@@ -111,11 +123,16 @@ test("a body check that has been changed can't break the page or put anything bu
   for (const bad of [null, 7, { ...good, id: "nobody1" }, { ...good, side: "reply" }, { ...good, frame: btoa("<svg onload=x>") }, { ...good, body: null }, { ...good, body: { ...good.body, aspect: 0 } }, { ...good, body: { ...good.body, summary: "x" } }]) {
     assert.deepEqual(await read(bad), []);
   }
-  const [odd] = await read({ ...good, body: { ...good.body, swings: [{ t: "now" }, null], summary: [{ id: "lean", middle: "<b>", values: [1, "2", null], why: "constructor" }, { id: "speed", middle: 90 }], shown: { t: 1, points: [{ x: 0, y: 0, v: 1 }] } } });
+  const [odd] = await read({ ...good, body: { ...good.body, swings: [{ t: "now" }, null], summary: [{ id: "bodyLean", middle: "<b>", values: [1, "2", null], why: "constructor" }, { id: "speed", middle: 90 }], shown: { t: 1, points: [{ x: 0, y: 0, v: 1 }] }, view: { turn: "<b>", arm: "near" }, told: "up" } });
   assert.deepEqual(odd.kept.body.swings, []);
   assert.equal(odd.kept.body.shown, null);
+  assert.ok(!("view" in odd.kept.body) && !("told" in odd.kept.body));
+  // A picture with one of its points spoilt is left out whole, so no point is taken for its neighbour.
+  const shown = good.body.shown, spoilt = shown.motion.map((m: { points: object[] }, i: number) => (i ? m : { ...m, points: [{ x: "0", y: 0, v: 1 }, ...m.points.slice(1)] }));
+  const [less] = await read({ ...good, body: { ...good.body, shown: { ...shown, motion: spoilt } } });
+  assert.equal(less.kept.body.shown!.motion!.length, shown.motion.length - 1);
   assert.deepEqual(odd.kept.body.summary.map((s) => s.id), METRICS.map((m) => m.id));
-  assert.deepEqual(odd.kept.body.summary.find((s) => s.id === "lean"), { id: "lean", read: 0, of: 0, middle: null, spread: null, why: null, values: [1] });
+  assert.deepEqual(odd.kept.body.summary.find((s) => s.id === "bodyLean"), { id: "bodyLean", read: 0, of: 0, middle: null, spread: null, why: null, values: [1] });
 });
 
 test("a copy saved before body checks existed still opens", async () => {

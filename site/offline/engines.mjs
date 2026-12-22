@@ -66,6 +66,12 @@ export async function chrome(port) {
             return result.value;
           },
           close: () => ask("Target.closeTarget", { targetId }),
+          /** What Chromium has against putting this page on a Home Screen. */
+          async against() {
+            const { errors } = await ask("Page.getAppManifest", {}, sessionId);
+            const { installabilityErrors } = await ask("Page.getInstallabilityErrors", {}, sessionId);
+            return [...errors.map((e) => e.message), ...installabilityErrors.map((e) => e.errorId).filter((e) => e !== "in-incognito")]; // each phone here is a private window
+          },
         };
       };
       return { tab, close: () => ask("Target.disposeBrowserContext", { browserContextId }) };

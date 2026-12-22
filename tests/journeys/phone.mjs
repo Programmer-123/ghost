@@ -78,7 +78,7 @@ export async function phone(browser, engine, base, { who, small = false, saved =
             return Boolean(at?.width && at.top >= 0 && at.bottom <= innerHeight && at.left >= 0 && at.right <= innerWidth);
           };
           const over = document.querySelector("[role=dialog], dialog[open]");
-          if (over) return [...over.querySelectorAll("button")].some((b) => /^Close/.test(b.getAttribute("aria-label") ?? ""));
+          if (over) return [...over.querySelectorAll("button")].some((b) => /^Close/.test(b.getAttribute("aria-label") ?? "") || (b.textContent === "Stop" && b.getBoundingClientRect().bottom <= innerHeight)); // a drill that's running is left by its Stop
           const page = document.querySelector("a.mark"); // the terms and the rest, which are plain pages
           return page ? there(page) : there(document.querySelector("header .site-brand")) && there(document.querySelector("header button[aria-label=Menu]"));
         })(),

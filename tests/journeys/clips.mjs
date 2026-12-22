@@ -64,20 +64,23 @@ export async function clips(root, engine) {
   const dir = path.join(root, "out/journeys/clips");
   await mkdir(dir, { recursive: true });
   const [ext, how] = CODEC[engine];
-  const make = async (name, hits, seconds, picture) => {
+  const make = async (name, hits, seconds, picture, change = []) => {
     const file = path.join(dir, `${name}.${ext}`);
     if (await stat(file).catch(() => null)) return file;
     const sound = path.join(dir, `${name}-${engine}.wav`);
     await writeFile(sound, room(hits, seconds));
     const part = path.join(dir, `making-${process.pid}-${name}.${ext}`);
-    await run([...picture, "-i", sound, "-t", String(seconds), ...how, part]);
+    await run([...picture, "-i", sound, "-t", String(seconds), ...change, ...how, part]);
     await rename(part, file);
     return file;
   };
   const [film, body] = await Promise.all([
     make("three-balls", [1.5, 5.4, 9.5], 12, ["-f", "lavfi", "-i", "testsrc=size=320x240:rate=30"]),
-    // One hit and few frames, because the tracker takes seconds a frame without a graphics chip.
-    make("one-swing", [1.5], 3, ["-loop", "1", "-framerate", "10", "-i", path.join(root, "public/coach/example-swing.jpg")]),
+    // One hit and few frames, because the tracker takes seconds a frame without a graphics chip. 15 a second is the fewest
+    // the body check reads: with fewer, no picture may be near enough to the hit. The hit is early because the second before
+    // each one is read too, and here most of that second is before the video starts.
+    // It drifts by two dots a picture, because a hit whose pictures are all the same one is left out.
+    make("early-swing-moving", [0.6], 2, ["-loop", "1", "-framerate", "15", "-i", path.join(root, "public/coach/example-swing.jpg")], ["-vf", "crop=iw-90:ih:2*n:0"]),
   ]);
   return { film, body };
 }

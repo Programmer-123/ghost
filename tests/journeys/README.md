@@ -24,10 +24,12 @@ It ends with 0 when all of it passed. A journey that fails says which words it w
 | old links | Every kind of link, every saved player and a half-done count from 22 Dec 2026 still open, with the same numbers |
 | a copy | A saved copy from 22 Dec 2026 comes back on a new phone |
 | team | One link, two players on their own phones, both counts on the captain's list once, the re-test after 15 days |
+| own shot | A player with no coach picks a shot, counts it, brings it back on a new phone for the re-test, and a coach takes them on |
 | a shared phone | Two people on one phone, and one name taken off it completely |
 | film | Three balls found by their sound in a video, marked, and kept as a count |
 | body check | The swing is found, its picture isn't black, and the body was read |
 | film check | A player's video is read on the filming page, and the one thing to change is said. In Chrome it's stopped part way, and the page is ready for another |
+| ghosting | A coach sets a movement drill and sends it; the player's phone calls it, rests, slows down, pauses, stops and goes quiet |
 | the way back | The name goes to the front page from every screen, the menu goes everywhere else, and neither loses a half filled form or a player's plan |
 | pages | Every page opens at two widths, and nothing the front page links to is missing |
 | address | The page says what it may load, its scripts are there, and a script that has gone answers "gone" |
