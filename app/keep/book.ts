@@ -1,9 +1,10 @@
 // What is saved for a coach, and how what this device has and what another device saved are put together. Both sides
 // are set against the last version this device saw, so a count added here and a cue reworded there both stay.
 //
-// The rules: a field only one side changed is that side's. Counts, and any other list, keep what either side added. A
-// player removed on one device is removed on all of them, whatever another had to say about them. When both changed the
-// same words, this device's stay.
+// The rules: a field only one side changed is that side's. Counts, and any other list, keep what either side added. When
+// both changed the same words, this device's stay. A player removed on one device is removed on all of them, whatever
+// another had to say about them; but only when the page wrote down that they were removed (`gone`). A player who is just
+// missing, because the browser cleared itself or two screens saved at once, comes back.
 //
 // It works on plans as they were stored, not as this page reads them, so a tab left open from before a new kind of field
 // existed can't lose it for everybody. No React and no browser, so book.test.ts can run it.
@@ -13,8 +14,8 @@ import { LIMITS, readPlan, type Plan } from "../coach/plan";
 export type Raw = Record<string, unknown>;
 /** `pics` has a picture's name for every one that is kept: "s:<plan>:<slot>" a swing picture, "b:<plan>:<side>" a body check. */
 export type Pics = Record<string, string>;
-export type Book = { coach: string; plans: Raw[]; teams: Raw[]; pics: Pics };
-export const EMPTY_BOOK: Book = { coach: "", plans: [], teams: [], pics: {} };
+export type Book = { coach: string; plans: Raw[]; teams: Raw[]; /** The ids of plans and teams that were removed. */ gone: string[]; pics: Pics };
+export const EMPTY_BOOK: Book = { coach: "", plans: [], teams: [], gone: [], pics: {} };
 
 /** Goes up when an older page would do harm by writing. It then says to load the page again. */
 export const BOOK_VERSION = 1;
@@ -38,15 +39,21 @@ const rows = (v: unknown): Raw[] => (Array.isArray(v) ? v.filter((p): p is Raw =
 const once = (all: Raw[]) => all.filter((p, i) => all.findIndex((o) => o.id === p.id) === i);
 const texts = (v: unknown): Pics => Object.fromEntries(Object.entries(v && typeof v === "object" ? v : {}).filter((e): e is [string, string] => typeof e[1] === "string" && /^[\w-]{22}$/.test(e[1])));
 
+/** Whoever is there hasn't gone, so bringing somebody back takes them off the list. */
+function removed(v: unknown, plans: Raw[], teams: Raw[]): string[] {
+  const here = new Set([...plans, ...teams].map((p) => p.id));
+  return [...new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string" && !here.has(x)))].slice(-LIMITS.gone);
+}
+
 /** A book as it came out of its lock, or null when it can't be one. */
 export function readBoxed(v: unknown): Boxed | null {
   const o = v as Raw | null;
   if (!o || typeof o !== "object" || typeof o.v !== "number" || typeof o.n !== "number") return null;
-  return { v: o.v, n: o.n, coach: typeof o.coach === "string" ? o.coach : "", plans: once(rows(o.plans)), teams: once(rows(o.teams)), pics: texts(o.pics) };
+  const [plans, teams] = [once(rows(o.plans)), once(rows(o.teams))];
+  return { v: o.v, n: o.n, coach: typeof o.coach === "string" ? o.coach : "", plans, teams, gone: removed(o.gone, plans, teams), pics: texts(o.pics) };
 }
 
-/** What this browser has, without the made-up players. Null when it has nothing stored at all, which is not the same as
- *  a coach who removed everybody. */
+/** What this browser has, without the made-up players. Null when it has nothing stored at all. */
 export function readLocal(raw: string | null): Omit<Book, "pics"> | null {
   let v: unknown;
   try {
@@ -56,7 +63,9 @@ export function readLocal(raw: string | null): Omit<Book, "pics"> | null {
   }
   if (!v || typeof v !== "object") return null;
   const o = v as Raw;
-  return { coach: typeof o.coach === "string" ? o.coach : "", plans: once(rows(o.plans)).filter((p) => p.sample !== true && readPlan(p)), teams: once(rows(o.teams)).filter((p) => readPlan(p)) };
+  const plans = once(rows(o.plans)).filter((p) => p.sample !== true && readPlan(p));
+  const teams = once(rows(o.teams)).filter((p) => readPlan(p));
+  return { coach: typeof o.coach === "string" ? o.coach : "", plans, teams, gone: removed(o.gone, plans, teams) };
 }
 
 /** What this browser stores, with the book's players in it. The set being tapped stays, and so do the made-up players
@@ -69,8 +78,9 @@ export function writeLocal(raw: string | null, book: Book): string {
   const open = was.open as Raw | null | undefined;
   const samples = book.plans.length + book.teams.length ? [] : rows(was.plans).filter((p) => p.sample === true);
   const plans = [...book.plans, ...samples];
-  const { teams: _, ...rest } = was;
-  return JSON.stringify({ ...rest, coach: book.coach, plans, open: open && plans.some((p) => p.id === open.id) ? open : null, ...(book.teams.length ? { teams: book.teams } : {}) });
+  const next: Raw = { ...was, coach: book.coach, plans, open: open && plans.some((p) => p.id === open.id) ? open : null, teams: book.teams, gone: book.gone };
+  for (const k of ["teams", "gone"]) if (!(next[k] as unknown[]).length) delete next[k];
+  return JSON.stringify(next);
 }
 
 /** Two lists set against the one they both came from: what either added is there, and what either took out isn't. */
@@ -102,19 +112,20 @@ function plan(base: Raw, mine: Raw, theirs: Raw, wrote: readonly string[]): Raw 
 
 const lastCount = (p: Raw) => Math.max(0, ...(Array.isArray(p.counts) ? p.counts : []).map((c) => Number((c as Raw | null)?.at) || 0));
 
-function plans(base: Raw[] | null, mine: Raw[], theirs: Raw[], wrote: readonly string[]): Raw[] {
+/** The same player in two books that have never met: every count of both, the rest from whichever has the newest count. */
+function meet(mine: Raw, theirs: Raw): Raw {
+  const [one, two] = lastCount(mine) > lastCount(theirs) ? [mine, theirs] : [theirs, mine];
+  return Object.fromEntries([...new Set([...Object.keys(one), ...Object.keys(two)])].map((k) => [k, Array.isArray(one[k]) && Array.isArray(two[k]) ? lists([], one[k], two[k]) : (one[k] ?? two[k])]));
+}
+
+function plans(base: Raw[], mine: Raw[], theirs: Raw[], gone: Set<string>, wrote: readonly string[]): Raw[] {
   const by = (l: Raw[]) => new Map(l.map((p) => [p.id, p]));
-  const [was, here, there] = [by(base ?? []), by(mine), by(theirs)];
-  const kept = theirs.flatMap((t) => {
+  const [was, here, there] = [by(base), by(mine), by(theirs)];
+  const all = theirs.map((t) => {
     const [b, m] = [was.get(t.id), here.get(t.id)];
-    if (b && !m) return []; // removed here
-    if (!m) return [t];
-    if (b) return [plan(b, m, t, wrote)];
-    // Never seen together before: every count of both, and the rest from whichever has the newest count.
-    const [one, two] = lastCount(m) > lastCount(t) ? [m, t] : [t, m];
-    return [Object.fromEntries([...new Set([...Object.keys(one), ...Object.keys(two)])].map((k) => [k, Array.isArray(one[k]) && Array.isArray(two[k]) ? lists([], one[k], two[k]) : (one[k] ?? two[k])]))];
+    return !m ? t : b ? plan(b, m, t, wrote) : meet(m, t);
   });
-  return [...kept, ...mine.filter((m) => !there.has(m.id) && !was.has(m.id))].slice(-LIMITS.players);
+  return [...all, ...mine.filter((m) => !there.has(m.id))].filter((p) => !gone.has(p.id as string));
 }
 
 /** A picture's plan, from its name in `pics`. */
@@ -122,11 +133,14 @@ export const planOfPic = (key: string) => key.split(":")[1];
 
 /**
  * This device's players and another's, as one. `base` is the last version this device saw, or null when it hasn't seen
- * one, and then nothing is taken away. `touched` are the pictures changed here since: `mine.pics` has their new names,
+ * one, and then nothing is taken away but what either has written down as gone. `touched` are the pictures changed here since: `mine.pics` has their new names,
  * and those that were dropped aren't in it.
  */
 export function together(base: Book | null, mine: Book, theirs: Book, { wrote = FIELDS, touched = [] }: { wrote?: readonly string[]; touched?: readonly string[] } = {}): Book {
-  const all = { plans: plans(base?.plans ?? null, mine.plans, theirs.plans, wrote), teams: plans(base?.teams ?? null, mine.teams, theirs.teams, wrote).slice(-LIMITS.teams) };
+  const was = base ?? EMPTY_BOOK;
+  const gone = (lists(was.gone, mine.gone, theirs.gone) as string[]).slice(-LIMITS.gone);
+  const out = new Set(gone);
+  const all = plans(was.plans, mine.plans, theirs.plans, out, wrote).slice(-LIMITS.players);
   const pics = base ? { ...theirs.pics } : { ...mine.pics, ...theirs.pics };
   if (base) {
     for (const k of touched) {
@@ -134,12 +148,22 @@ export function together(base: Book | null, mine: Book, theirs: Book, { wrote = 
       else delete pics[k];
     }
   }
-  const here = new Set(all.plans.map((p) => p.id));
+  const here = new Set(all.map((p) => p.id));
   return {
     coach: base ? (mine.coach !== base.coach ? mine.coach : theirs.coach) : theirs.coach || mine.coach,
-    ...all,
+    plans: all,
+    teams: plans(was.teams, mine.teams, theirs.teams, out, wrote).slice(-LIMITS.teams),
+    gone,
     pics: Object.fromEntries(Object.entries(pics).filter(([k]) => here.has(planOfPic(k))).sort(([a], [b]) => (a < b ? -1 : 1))),
   };
 }
 
-export const sameBook = (a: Book, b: Book) => same([a.coach, a.plans, a.teams, a.pics], [b.coach, b.plans, b.teams, b.pics]);
+/** What the browser has with an earlier day's book added to it. Nothing that is there now is taken away or reworded. */
+export function broughtBack(now: Omit<Book, "pics">, then: Book): Omit<Book, "pics"> {
+  const add = (l: Raw[], old: Raw[]) => [...l.map((p) => ({ ...p, counts: lists([], (p.counts ?? []) as unknown[], ((old.find((o) => o.id === p.id)?.counts as unknown[]) ?? [])) })), ...old.filter((o) => !l.some((p) => p.id === o.id))];
+  const [plans, teams] = [add(now.plans, then.plans), add(now.teams, then.teams)];
+  return { coach: now.coach || then.coach, plans, teams, gone: removed(now.gone, plans, teams) };
+}
+
+export const sameBook = (a: Omit<Book, "pics">, b: Omit<Book, "pics">) => same([a.coach, a.plans, a.teams, a.gone], [b.coach, b.plans, b.teams, b.gone]);
+export const samePics = (a: Pics, b: Pics) => same(a, b);

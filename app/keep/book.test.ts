@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseStore, stamp, type Plan } from "../coach/plan";
 import { samplePlans } from "../coach/sample";
-import { EMPTY_BOOK, FIELDS, readBoxed, readLocal, sameBook, stable, together, writeLocal, type Book, type Raw } from "./book";
+import { EMPTY_BOOK, FIELDS, broughtBack, readBoxed, readLocal, sameBook, stable, together, writeLocal, type Book, type Raw } from "./book";
 
 const NOW = stamp(1_797_000_000_000);
 const [maya, theo, priya] = samplePlans(NOW, "Sam").map((p, i) => ({ ...p, sample: undefined, player: ["Maya", "Theo", "Priya"][i] ?? p.player })) as Plan[];
@@ -32,9 +32,30 @@ test("a count taken out on one device goes, even when the other added one", () =
 });
 
 test("a player removed on one device goes from both, whatever the other did", () => {
-  assert.deepEqual(names(together(base, book([theo]), book([plus(maya, count(1)), theo]))), ["Theo"]);
-  assert.deepEqual(names(together(base, book([plus(maya, count(1)), theo]), book([theo]))), ["Theo"]);
-  assert.deepEqual(names(together(base, book([]), base)), []);
+  const less = book([theo], { gone: [maya.id] });
+  assert.deepEqual(names(together(base, less, book([plus(maya, count(1)), theo]))), ["Theo"]);
+  assert.deepEqual(names(together(base, book([plus(maya, count(1)), theo]), less)), ["Theo"]);
+  assert.deepEqual(names(together(null, book([maya, priya]), less)).sort(), ["Priya", "Theo"]); // a phone signing in
+});
+
+test("a player who is only missing, with nothing to say they were removed, comes back", () => {
+  assert.deepEqual(names(together(base, book([]), base)), ["Maya", "Theo"]);
+  assert.deepEqual(names(together(base, base, book([theo]))), ["Theo", "Maya"]);
+});
+
+test("a removed player who is added back stays", () => {
+  const was = book([theo], { gone: [maya.id] });
+  const back = readLocal(JSON.stringify({ coach: "Sam", plans: [theo, maya], gone: [maya.id] }))!;
+  assert.deepEqual(back.gone, []);
+  const got = together(was, { ...back, pics: {} }, was);
+  assert.deepEqual([names(got), got.gone], [["Theo", "Maya"], []]);
+});
+
+test("an earlier day adds what has gone since, and changes nothing that is here", () => {
+  const now = { coach: "Sam", plans: [raw({ ...theo, cue: "Now" })], teams: [], gone: [maya.id] };
+  const got = broughtBack(now, book([maya, plus({ ...theo, cue: "Then" }, count(1))]));
+  assert.deepEqual([got.plans.map((p) => [p.player, p.cue]), got.gone], [[["Theo", "Now"], ["Maya", maya.cue]], []]);
+  assert.equal((got.plans[0].counts as unknown[]).length, theo.counts.length + 1);
 });
 
 test("a player added on each device: both there", () => {
@@ -87,7 +108,7 @@ test("teams are put together the same way", () => {
   const was = book([], { teams: [raw(team)] });
   const got = together(was, book([], { teams: [raw({ ...team, team: { id: "team0001", name: "Seconds" } })] }), book([], { teams: [raw({ ...team, cue: "New cue" })] }));
   assert.deepEqual([(got.teams[0].team as Raw).name, got.teams[0].cue], ["Seconds", "New cue"]);
-  assert.deepEqual(together(was, book([]), was).teams, []);
+  assert.deepEqual(together(was, book([], { gone: ["team0001"] }), was).teams, []);
 });
 
 test("pictures: changed here wins, dropped here goes, new there comes, and a removed player's go with them", () => {
@@ -98,7 +119,7 @@ test("pictures: changed here wins, dropped here goes, new there comes, and a rem
   // This device changed Maya's before and dropped her after. It hasn't fetched Theo's yet, which isn't dropping it.
   const mine = book([maya, theo], { pics: { [key(maya, "before")]: p("m") } });
   assert.deepEqual(together(was, mine, theirs, { touched: [key(maya, "before"), key(maya, "after")] }).pics, { [key(maya, "before")]: p("m"), [key(theo, "after")]: p("d"), [key(theo, "before")]: p("c") });
-  assert.deepEqual(Object.keys(together(was, book([theo]), theirs).pics), [key(theo, "after"), key(theo, "before")]);
+  assert.deepEqual(Object.keys(together(was, book([theo], { gone: [maya.id] }), theirs).pics), [key(theo, "after"), key(theo, "before")]);
 });
 
 test("putting together again changes nothing", () => {
@@ -124,13 +145,13 @@ test("the browser's own store: made-up players never leave it, and the set being
   assert.equal(JSON.parse(writeLocal(tapping, book([theo]))).open, null);
   assert.equal(readLocal(null), null);
   assert.equal(readLocal("not json"), null);
-  assert.deepEqual(readLocal('{"coach":"","plans":[],"open":null}'), { coach: "", plans: [], teams: [] });
+  assert.deepEqual(readLocal('{"coach":"","plans":[],"open":null}'), { coach: "", plans: [], teams: [], gone: [] });
 });
 
 test("a book is checked as it comes out of its lock", () => {
   assert.equal(readBoxed(null), null);
   assert.equal(readBoxed({ plans: [] }), null);
-  assert.deepEqual(readBoxed({ v: 1, n: 3, coach: 5, plans: [{ id: "a" }, { id: "a" }, 7, null], pics: { x: "no", y: "p".repeat(22) } }), { v: 1, n: 3, coach: "", plans: [{ id: "a" }], teams: [], pics: { y: "p".repeat(22) } });
+  assert.deepEqual(readBoxed({ v: 1, n: 3, coach: 5, plans: [{ id: "a" }, { id: "a" }, 7, null], pics: { x: "no", y: "p".repeat(22) } }), { v: 1, n: 3, coach: "", plans: [{ id: "a" }], teams: [], gone: [], pics: { y: "p".repeat(22) } });
 });
 
 test("a thousand devices' worth of random changes: every device ends up the same", () => {
@@ -142,13 +163,14 @@ test("a thousand devices' worth of random changes: every device ends up the same
     for (let step = 0; step < 12; step += 1) {
       const d = devices[r(3)];
       const plans = d.mine.plans.map((p) => ({ ...p }));
+      const gone = [...d.mine.gone];
       const p = plans[r(Math.max(1, plans.length))];
       const what = r(6);
       if (what === 0) plans.push(raw({ ...priya, id: `new${round}x${step}`, player: `P${step}` }));
-      else if (what === 1 && p) plans.splice(plans.indexOf(p), 1);
+      else if (what === 1 && p) gone.push(plans.splice(plans.indexOf(p), 1)[0].id as string);
       else if (what === 2 && p) p.counts = [...(p.counts as unknown[]), count(step)];
       else if (what === 3 && p) p.cue = `cue ${step}`;
-      d.mine = { ...d.mine, plans };
+      d.mine = { ...d.mine, plans, gone };
       if (r(2)) {
         server = d.mine = together(d.base, d.mine, server);
         d.base = server;
