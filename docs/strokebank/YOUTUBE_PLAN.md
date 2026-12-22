@@ -67,7 +67,17 @@ anything built on it can be found and taken out. This replaces every "research o
 
 9. `strokebank.cloudsync`: the Claude steps (4, 5, 7, 8 and the checking in 3) need only the text files and the stills,
    so they run in the cloud. `pack` on the Mac makes small checked parts, most needed first; `unpack` in the cloud
-   checks them and joins the answers of both machines. Search, download and pose stay on the Mac.
+   checks them and joins the answers of both machines. The full captions and the professional labels come too. Search,
+   download and pose stay on the Mac.
+
+10. `strokebank.insidepairs`: the fault and the fix inside one clip ("not like this, like this" in ten seconds). Claude
+    says still by still which neutral description the body matches. It counts only when it is one person, not two bodies
+    in one picture, and both descriptions are seen. The control uses another video's stills. Rows are `inside-pair-v1`.
+
+What the first blind check said (22 Dec, 347 clips): four stills settle fault or fix in 41% of clips. Where they do, the
+label made with the caption in view was right 81% of the time (45% with the wrong stills, which is chance). "Fix" labels
+held in 61 of 65, "fault" labels in 50 of 72: coaches often talk about a mistake while showing the right movement. So
+`cueset` rows now carry `body_shows` (the stills' answer where it is clear, else the label) and `body_shows_weight`.
 
 Being polite to YouTube (22 Dec): overnight on 21 Dec, with two jobs at once, YouTube asked the Mac to prove it is not
 a bot, and dropped connections left good videos marked as having no captions. Now only one job talks to YouTube at a
