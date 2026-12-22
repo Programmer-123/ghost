@@ -18,6 +18,7 @@ export type Copied = { store: Store; stills: Owned[]; bodies: OwnedBody[] };
 const MOST_BYTES = 300_000_000;
 const MOST_SIDE = 4096;
 const MOST_POINTS = 5000;
+const MOST_LEFT = 200;
 
 async function toText(image: Blob): Promise<string> {
   const bytes = new Uint8Array(await image.arrayBuffer());
@@ -29,7 +30,7 @@ async function toText(image: Blob): Promise<string> {
 /** The file's text. Made-up players are left out. */
 export async function writeCopy(store: Store, stills: readonly Owned[], checks: readonly OwnedBody[] = []): Promise<string> {
   const pictures = await Promise.all(stills.map(async ({ id, slot, still }) => ({ id, slot, ...still, image: await toText(still.image) })));
-  const bodies = await Promise.all(checks.map(async ({ id, side, kept }) => ({ id, side, body: kept.body, frame: await toText(kept.frame) })));
+  const bodies = await Promise.all(checks.map(async ({ id, side, kept }) => ({ id, side, body: kept.body, frame: await toText(kept.frame), left: kept.left })));
   return JSON.stringify({ ghost: "players", coach: store.coach, plans: store.plans.filter((p) => !p.sample), ...(store.teams ? { teams: store.teams } : {}), pictures, ...(bodies.length ? { bodies } : {}) });
 }
 
@@ -69,7 +70,9 @@ function readPicture(v: unknown): Owned[] {
 function readCheck(v: unknown): OwnedBody[] {
   const o = (v ?? {}) as Record<string, unknown>;
   const [body, frame] = [readBody(o.body), readJpeg(o.frame)];
-  return typeof o.id === "string" && (o.side === "before" || o.side === "after") && body && frame ? [{ id: o.id, side: o.side, kept: { body, frame } }] : [];
+  // How many swings were left out. Not in a copy made before that was counted, and then nothing is said about it.
+  const left = Number.isInteger(o.left) && number(o.left) >= 0 && number(o.left) <= MOST_LEFT ? { left: number(o.left) } : {};
+  return typeof o.id === "string" && (o.side === "before" || o.side === "after") && body && frame ? [{ id: o.id, side: o.side, kept: { body, frame, ...left } }] : [];
 }
 
 /** What is in a copy, or null when the file isn't one. */

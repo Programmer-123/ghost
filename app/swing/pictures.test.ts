@@ -103,3 +103,22 @@ test("reading fewer hits than were heard spreads them through the clip", () => {
   assert.deepEqual(spread(hits, 1), [5000]);
   assert.deepEqual(spread([], 3), []);
 });
+
+test("a hand that is level with the hips until the hit: the pictures after it are read before the swing's direction is settled", () => {
+  // From a real swing (aryan's, 58.6 s): every unread picture was filled in with a hand level with the hips too, so
+  // nothing seemed to move, the direction looked settled at "none", and the lean was lost with it.
+  for (const way of [1, -1]) {
+    const at = (k: number): Look => {
+      const to = ((k + 0.5) * 1000) / 60 - 2000, p = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, v: 0.99 }));
+      const put = (i: number, x: number, y: number) => { p[i] = { x, y, v: 0.99 }; };
+      put(LM.lShoulder, 0.51, 0.35); put(LM.rShoulder, 0.51, 0.35); put(LM.lHip, 0.5, 0.55); put(LM.rHip, 0.5, 0.55);
+      put(LM.lKnee, 0.53, 0.7); put(LM.rKnee, 0.48, 0.72); put(LM.lAnkle, 0.54, 0.9); put(LM.rAnkle, 0.45, 0.9);
+      put(LM.rElbow, 0.5, 0.45); put(LM.rWrist, 0.5 + way * Math.max(0, to - 10) / 500, 0.55);
+      return { p, w: p.map((a) => [a.x - 0.5, a.y - 0.55, 0]) };
+    };
+    const c: Clip = { hand: "right", hits: [2000], at, fps: 60, aspect: 16 / 9, seconds: 4 };
+    const all = readAll(c).plan.poses(), few = readAll(c, "right").plan.poses();
+    assert.equal(bodyOf(all, c.hits, "right", c.aspect, 60, false, 0).swings[0].forward, way);
+    assert.deepEqual(numbers(c, few), numbers(c, all));
+  }
+});
