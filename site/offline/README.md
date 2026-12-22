@@ -25,6 +25,8 @@ A phone with no signal can't hear about the switch until it has one. Nothing can
 
 **A page left open changes by itself, but only when nothing is lost.** It waits while there's a count, a form, a video or a chosen file on the screen, or something the browser refused to save. Anything else that would be lost says so with `data-only-here`, as a live practice and its result do. It changes when someone comes back to the page or moves to another screen, once for each release.
 
+**A new worker waits five seconds before it takes over.** The worker itself hardly ever changes. When it does, Safari's engine loses whatever a page asks for in the instant one replaces the other: the page hangs, or is left tied to a worker that no longer answers. A new one is found just after a page opens, or just as a page left open changes by itself, so it lets that finish first. If every page is closed before then, it takes over at once.
+
 **A saved thing the browser refused is marked.** `noteKept` (`app/ghost/saving.ts`) puts `data-unsaved` on `<html>` while there is one, because the page then holds the only copy. Anything new that saves should call it.
 
 What is never answered from the phone: `/api/`, `/pay/`, `/order/`, `/move/`, `release.json` and `sw.js`. What isn't kept ahead of time: the body tracker (45 MB), the pictures a chat shows for a link, and licences. The build stops if the rest goes over 2 MB, because every phone downloads it on its first visit.

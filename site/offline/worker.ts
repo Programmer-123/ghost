@@ -27,6 +27,10 @@ declare const self: {
 
 /** How long an open waits for the network before the kept copy is shown. The newer one goes on arriving behind it. */
 const WAIT_MS = 3000;
+/** How long a new worker waits before it takes over from the last one. Safari's engine loses whatever is asked for in the
+ *  instant one replaces the other: the page hangs, or is left with a worker that no longer answers. A new one is only ever
+ *  found by a page that has just opened, or is about to change itself for a newer release, so it lets that finish first. */
+const SETTLE_MS = 5000;
 /** Old releases left on the phone, for a tab that was opened under one and still has parts to fetch. */
 const LEAVE = 5;
 
@@ -193,7 +197,8 @@ async function trackerFile(request: Request): Promise<Response> {
   return fetch(request);
 }
 
-self.addEventListener("install", (e) => e.waitUntil(keep().then(() => self.skipWaiting())));
+// The wait isn't part of installing. So if every page is closed first, the new one is ready and takes over then.
+self.addEventListener("install", (e) => e.waitUntil(keep().then(() => void setTimeout(() => void self.skipWaiting(), SETTLE_MS))));
 self.addEventListener("activate", (e) =>
   e.waitUntil(
     (async () => {

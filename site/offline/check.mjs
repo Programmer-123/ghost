@@ -317,20 +317,39 @@ const CHECKS = {
     assert.deepEqual(await keptNow(tab), [C.id, A.id]);
   },
 
-  async "a new worker taking over while a page is opening never holds it up"(phone, s) {
+  async "a new worker lets a page finish opening before it takes over"(phone, s) {
     const tab = await ready(phone, s, "#/players");
-    for (const pause of [0, 5, 10, 20, 40, 80]) {
-      const dir = path.join(s.dir, `worker-${pause}`);
-      await cp(A.dir, dir, { recursive: true });
-      await writeFile(path.join(dir, "sw.js"), `${await readFile(path.join(A.dir, "sw.js"), "utf8")}\n// ${pause}`);
-      s.from = { dir, id: A.id };
-      await tab.run(async () => void (await (await navigator.serviceWorker.getRegistration()).update()));
-      await wait(pause);
+    /** The release with a worker of its own, which says its number when it's asked. */
+    const next = async (r, n) => {
+      const dir = path.join(s.dir, `worker-${n}`);
+      await cp(r.dir, dir, { recursive: true });
+      await writeFile(path.join(dir, "sw.js"), `${await readFile(path.join(r.dir, "sw.js"), "utf8")}\naddEventListener("message",(e)=>e.data==="who"&&e.source.postMessage({who:${n}}));`);
+      s.from = { dir, id: r.id };
+      s.asked.length = 0;
+    };
+    const who = () => tab.run(() => new Promise((done) => {
+      navigator.serviceWorker.addEventListener("message", (e) => e.data?.who && done(e.data.who));
+      navigator.serviceWorker.controller.postMessage("who");
+      setTimeout(() => done(0), 300); // release A's own doesn't say
+    }));
+    for (const [n, r, change] of [
+      // Left open and looked at again: it changes by itself just as the new worker arrives, which used to be the same instant.
+      [1, B, () => away(tab)],
+      [2, C, () => tab.open(`${s.url}?afresh#/players`)],
+    ]) {
+      await next(r, n);
       const from = Date.now();
-      await tab.open(`${s.url}?${pause}#/players`);
+      await change();
+      await until("the new release", async () => (await mark(tab)) === path.basename(r.dir));
       await see(tab, "Maya");
-      assert.ok(Date.now() - from < 4000, `it took ${Date.now() - from} ms`);
+      assert.ok(Date.now() - from < 5000, `it took ${Date.now() - from} ms`);
+      await until("the new worker to be fetched", () => s.asked.includes("/sw.js"));
+      await wait(1000);
+      assert.equal(await who(), n - 1, "the old one still answers");
+      await until("the new worker", async () => (await who()) === n);
     }
+    await tab.open(`${s.url}?again#/players`);
+    await see(tab, "Maya");
   },
 
   async "a release never interrupts a count, and takes over after it"(phone, s) {

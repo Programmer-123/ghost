@@ -63,13 +63,25 @@ async function hold() {
 async function look() {
   if (document.visibilityState !== "visible" || performance.now() - askedAt < ASK_EVERY_MS) return;
   askedAt = performance.now();
-  if (workers?.controller) {
-    workers.controller.postMessage({ regroove: "look" } satisfies Ask);
-    void workers.getRegistration().then((r) => r?.update()).catch(() => {});
+  // Not the page's own controller: in Safari's engine that can be a worker that has been replaced and says nothing more.
+  const here = await workers?.getRegistration().catch(() => undefined);
+  if (here?.active) {
+    here.active.postMessage({ regroove: "look" } satisfies Ask);
+    void here.update().catch(() => {});
     return;
   }
   const release = (await (await fetch(new URL("release.json", document.baseURI), { cache: "no-store" })).json()) as Release | Off;
   ready(release.on ? release.id : "off");
+}
+
+let tries = 3;
+/** Starts the worker, or finds it there already. A signal can die while it's being fetched. And when the off switch has just
+ *  been switched back, Safari's engine can answer with the old worker on its way out, and never ask for the new one. So a
+ *  moment later this looks for itself, and tries again if there's none. */
+async function begin() {
+  if (!workers || !tries--) return;
+  await workers.register(new URL("sw.js", document.baseURI), { updateViaCache: "none" }).catch(() => {});
+  setTimeout(() => void workers.getRegistration().then((r) => (r ? undefined : begin())).catch(() => {}), 5000);
 }
 
 if (document.readyState === "complete") void hold().catch(() => {});
@@ -105,7 +117,7 @@ else {
   const start = () => {
     void look().catch(() => {});
     // A second later, so a first visit on a slow line spends it on the page.
-    setTimeout(() => void workers?.register(new URL("sw.js", document.baseURI), { updateViaCache: "none" }).catch(() => {}), 1000);
+    setTimeout(() => void begin(), 1000);
   };
   if (document.readyState === "complete") start();
   else addEventListener("load", start);
