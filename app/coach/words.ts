@@ -22,7 +22,7 @@ export type Sport = (typeof SPORTS)[number];
 export function sportOf({ aim }: Pick<Plan, "aim">): Sport {
   if (aim.on === "court") return "squash";
   if (/\b(iron|driver|wedge|putt\w*|pitch|chip\w*|bunker|fairway|hybrid|golf|tee)\b/i.test(aim.shot)) return "golf";
-  if (/\b(padel|badminton|pickleball|table)\b/i.test(aim.shot)) return "other";
+  if (/\b(padel|badminton|pickleball|table|squash|racketball)\b/i.test(aim.shot)) return "other";
   if (/\b(serve|return|forehand|backhand|volley|cross-court|lob|smash|topspin|slice|tennis)\b/i.test(aim.shot)) return "tennis";
   return "other";
 }
@@ -39,7 +39,7 @@ export function tapeWords(p: Pick<Plan, "aim">): string | null {
   if (p.aim.on === "words") return null;
   const { deep } = boxOf(p.aim.shot);
   // A deep box starts where the painted line ends, so the line itself is outside it.
-  return `The box is ${floorSize(floorFor(p.aim))}, starting at the ${deep ? "back line of the service box" : "front wall"}. Mark its corners with tape or bottles. A ball on the tape is in.${deep ? " One on the painted line is out." : ""}`;
+  return `The box is ${floorSize(floorFor(p.aim))}, starting at the ${deep ? "back line of the service box" : "front wall"}. Mark its corners with tape or flat markers. A ball on the tape is in.${deep ? " One on the painted line is out." : ""}`;
 }
 
 /** What whoever is tapping is asked for each ball. */
