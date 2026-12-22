@@ -12,9 +12,9 @@ import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
-import { BONES, DRAWN, bodyOf, lineUp, shownOf, type Body } from "./body";
-import { compare, show, showBy, wordFor, type Change } from "./compare";
-import { METRICS, NEVER, WHY, metric, type Hand } from "./measure";
+import { BONES, DRAWN, bodyOf, lineUp, numberOf, shownOf, type Body } from "./body";
+import { TO_CALL, compare, show, showBy, wordFor, type Change } from "./compare";
+import { ENOUGH, METRICS, NEVER, metric, whyNot, type Hand } from "./measure";
 import { ClipError, frameAt, readClip, type Step } from "./tracker";
 import { getBody, putBody, type Kept, type Side } from "./store";
 
@@ -172,6 +172,8 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   const { body } = kept;
   const shown = shownOf(body);
+  // Too few swings for a clip's number: each swing's own is shown, and nothing is compared.
+  const few = body.swings.length < ENOUGH.swings ? body.summary.filter((s) => s.values.length && METRICS.some((m) => m.id === s.id)) : [];
   return (
     <div className="flex flex-col gap-4">
       <figure className="relative border">
@@ -199,6 +201,18 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
             </div>
           ))}
         </dl>
+      ) : few.length ? (
+        <div className="flex flex-col gap-3">
+          <dl className="flex flex-col">
+            {few.map((s) => (
+              <div key={s.id} className="flex items-baseline justify-between gap-4 border-b py-2.5 text-[15px]">
+                <dt className="text-(--soft)">{metric(s.id).name}</dt>
+                <dd className={cn(mono.value, "shrink-0")}>{s.values.map((v) => show(s.id, v)).join(" · ")}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-[14px] leading-relaxed text-(--soft)">{body.swings.length === 1 ? "One swing, as it was read." : "Each swing, as it was read."} It takes at least {ENOUGH.swings} swings for a video&apos;s number, and {TO_CALL} in each video to call a change.</p>
+        </div>
       ) : (
         <p className="text-[15px] leading-relaxed text-(--soft)">Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light.</p>
       )}
@@ -213,7 +227,9 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
   const real = changes.filter((c) => c.real);
   const quiet = changes.filter((c) => !c.real);
   const missing = METRICS.filter((m) => !changes.some((c) => c.id === m.id));
-  const single = before.byHand || after.byHand || before.swings.length < 3 || after.swings.length < 3;
+  const swings = Math.min(before.swings.length, after.swings.length);
+  // Too few readable swings to call this number either way, so it isn't said to be within their normal spread.
+  const tooFew = (c: Change) => Math.min(...[before, after].map((b) => numberOf(b, c.id)?.values.length ?? 0)) < TO_CALL;
   return (
     <section className="ghost-hud flex flex-col gap-8 p-6 sm:p-10" aria-label="What changed">
       <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-14">
@@ -231,7 +247,11 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
             </ul>
           ) : (
             <p className="text-[17px] leading-relaxed text-pretty">
-              Nothing moved by more than their swings normally vary{changes.length ? "" : ", or nothing could be read in both videos"}.
+              {swings < ENOUGH.swings || (changes.length > 0 && changes.every(tooFew))
+                ? "Too few swings to say what changed."
+                : changes.length
+                  ? "Nothing moved by more than their swings normally vary."
+                  : "No number could be read in both videos, so there's nothing to compare."}
             </p>
           )}
           {counts && (
@@ -245,21 +265,21 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
               </p>
             </div>
           )}
-          {single && <p className="text-[14px] leading-relaxed text-(--soft)">With fewer than three swings in a video there&apos;s no spread to go on, so only changes bigger than the tracker&apos;s own error are called.</p>}
+          {swings < TO_CALL && <p className="text-[14px] leading-relaxed text-(--soft)">It takes {TO_CALL} swings in each video to call a change. Before has {before.swings.length}, after has {after.swings.length}.</p>}
         </div>
       </div>
       <details className="border-t">
         <Disclosure>Every number, both videos</Disclosure>
         <div className="flex flex-col pb-2">
           {[...real.slice(3), ...quiet].map((c) => (
-            <Row key={c.id} c={c} />
+            <Row key={c.id} c={c} few={tooFew(c)} />
           ))}
           {missing.map((m) => {
-            const why = after.summary.find((s) => s.id === m.id)?.why ?? before.summary.find((s) => s.id === m.id)?.why ?? "unseen";
+            const why = numberOf(after, m.id)?.why ?? numberOf(before, m.id)?.why ?? "unseen";
             return (
               <div key={m.id} className="flex flex-col gap-1 border-b py-3 text-[15px]">
                 <span>{m.name}</span>
-                <span className="text-[13.5px] leading-relaxed text-muted-foreground">Not shown: {m.id === "ready" ? WHY[why] : `the ${partOf(m.id)} ${WHY[why]}`}.</span>
+                <span className="text-[13.5px] leading-relaxed text-muted-foreground">Not shown: {swings < ENOUGH.swings ? `it takes at least ${ENOUGH.swings} swings in each video` : whyNot(m.id, why)}.</span>
               </div>
             );
           })}
@@ -268,8 +288,6 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
     </section>
   );
 }
-
-const partOf = (id: string) => ({ knee: "front leg", elbow: "hitting arm", armAway: "hitting arm", lean: "body", ahead: "hand and front foot", ready: "hand" })[id] ?? "body";
 
 function BigChange({ c }: { c: Change }) {
   const m = metric(c.id);
@@ -288,12 +306,12 @@ function BigChange({ c }: { c: Change }) {
   );
 }
 
-function Row({ c }: { c: Change }) {
+function Row({ c, few }: { c: Change; few: boolean }) {
   return (
     <div className="flex items-baseline justify-between gap-4 border-b py-3 text-[15px]">
       <span className="flex flex-col">
         <span>{metric(c.id).name}</span>
-        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : "within their normal spread"}</span>
+        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : few ? `too few swings to call: it takes ${TO_CALL} in each video` : "within their normal spread"}</span>
       </span>
       <span className={cn(mono.value, "shrink-0 text-right")}>
         {show(c.id, c.before)} → {show(c.id, c.after)} <span className="text-muted-foreground">({showBy(c.id, c.by)})</span>
@@ -335,8 +353,8 @@ function HowItWorks() {
       <Disclosure>How this is measured</Disclosure>
       <div className="flex max-w-[68ch] flex-col gap-3 pb-4 text-[15px] leading-relaxed text-(--soft)">
         <p>Each hit is found by its sound. A body tracker made by Google runs on this phone and finds the joints in the pictures round each one. Nothing is uploaded.</p>
-        <p>A number is only read where both body parts it joins face across the camera, and it holds still either side of the hit. Each video&apos;s number is the middle of its swings, and a change is only called when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
-        <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. The hitting elbow&apos;s bend was tried and left out: the same player&apos;s swings varied too much to trust it.</p>
+        <p>A number is only read where both body parts it joins face across the camera, and it holds still either side of the hit. When the racket hand went up is only given when the pictures show it going up. Each video&apos;s number is the middle of its swings, and a change is only called with about {TO_CALL} readable swings in each video, and when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
+        <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. Three numbers were tried and left out: contact in front of the front foot, and how far the elbow is from the body, until we know how much the tracker gets wrong on them, and the hitting elbow&apos;s bend, because the same player&apos;s swings varied too much to trust it.</p>
         <p>Early version: checked on one squash player&apos;s filmed forehands and a public set of tennis players&apos; swings, not yet against a lab. Treat it as a second pair of eyes, not the final word.</p>
       </div>
     </details>

@@ -2,7 +2,7 @@
 // the one swing that sits closest to the middle, to draw. No React and no browser calls but the types, so
 // measure.test.ts can run it.
 
-import { METRICS, LM, around, metric, nearest, readSwing, summarise, type Hand, type Pose, type Spot, type Summary, type SwingRead } from "./measure";
+import { METRICS, LM, around, asShown, metric, nearest, readSwing, summarise, type Hand, type MetricId, type Pose, type Spot, type Summary, type SwingRead } from "./measure";
 
 /** The least a point's `v` may be to be drawn. A part the tracker couldn't see isn't drawn where it guessed. */
 export const DRAWN = 0.3;
@@ -95,5 +95,10 @@ export function lineUp(points: readonly Spot[], aspect: number, forward: -1 | 0 
   return p.map((s) => ({ x: ((s.x - hip.x) / torso) * flip, y: (s.y - hip.y) / torso, v: s.v }));
 }
 
+/** One of a clip's numbers as it may be shown. Undefined on a body kept before the page had it. */
+export function numberOf(b: Body, id: MetricId): Summary | undefined {
+  const s = b.summary.find((x) => x.id === id);
+  return s && asShown(s);
+}
 /** Numbers this clip can show, in the page's order. */
-export const shownOf = (b: Body) => METRICS.map((m) => b.summary.find((s) => s.id === m.id)!).filter((s) => s.middle !== null);
+export const shownOf = (b: Body) => METRICS.flatMap((m) => numberOf(b, m.id) ?? []).filter((s) => s.middle !== null);

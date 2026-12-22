@@ -1,18 +1,19 @@
 // node --import jiti/register --test app/swing/*.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DRAWN, bodyOf, lineUp } from "./body";
-import { chanceOf, compare, show } from "./compare";
-import { LM, readSwing, summarise, type Pose, type Spot, type Spot3 } from "./measure";
+import { DRAWN, bodyOf, lineUp, shownOf, type Body } from "./body";
+import { TO_CALL, chanceOf, compare, show } from "./compare";
+import { LEFT_OUT, LM, METRICS, readSwing, summarise, whyNot, type MetricId, type Pose, type Spot, type Spot3, type Summary } from "./measure";
 
 /**
  * A made-up right-hander filmed side on, hitting towards the picture's right, at 60 pictures a second. Sizes are in
- * frame heights on a square frame. `knee` is the front knee's bend; `depth` tips the front shin towards the camera.
+ * frame heights on a square frame. `knee` is the front knee's bend; `depth` tips the front shin towards the camera. The
+ * hand is up from `ready` ms before the hit to 100 ms before it. `slow` plays the whole thing that many times slower.
  */
-function player({ knee = 40, depth = 0, armOut = 50, jump = 0, t0 = 1000 } = {}): Pose[] {
+function player({ knee = 40, depth = 0, armOut = 50, jump = 0, t0 = 1000, ready = 600, slow = 1 } = {}): Pose[] {
   const poses: Pose[] = [];
   for (let k = 0; k < 120; k += 1) {
-    const t = k * (1000 / 60), s = (t - t0) / 1000; // seconds from the hit
+    const t = k * (1000 / 60), s = (t - t0) / slow / 1000; // seconds from the hit
     const p: Spot[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, v: 0.99 }));
     const w: Spot3[] = Array.from({ length: 33 }, () => [0, 0, 0]);
     const put = (i: number, x: number, y: number, z = 0) => { p[i] = { x, y, v: 0.99 }; w[i] = [x - 0.5, y - 0.5, z]; };
@@ -25,9 +26,10 @@ function player({ knee = 40, depth = 0, armOut = 50, jump = 0, t0 = 1000 } = {})
     put(LM.lAnkle, kx + shin * Math.sin(a2) * Math.cos(depth), ky + shin * Math.cos(a2), shin * Math.sin(depth) * 3);
     put(LM.rKnee, 0.45, 0.75); put(LM.rAnkle, 0.4, 0.95);
     // Arm: swinging forward through the hit, the elbow `armOut` degrees from the side of the body.
-    const swing = 2.5 * s, ang = (armOut * Math.PI) / 180;
+    const swing = 2.5 * s * 3, ang = (armOut * Math.PI) / 180;
     put(LM.rElbow, 0.5 + 0.15 * Math.sin(ang), 0.3 + 0.15 * Math.cos(ang));
-    put(LM.rWrist, 0.5 + 0.15 * Math.sin(ang) + 0.12 + swing * 0.3, 0.3 + 0.15 * Math.cos(ang) + 0.05);
+    const up = s <= -0.1 && s >= -ready / 1000 - 1e-6;
+    put(LM.rWrist, 0.5 + 0.15 * Math.sin(ang) + 0.12 + Math.max(-0.3, swing * 0.3), up ? 0.25 : 0.3 + 0.15 * Math.cos(ang) + 0.05);
     put(LM.lElbow, 0.45, 0.4); put(LM.lWrist, 0.42, 0.45);
     if (jump && Math.abs(t - t0) < 1) p[LM.lKnee] = { ...p[LM.lKnee], x: p[LM.lKnee].x + jump };
     poses.push({ t, p, w });
@@ -55,7 +57,7 @@ test("a tracker jump at the hit leaves that swing out", () => {
 });
 
 test("the elbow's distance from the body reads as the angle to the body's side", () => {
-  const r = readSwing(player({ armOut: 50 }), 1000, "right", 1)!;
+  const r = readSwing(player({ armOut: 50 }), 1000, "right", 1, [], LEFT_OUT)!;
   assert.ok(Math.abs(r.values.armAway! - 50) < 1, String(r.values.armAway));
 });
 
@@ -74,11 +76,11 @@ const later = (poses: Pose[], ms: number) => poses.map((q) => ({ ...q, t: q.t + 
 
 test("a swing is measured from its own pictures only, however near the next hit is in the list or in time", () => {
   const first = asRead(player({ t0: 1200 }), 1200);
-  const alone = readSwing(first, 1200, "right", 1)!;
+  const all = [...METRICS, ...LEFT_OUT], alone = readSwing(first, 1200, "right", 1, [1200], all)!;
   for (const gap of [1500, 3000]) {
     // The next swing, and the one before, are played twice as near the camera, so any picture of theirs changes the leg.
     const next = later(bigger(asRead(player({ t0: 1200 }), 1200), 2), gap), last = later(bigger(asRead(player({ t0: 1200 }), 1200), 2), -gap);
-    const both = readSwing([...last, ...first, ...next], 1200, "right", 1, [1200 - gap, 1200, 1200 + gap])!;
+    const both = readSwing([...last, ...first, ...next], 1200, "right", 1, [1200 - gap, 1200, 1200 + gap], all)!;
     assert.deepEqual(both, alone);
   }
   assert.ok(alone.values.ahead !== undefined);
@@ -93,9 +95,9 @@ test("two hits so close that their pictures mix: the first swing's pictures aren
   }
   const told = readSwing(poses, 1600, "right", 1, [1000, 1600])!;
   assert.ok(told.values.ready! <= 120, String(told.values.ready));
-  // And with the hand up throughout, the look back stops where the last swing ended.
+  // With the hand up throughout, the look back stops where the last swing ended, and that isn't a time it went up.
   for (const q of poses) q.p[LM.rWrist] = { ...q.p[LM.rWrist], y: 0.2 };
-  assert.ok(readSwing(poses, 1600, "right", 1, [1000, 1600])!.values.ready! <= 475 + 1);
+  assert.equal(readSwing(poses, 1600, "right", 1, [1000, 1600])!.why.ready, "slow");
 });
 
 test("a missing picture beside the hit is a reason, not another moment's picture", () => {
@@ -108,9 +110,9 @@ test("a missing picture beside the hit is a reason, not another moment's picture
 });
 
 test("only the pictures a number needs are looked at, and the leg only when contact in front could be read", () => {
-  const touched = (poses: Pose[]) => {
+  const touched = (poses: Pose[], which = LEFT_OUT) => {
     const seen: number[] = [];
-    readSwing(poses.map((q) => ({ get p() { seen.push(q.t); return q.p; }, t: q.t, w: q.w })), 1000, "right", 1);
+    readSwing(poses.map((q) => ({ get p() { seen.push(q.t); return q.p; }, t: q.t, w: q.w })), 1000, "right", 1, [1000], which);
     return [...new Set(seen)].sort((a, b) => a - b);
   };
   const down = player();
@@ -119,6 +121,69 @@ test("only the pictures a number needs are looked at, and the leg only when cont
   assert.ok(Math.max(...all) <= 1125);
   for (const q of down) q.p[LM.lAnkle] = { ...q.p[LM.lAnkle], v: 0.1 };
   assert.ok(touched(down).filter((t) => t > 1000).length < all.length);
+  // The page's own numbers need nothing later than the second picture after the hit.
+  assert.ok(Math.max(...touched(player(), [...METRICS])) <= 1070);
+});
+
+test("when the hand went up is read when the pictures show it going up", () => {
+  for (const ready of [300, 600, 900]) {
+    const r = readSwing(asRead(player({ t0: 1200, ready }), 1200), 1200, "right", 1)!;
+    assert.ok(Math.abs(r.values.ready! - ready) <= 34, `${ready} read as ${r.values.ready}`);
+  }
+});
+
+test("how far back the page looks is never given as the time the hand went up", () => {
+  // Up for longer than the second that is read: a reason, however long it was.
+  const early = readSwing(asRead(player({ t0: 1200, ready: 5000 }), 1200), 1200, "right", 1)!;
+  assert.equal(early.values.ready, undefined);
+  assert.equal(early.why.ready, "slow");
+  // Slowed down four times: the hand's rise is 2.4 s back, and a clip slowed eight times never shows a real swing's speed.
+  for (const [slow, ready] of [[4, 600], [8, 100], [8, 600]]) {
+    const r = readSwing(asRead(player({ t0: 1200, slow, ready }), 1200), 1200, "right", 1)!;
+    assert.equal(r.values.ready, undefined, `slowed ${slow} times`);
+    assert.equal(r.why.ready, "slow");
+  }
+  // Out of sight while it went up: nobody saw when.
+  const hidden = asRead(player({ t0: 1200 }), 1200);
+  for (const q of hidden) if (q.t > 450 && q.t < 700) q.p[LM.rWrist] = { ...q.p[LM.rWrist], v: 0.1 };
+  assert.equal(readSwing(hidden, 1200, "right", 1)!.why.ready, "unseen");
+  assert.match(whyNot("ready", "slow"), /already up a second before the hit.*slowed down/);
+});
+
+const clipOf = (id: MetricId, values: number[]): Summary => ({ id, read: values.length, of: values.length, middle: values.length ? values.toSorted((a, b) => a - b)[values.length >> 1] : null, spread: 1, why: null, values });
+
+test("nothing is called from fewer than three swings, however far apart they are", () => {
+  // As the page reads them: one or two swings give no clip number at all, so there is nothing to compare.
+  for (const n of [1, 2]) {
+    const a = summarise(swingsWith(Array(n).fill(20))), b = summarise(swingsWith(Array(n).fill(70)));
+    assert.equal(a.find((s) => s.id === "knee")!.middle, null);
+    assert.deepEqual(a.find((s) => s.id === "knee")!.values.length, n); // kept, to show each swing's own
+    assert.deepEqual(compare(a, b), []);
+  }
+  // And should a clip's number ever come from fewer, it is shown and never called.
+  for (const [n, m] of [[1, 1], [2, 2], [2, 12], [12, 1]]) {
+    const [c] = compare([clipOf("knee", Array(n).fill(20))], [clipOf("knee", Array(m).fill(70))]);
+    assert.deepEqual([c.real, c.p, c.by], [false, null, 50], `${n} against ${m}`);
+  }
+  // Nor can three against three, or anything short of what the page tells the coach it takes, with every number read.
+  const clip = (n: number, more: number) => METRICS.map((m) => clipOf(m.id, Array.from({ length: n }, (_, i) => 100 + ((i * 7) % n) + more)));
+  for (let n = 3; n < TO_CALL; n += 1) assert.ok(compare(clip(n, 0), clip(n, 300)).every((c) => !c.real), `${n} swings each`);
+  assert.ok(compare(clip(TO_CALL, 0), clip(TO_CALL, 300)).every((c) => c.real));
+});
+
+test("a body kept with the numbers since left out still opens, and they are neither shown nor compared", () => {
+  const kept = (ahead: number, armAway: number, ready: number): Body => ({
+    made: 0, hand: "right", aspect: 1, fps: 60, byHand: false, swings: [], shown: null,
+    summary: [clipOf("ahead", Array(9).fill(ahead)), clipOf("armAway", Array(9).fill(armAway)), clipOf("knee", Array(9).fill(40)), clipOf("lean", Array(9).fill(5)), clipOf("ready", Array(9).fill(ready))],
+  });
+  // The look back's own length was once kept as a time, too.
+  const before = kept(0.1, 20, 1001), after = kept(0.6, 60, 500);
+  assert.deepEqual(shownOf(before).map((s) => s.id), ["knee", "lean"]);
+  assert.deepEqual(shownOf(after).map((s) => s.id), ["knee", "lean", "ready"]);
+  const changes = compare(before.summary, after.summary);
+  assert.deepEqual(changes.map((c) => c.id).sort(), ["knee", "lean"]);
+  assert.ok(changes.every((c) => !c.real));
+  assert.equal(show("ahead", 0.31), "31%"); // anything still naming one can say it
 });
 
 const swingsWith = (knees: number[]) => knees.map((knee) => readSwing(player({ knee }), 1000, "right", 1)!);
@@ -190,5 +255,4 @@ test("a body kept before the motion was added still lines up and compares", () =
 test("numbers read the way a coach says them", () => {
   assert.equal(show("knee", 41.6), "42°");
   assert.equal(show("ready", 734), "730 ms");
-  assert.equal(show("ahead", 0.31), "31%");
 });

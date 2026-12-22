@@ -1,8 +1,9 @@
 // Two clips of the same player, before and after a fix: which body numbers moved by more than their own swings vary,
-// and by more than the tracker gets wrong. A change is only called real when both are true. It says the body moved;
-// it never says the change caused a better result, or that the fix caused the change.
+// and by more than the tracker gets wrong. A change is only called real when both are true, and never from fewer than
+// three readable swings in each clip: one swing against one swing can't tell a change from the next swing. It says the
+// body moved; it never says the change caused a better result, or that the fix caused the change.
 
-import { METRICS, metric, type MetricId, type Summary } from "./measure";
+import { ENOUGH, METRICS, asShown, metric, type MetricId, type Summary } from "./measure";
 
 export type Change = {
   id: MetricId;
@@ -12,8 +13,8 @@ export type Change = {
   by: number;
   /** Real: beyond chance from the swing-to-swing spread and beyond the tracker's own error. */
   real: boolean;
-  /** Two-sided chance of a gap this big if nothing had changed (shuffling which clip each swing came from). Null for a
-   *  single swing each, where there is no spread to go on and only the tracker's error counts. */
+  /** Two-sided chance of a gap this big if nothing had changed (shuffling which clip each swing came from). Null when a clip
+   *  has too few readable swings to say, and then the change is never real. */
   p: number | null;
 };
 
@@ -45,15 +46,21 @@ export function chanceOf(a: readonly number[], b: readonly number[], tries = 400
 
 /** The level at which a gap is called more than chance. */
 export const CHANCE = 0.05;
+/**
+ * Readable swings each clip needs before any change can be called, with as many in the other. With fewer, even two sets
+ * of swings with nothing in common could be split that way by chance too often for the correction below.
+ */
+export const TO_CALL = 6;
 
 export function compare(before: readonly Summary[], after: readonly Summary[]): Change[] {
   const out: Change[] = [];
   for (const { id, floor } of METRICS) {
-    const a = before.find((s) => s.id === id), b = after.find((s) => s.id === id);
+    const [a, b] = [before, after].map((side) => side.find((s) => s.id === id)).map((s) => s && asShown(s));
     if (!a || !b || a.middle === null || b.middle === null) continue;
     const by = b.middle - a.middle;
-    const p = a.values.length >= 2 && b.values.length >= 2 ? chanceOf(a.values, b.values) : null;
-    out.push({ id, before: a.middle, after: b.middle, by, p, real: Math.abs(by) >= floor });
+    const enough = Math.min(a.values.length, b.values.length) >= ENOUGH.swings;
+    const p = enough ? chanceOf(a.values, b.values) : null;
+    out.push({ id, before: a.middle, after: b.middle, by, p, real: enough && Math.abs(by) >= floor });
   }
   // Several numbers are looked at, so one of them moving by chance is likelier than any one. Holm's correction keeps
   // the chance of calling even one false change across all of them at 5%. Splitting one clip of aryan's in two called a

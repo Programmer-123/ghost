@@ -28,10 +28,7 @@ export const LM = {
   lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnkle: 27, rAnkle: 28,
 } as const;
 
-/**
- * "elbow" (the hitting elbow's bend) is kept in the code but not in METRICS, so it is never read or shown: in the THETIS check it could be read on 12 swings in 114
- * and the same person's swings varied by 18 degrees, so it says more about the camera than the player.
- */
+/** Every number the code knows how to read. Only those in METRICS are read, shown or compared; LEFT_OUT says why not. */
 export type MetricId = "knee" | "armAway" | "elbow" | "lean" | "ahead" | "ready";
 export type Unit = "deg" | "leg" | "ms";
 
@@ -51,13 +48,26 @@ export type MetricInfo = {
 };
 
 export const METRICS: readonly MetricInfo[] = [
-  { id: "ahead", name: "Contact in front of the front foot", unit: "leg", more: "further in front", less: "further back", floor: 0.08 },
-  { id: "armAway", name: "Elbow away from the body", unit: "deg", more: "further from the body", less: "closer to the body", floor: 8 },
   { id: "knee", name: "Front knee bend", unit: "deg", more: "more bent", less: "straighter", floor: 10 },
   { id: "lean", name: "Lean towards the ball", unit: "deg", more: "leaning in more", less: "more upright", floor: 6 },
   { id: "ready", name: "Racket hand up before the hit", unit: "ms", more: "up earlier", less: "up later", floor: 60 },
 ];
-export const metric = (id: MetricId) => METRICS.find((m) => m.id === id)!;
+/**
+ * Tried, and never read or shown, because nobody has shown what the tracker gets wrong on them. Bodies kept before
+ * 22 Dec 2026 may still hold the first two; they open, and nothing shows or compares those numbers. One comes back only
+ * with a floor measured on aryan's own footage: two tracker sizes reading the same swings, as README says. No floor
+ * here means no change could ever be called on one by mistake.
+ *  - ahead: on none of aryan's 14 side-on swings could both trackers read it at the hit. At the 10 pictures of his
+ *    forward swings where both could, 2 were 0.13 and 0.32 of a leg apart. The floor used was 0.08.
+ *  - armAway: his racket arm is on the far side from that camera, so neither tracker saw its elbow at the hit.
+ *  - elbow, the hitting elbow's bend: read on 12 THETIS swings in 114, and one person's varied by 18 degrees.
+ */
+export const LEFT_OUT: readonly MetricInfo[] = [
+  { id: "ahead", name: "Contact in front of the front foot", unit: "leg", more: "further in front", less: "further back", floor: Infinity },
+  { id: "armAway", name: "Elbow away from the body", unit: "deg", more: "further from the body", less: "closer to the body", floor: Infinity },
+  { id: "elbow", name: "Hitting elbow bend", unit: "deg", more: "more bent", less: "straighter", floor: Infinity },
+];
+export const metric = (id: MetricId) => (METRICS.find((m) => m.id === id) ?? LEFT_OUT.find((m) => m.id === id))!;
 
 /** What one phone can't see at all, said on the page so nobody wonders. */
 export const NEVER = ["the racket's face", "the grip", "the wrist's angle", "how fast anything moved"] as const;
@@ -68,9 +78,16 @@ export const WHY: Record<Why, string> = {
   plane: "points towards or away from the camera from here, so one phone can't see the angle",
   unseen: "wasn't clearly in the picture at the hit",
   wobble: "the tracker jumped about at the hit",
-  slow: "the clip looks slowed down, so its timing isn't real time",
+  slow: "the hand was already up a second before the hit, as far back as this looks, or the clip is slowed down",
   view: "needs the camera side on to the swing",
 };
+const PART: Record<MetricId, string> = { knee: "front leg", elbow: "hitting arm", armAway: "hitting arm", lean: "body", ahead: "hand and front foot", ready: "racket hand" };
+/** Why a number isn't shown, as the page says it after "Not shown:". */
+export function whyNot(id: MetricId, why: Why): string {
+  if (why === "slow") return WHY.slow;
+  if (id === "ready" && why === "unseen") return "the racket hand wasn't clearly seen going up before the hit";
+  return `the ${PART[id]} ${WHY[why]}`;
+}
 
 /**
  * The least a point's `v` may be to be used. A hand at full speed is a blur, so the tracker is less sure of it even
@@ -88,19 +105,31 @@ export const OUT_OF_PLANE = 0.5;
  * jumping. A body in a real swing moves smoothly, so it bends that line very little; a tracker's mistake doesn't.
  */
 const STEADY: Record<Unit, number> = { deg: 12, leg: 0.12, ms: Infinity };
-/** A forward swing (hand up to the hit) that takes longer than this is slow motion, not a person. */
-export const SLOWEST_SWING_MS = 1500;
+/**
+ * When the hand went up is only known when it is seen down and then up, in pictures at most this far apart, ms. The
+ * tracker reads one second before a hit. A hand up in all of it went up earlier than that, or the clip is slowed down.
+ */
+const ROSE_WITHIN_MS = 100;
+/** A time this long is the look back running out, not a time: bodies kept before 22 Dec 2026 can hold one, ms. */
+const LOOKED_BACK_MS = 980;
+/**
+ * The hand must be seen going at least this fast somewhere in the last 0.3 s or just after the hit, torso lengths a
+ * second, or the clip may be slowed down and no time is given. Every one of aryan's real swings passes (5.6 the least,
+ * 14 the middle one); played four times slower, 12 of the 14 don't, and eight times slower none does.
+ */
+const REAL_SPEED = 5;
 /**
  * The pictures one hit's numbers may come from, ms before and after it. Always by time and never by place in the list:
  * the tracker reads a few pictures round each hit, so the next one in the list can be another swing, seconds away.
  */
-const LOOK_MS = { before: 1500, after: 125 } as const;
+const LOOK_MS = { before: 1050, after: 125 } as const;
 /** The hit's own picture is at most this far from it (half a picture at 15 a second, and a little), ms. */
 const HIT_MS = 40;
 /** The pictures either side of the hit's own are at most this far from it (one picture at 15 a second), ms. */
 const BESIDE_MS = 70;
-/** Where the leg is measured, ms before the hit. On aryan's swings looking further back never found it any longer. */
-const LEG_LOOK_MS = 300;
+/** The swing itself, ms before the hit: where the hand's speed and the leg are measured. On aryan's swings looking
+ *  further back hardly ever found a longer leg. */
+const SWING_MS = 300;
 
 type V = { x: number; y: number };
 const sub = (a: V, b: V): V => ({ x: a.x - b.x, y: a.y - b.y });
@@ -195,7 +224,7 @@ type Reading = { value: number } | { why: Why };
 function legOf(poses: readonly Pose[], t: number, aspect: number): number {
   let longest = 0;
   for (const pose of poses) {
-    if (pose.t < t - LEG_LOOK_MS || pose.t > t + LOOK_MS.after) continue;
+    if (pose.t < t - SWING_MS || pose.t > t + LOOK_MS.after) continue;
     const q = flat(pose, aspect);
     for (const [h, a] of [[LM.lHip, LM.lAnkle], [LM.rHip, LM.rAnkle]]) if (seenAt(pose, h) && seenAt(pose, a)) longest = Math.max(longest, len(sub(q[h], q[a])));
   }
@@ -239,23 +268,45 @@ function readOne(id: MetricId, pose: Pose, pts: readonly V[], s: Sides, forward:
   }
 }
 
-/** How long before the hit the playing hand was up at shoulder height or above, ms; null if it never was. */
+/** The fastest the playing hand is seen to go round the hit, torso lengths a second: how far apart two pictures 30 to
+ *  130 ms apart have it, over the time between them, so its real top speed is at least this. */
+function handSpeed(poses: readonly Pose[], at: number, s: Sides, aspect: number): number {
+  const t0 = poses[at].t, seen = poses.filter((p) => p.t >= t0 - SWING_MS && p.t <= t0 + BESIDE_MS && seenAt(p, s.wrist));
+  const torso = torsoOf(flat(poses[at], aspect)), hand = seen.map((p) => flat(p, aspect)[s.wrist]);
+  let top = 0;
+  for (let i = 1; i < seen.length; i += 1) {
+    for (let j = i - 1; j >= 0 && seen[i].t - seen[j].t <= 130; j -= 1) {
+      const ms = seen[i].t - seen[j].t;
+      if (ms >= 30) top = Math.max(top, (len(sub(hand[i], hand[j])) / torso / ms) * 1000);
+    }
+  }
+  return top;
+}
+
+/**
+ * How long before the hit the playing hand went up to shoulder height or above, ms; 0 when it never did. Only given when
+ * the pictures show it going up, and moving at a real swing's speed: how far back the pictures go is never given as if
+ * it were a time.
+ */
 export function readyOf(poses: readonly Pose[], at: number, s: Sides, aspect: number): Reading {
   const t0 = poses[at].t;
-  let first: number | null = null, unseen = 0, looked = 0;
+  // Going back from the hit: the earliest picture with the hand up, and the first before that with it seen down.
+  let first: number | null = null, down: number | null = null, unseen = 0, looked = 0;
   for (let i = at; i >= 0 && poses[i].t >= t0 - LOOK_MS.before; i -= 1) {
     looked += 1;
     const pose = poses[i];
     if (!seenAt(pose, s.wrist) || !seenAt(pose, s.shoulder)) { unseen += 1; continue; }
     const pts = flat(pose, aspect), torso = torsoOf(pts);
     // Up = the wrist no more than a quarter of a torso below the shoulder, as Ghost Rally counts it.
-    if (pts[s.wrist].y >= pts[s.shoulder].y - 0.25 * torso) first = pose.t;
-    else if (first !== null && t0 - first > 150) break; // the backswing's top was found; earlier than this is the last swing
+    if (pts[s.wrist].y >= pts[s.shoulder].y - 0.25 * torso) { first = pose.t; down = null; continue; }
+    down ??= pose.t;
+    if (first !== null && t0 - first > 150) break; // the backswing's top was found; earlier than this is the last swing
   }
   if (looked < 5 || unseen > looked / 2) return { why: "unseen" };
+  if (handSpeed(poses, at, s, aspect) < REAL_SPEED) return { why: "slow" };
   if (first === null) return { value: 0 };
-  const lead = t0 - first;
-  return lead > SLOWEST_SWING_MS ? { why: "slow" } : { value: lead };
+  if (down === null) return { why: "slow" };
+  return first - down > ROSE_WITHIN_MS ? { why: "unseen" } : { value: t0 - first };
 }
 
 /** One swing's numbers, and for each one that couldn't be read, why. */
@@ -269,9 +320,9 @@ export type SwingRead = {
 /**
  * Read one swing, given the clip's pictures (in time order), the moment of the hit (ms), the playing hand, the frame's
  * width over its height, and every hit in the clip, so that no picture of another swing is used. A picture's points are
- * only looked at when a number needs them.
+ * only looked at when a number needs them. `which` is for trying the numbers in LEFT_OUT on new footage.
  */
-export function readSwing(clip: readonly Pose[], t: number, hand: Hand, aspect: number, hits: readonly number[] = []): SwingRead | null {
+export function readSwing(clip: readonly Pose[], t: number, hand: Hand, aspect: number, hits: readonly number[] = [], which: readonly MetricInfo[] = METRICS): SwingRead | null {
   const poses = around(clip, t, hits), at = nearest(poses, t);
   if (at < 0 || Math.abs(poses[at].t - t) > HIT_MS) return null;
   const pts = flat(poses[at], aspect), torso = torsoOf(pts);
@@ -282,7 +333,7 @@ export function readSwing(clip: readonly Pose[], t: number, hand: Hand, aspect: 
   const t0 = poses[at].t, beside = [poses[at - 1], poses[at + 1]];
   let leg: number | null = null;
   const values: SwingRead["values"] = {}, why: SwingRead["why"] = {};
-  for (const m of METRICS) {
+  for (const m of which) {
     if (m.id === "ready") {
       const r = readyOf(poses, at, s, aspect);
       if ("value" in r) values.ready = r.value; else why.ready = r.why;
@@ -359,3 +410,7 @@ export function summarise(swings: readonly SwingRead[]): Summary[] {
     return { id, read: values.length, of: swings.length, middle: enough ? median(values) : null, spread: enough ? (q(0.75) - q(0.25)) / 2 : null, why, values };
   });
 }
+
+/** A clip's number as it may be shown now. A body kept before 22 Dec 2026 can hold the look back's own length as the
+ *  time the hand went up; that says only that it was up by then. */
+export const asShown = (s: Summary): Summary => (s.id === "ready" && s.middle !== null && s.middle >= LOOKED_BACK_MS ? { ...s, middle: null, spread: null, why: "slow" } : s);
