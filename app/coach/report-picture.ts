@@ -6,6 +6,7 @@
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { LOW_M, MID, project } from "../ghost/target/court-view";
 import { FLOOR, WALL, drawnFloor } from "../ghost/target/target";
+import { show } from "../swing/compare";
 import { metric } from "../swing/measure";
 import { BRAND, BRAND_FILE } from "./brand";
 import { INKS, INK_COLOUR, WINDOW, drawMarks, place } from "./frame";
@@ -13,14 +14,14 @@ import { INK, M, MOCK, QUIET, RULE, SOFT, W, drawStill, faces, fileOf, start, ty
 import { pdfOf, type PdfPage } from "./pdf";
 import { asSet } from "./practice";
 import { courtSide, encode, firstOf, floorFor, rate, retestsOf, type Count, type CourtAim, type Lesson, type Plan, type Side } from "./plan";
-import { SWING_TAGS, aimFor, asOf, basis, betweenWords, changeWords, askCount, dueWords, fileName, has, lessonDay, noteLines, plain, plainly, shapeOf, startBasis, whenWords, type Moved, type PartId, type Sources } from "./report";
+import { SWING_TAGS, aimFor, asOf, basis, betweenWords, changeWords, askCount, dueWords, fileName, has, lessonDay, noteLines, shapeOf, startBasis, whenWords, type Moved, type PartId, type Sources } from "./report";
 import { drawSwing, edge, type Drawn } from "./report-body";
 import { SMALL, beside, big, stack, tag, tagWide, tags, text, under, type Block, type Pen } from "./report-type";
 import type { Still } from "./stills";
 import { INK_WORDS, VERDICT_WORDS, capital, coachName, day, outcome, retestName, shotWords, tapeWords, targetWords } from "./words";
 
 /** The tallest a page gets: a phone's screen. One with less on it is shorter, so nobody scrolls through nothing. */
-const PAGE_H = 2340;
+const PAGE_H = 2400;
 const TOP = 176; // under the line along the top
 const FOOT = 136; // what is left under the last part, for the line along the bottom
 /** The space each side of the line between two parts: this, or less where that saves a page. */
@@ -72,7 +73,7 @@ function note(g: G, f: Faces, plan: Plan, lesson: Lesson): Block | null {
 
 /** Before and after, side by side, with the one number that changed under each. */
 function pair(g: G, f: Faces, plan: Plan, src: Sources, photos: boolean, lines: boolean, top: Moved | null, counted: boolean): Block {
-  const drawn = Object.fromEntries(SIDES.map(([s]) => [s, { swing: src.swings[s]!, colour: COLOUR[s] }])) as Record<Side, Drawn>;
+  const drawn = Object.fromEntries(SIDES.map(([s]) => [s, { swing: src.swings[s]!, colour: COLOUR[s], tilt: s === "after" ? (src.tilt ?? 0) : 0 }])) as Record<Side, Drawn>;
   const pictures: Block = {
     high: 46 + TALL,
     draw: async (pen, y) => {
@@ -92,8 +93,7 @@ function pair(g: G, f: Faces, plan: Plan, src: Sources, photos: boolean, lines: 
     high: 116,
     draw: (pen, y) => {
       for (const [side, x] of SIDES) {
-        const { n, unit } = plain(top.id, top[side]);
-        big(pen, n, unit, x, y + 110, 140, HALF, COLOUR[side]);
+        big(pen, show(top.id, top[side]), "", x, y + 110, 140, HALF, COLOUR[side]);
       }
     },
   };
@@ -162,11 +162,12 @@ function count(g: G, f: Faces, plan: Plan): Block | null {
   const start = firstOf(plan);
   if (!start) return null;
   const by = `counted by hand${plan.remote ? ", by the player" : plan.coach ? `, with ${plan.coach}` : ""}`;
-  // A count that went up is worth its size. One that didn't is said just as plainly, and smaller.
+  // A count that went up is worth its size. One that didn't is said just as plainly, and smaller. Both are what the
+  // player did, so the new one is orange, as on every other screen: cyan is a target.
   const up = o?.means === "up";
   const size = !o || up ? 150 : 104;
   const cols: (readonly [string, Count, number, string])[] = o
-    ? [["First count", o.before, M, up ? YOU_COLOUR : INK], [retestName(plan, retestsOf(plan).length - 1), o.after, RIGHT, up ? GHOST_COLOUR : INK]]
+    ? [["First count", o.before, M, SOFT], [retestName(plan, retestsOf(plan).length - 1), o.after, RIGHT, up ? YOU_COLOUR : INK]]
     : [["First count", start, M, YOU_COLOUR]];
   const base = Math.round(size * 0.78);
   const numbers: Block = {
@@ -432,4 +433,4 @@ export async function makeReport(plan: Plan, lesson: Lesson, src: Sources, shown
   return { pdf: new File([pdfOf(pages, { title: name, author: plan.coach || BRAND })], `${name}.pdf`, { type: "application/pdf" }), pictures };
 }
 /** The change as the coach picks it: "Front knee bend: 34° to 57°". */
-export const choiceWords = (c: Moved) => `${metric(c.id).name}: ${plainly(c.id, c.before)} to ${plainly(c.id, c.after)}`;
+export const choiceWords = (c: Moved) => `${metric(c.id).name}: ${show(c.id, c.before)} to ${show(c.id, c.after)}`;
