@@ -24,7 +24,7 @@ Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tenn
 
 - Every count is **COUNTED BY HAND** and labelled so. The only number from a camera is the body check's, on a lesson report, labelled **MEASURED FROM VIDEO** and new.
 - A report shows a swing as changed only when `compare` in `../swing` says the gap is bigger than the player's own swings vary, and never on one swing each. It goes out with no number until the coach picks one, because the body check has been tried on so few players. One video alone never has a number. When nothing changed it shows the two swings, and with a number it says a change in the swing doesn't prove why the count moved.
-- "A clear jump" is a two-sided Fisher test at 5% (`verdict` in `plan.ts`), and only runs on two counts at the same target. It says the count moved. It doesn't say the fix moved it: for that, **Compare with another shot** counts a shot the coach isn't teaching at both ends.
+- "A clear jump" is a two-sided Fisher test at 5% (`verdict` in `plan.ts`), stricter once sets have been added to a re-test ([below](#settling-a-close-one)), and only runs on two counts at the same target. It says the count moved. It doesn't say the fix moved it: for that, **Compare with another shot** counts a shot the coach isn't teaching at both ends.
 - What a coach draws on a frame is the coach's own opinion. The page measures nothing in the video and says nothing about it.
 - The five sample players are made up. They are tagged MOCK wherever they show, including on a shared result or reply and its picture. The example swing (`public/coach/example-swing.jpg`, and `reply-example.jpg` made from it with this page) is aryan, shown with their OK.
 
@@ -59,6 +59,60 @@ A wrong move costs little, because the next two counts can undo it.
 
 The order of the steps, the 60 balls, starting past the target after a strong first count, and the wording are ours too. No player has tried this. Don't say it works until a trial of changing against unchanging practice shows it.
 
+## Settling a close one
+
+A re-test of 40 against a first count of 40 only spots a big jump. So when it is too close to call, up to two more sets of 40 can be added, each on another day, and the whole of it judged again (`settle.ts`). The coach sees what one more set, or two, would probably do **if the player keeps hitting at the rate of the re-test**, or is told that more balls won't settle it.
+
+- **It is a plan, not a second chance.** The set-up form, the coach's page when a re-test is due and the player's own page all say before the count that up to two more sets may follow. Every offer says the total then has to clear a higher bar, to pay for the extra look.
+- **The bar.** Fisher's exact test, two-sided, on every ball at each end. A re-test by itself is judged as it always was.
+
+| First count | Re-test of 40 | 80 in all | 120 in all | From half in, up means | Worst wrong-call rate, all looks |
+|---|---|---|---|---|---|
+| 40 | 0.05 | 0.03 | 0.03 | 30/40, 57/80, 85/120 | 4.9% |
+| 80 | 0.05 | 0.015 | 0.015 | 29/40, 57/80, 82/120 | 4.9% |
+| 120 | 0.05 | 0.008 | 0.008 | 28/40, 56/80, 82/120 | 4.8% |
+
+- **What the 5% means.** For a player who hasn't changed, the chance of being called up or down at any of the three looks, whatever their true share. It was 3.3% for one look at 40 and 40, so the extra looks do spend some of it. A first count of 120 comes from a next fix that starts at a re-test with two sets added.
+- **Only full sets, and only those three sizes.** Shorter sets can take the worst case over 5% (5.9% for 38, then 30 and two 40s), so the page only adds a full 40 to full 40s.
+- **Two sets for the first count** is the coach's choice in "Practice and dates", made before the first ball. Deciding after seeing the first set would take the worst case to 6.8%. The second set goes on another day, before the fix starts.
+- **Practice counts never go in.** They are another step, or another number of balls, and nobody chose their days.
+- **Extra sets fit before the next check.** Once the second check is due, none can be added to the re-test. The second check may have sets of its own, for as long again after it.
+- **The 5% is for one check.** The re-test and the second check share a first count, and the chance that luck gets a call at one or the other is 8.4% at worst with a first count of 40, and 9.1% with 80. It was 6.1% before sets could be added.
+
+How often a real gain is called, and the jump that is called 8 times in 10:
+
+| First count, then re-test | +10 points | +15 | +20 | +25 | Called 8 in 10 |
+|---|---|---|---|---|---|
+| 40, then 40 (before this) | 11% | 21% | 37% | 56% | 29 to 33 points |
+| 40, then up to 80 | 14% | 29% | 50% | 71% | 25 to 29 |
+| **40, then up to 120** | 17% | 34% | 56% | 78% | 24 to 27 |
+| 80, then 40 | 14% | 29% | 51% | 73% | 25 to 28 |
+| 80, then up to 80 | 16% | 35% | 60% | 83% | 23 to 25 |
+| **80, then up to 120** | 21% | 44% | 71% | 91% | 21 to 23 |
+
+The gains start from half in; the last column covers players who start anywhere from 20% to 60%. After a first count of 40, no number of balls at the re-test gets that below 20 to 23 points, because the first count's own luck stays in. After 80 it is 14 to 16. That is why the first count can have two sets. Gains of 10 points stay mostly out of reach either way, and the page says so by saying "too close to call".
+
+**How good the advice is.** "Would probably settle it" means more likely than not at the rate they just hit. That rate is itself partly luck. After a first count of 40, over players with true gains from 0 to 30 points in equal numbers, 53% of those told so were then settled: 16% of the ones who hadn't changed, 60% at 20 points, 80% at 30. The other 47% end at "too close to call", which is a true answer.
+
+**What days do to it.** The 5% is for luck with the balls alone. If a player also has good and bad days, wrong calls go up, and extra sets don't cure it. For a player at half in whose share moves from day to day by this much (one standard deviation), every set on its own day:
+
+| | No change by day | 3 points | 6 points | 10 points |
+|---|---|---|---|---|
+| 40, then 40 (before this) | 3.3% | 4.6% | 8.9% | 18.7% |
+| 40, then up to 120 | 4.9% | 6.8% | 13.1% | 27.0% |
+| 80, then up to 120 | 4.2% | 6.0% | 11.9% | 25.7% |
+| 80, then up to 120, each end on one day | 4.2% | 7.1% | 16.1% | 32.1% |
+
+Nobody has measured how much a real player's days differ. Until somebody does, don't say "5%" to a coach. Sets on different days help when both ends have more than one, so the page never offers two on one day. A comparison shot helps with a good day, because it has the same day.
+
+**How it was worked out.** Every way the balls can fall is added up, with no made-up runs (`settle-odds.ts`). `settle.test.ts` checks the 5% at true shares 0.2 points apart (4 points apart for a first count of 120, which takes longest), that the levels can't be used for other sizes, and the figures the page shows. This prints every number above in about two minutes, all three first counts at 0.1 points apart:
+
+```
+node --import jiti/register scripts/settle-table.mts
+```
+
+**In links and on the phone.** An added set is a `Count` with `add: true`. In a link its letter is `F` or `R` where a first count or re-test has `f` or `r`, and two sets planned is a row `[0,"2"]` in the counts. A plan without them makes the same link as before. A page from before this drops those rows, so it shows the first set and the re-test by themselves, and never takes an added set for the second check.
+
 ## How it works with no server
 
 A plan and its counts travel inside the link, after the `#`, which a browser never sends to the site (`encode` and `decode` in `plan.ts`). The coach's players are kept in their own browser and the player's plan in theirs. So a cleared browser or a new phone loses them, and two devices don't sync. Safari also clears a page nobody has tapped for seven days ([its rules](https://webkit.org/tracking-prevention/)). Two things bring players back: the last link a player sent holds that player whole, and **Keep a copy** on the players screen saves everyone, with their swing pictures and body checks, as one file. The players screen says so when six days' work is in this browser alone. There is no login, no cookie and no tracking.
@@ -72,6 +126,7 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `brand.ts` | The name people see, Regroove. "Ghost" stays in the code, in stored keys and in links, which must keep opening |
 | `plan.ts` | What a plan is, the links, the verdict, who needs the coach today |
 | `words.ts` | Every sentence and message |
+| `settle.ts`, `settle-odds.ts`, `sets.tsx` | Too close to call: how many more sets would probably settle it, the sums that check the levels, and what the form and the pages say about sets |
 | `practice.ts`, `practice-words.ts`, `practice-view.tsx` | Practice between lessons: which step, what it says, and both phones' view of it |
 | `fixes.ts`, `sample.ts` | Starting cues for squash, and the made-up players |
 | `cues.ts`, `cues/`, `faults.tsx` | The list behind "What do you see?": pick a fault, get the cue and how to practise it. Squash, tennis, golf, badminton and cricket. Each sport is its own file, loaded when a coach opens the form. `cues/make.mjs` checks and writes them; run it on a folder of new cards |

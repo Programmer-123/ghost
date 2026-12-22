@@ -418,8 +418,8 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
           {list ? <OntoTheList plan={p} /> : <SendBox text={countMessage(p, last, link("counts", encode(p)))} label={`Send it to ${coachName(plan)}`} />}
           {plan.team && !list && <WhereToSend coach={coachName(plan)} />}
           {then && <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">{then}</p>}
-          {wantsSecond(p) && <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">Next, another {TEST_BALLS} on a different day. Open your page again then.</p>}
           {kind !== "practice" && !add && filmsToo(plan) && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
+          {wantsSecond(p) && <p className="text-[15px] leading-relaxed text-pretty text-(--soft)">Next, another {TEST_BALLS} on a different day. Open your page again then.</p>}
         </>
       ) : null;
     };
