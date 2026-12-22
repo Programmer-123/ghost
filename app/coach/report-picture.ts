@@ -162,11 +162,12 @@ function count(g: G, f: Faces, plan: Plan): Block | null {
   const start = firstOf(plan);
   if (!start) return null;
   const by = `counted by hand${plan.remote ? ", by the player" : plan.coach ? `, with ${plan.coach}` : ""}`;
-  // A count that went up is worth its size. One that didn't is said just as plainly, and smaller.
+  // A count that went up is worth its size. One that didn't is said just as plainly, and smaller. Both are what the
+  // player did, so the new one is orange, as on every other screen: cyan is a target.
   const up = o?.means === "up";
   const size = !o || up ? 150 : 104;
   const cols: (readonly [string, Count, number, string])[] = o
-    ? [["First count", o.before, M, up ? YOU_COLOUR : INK], [retestName(plan, retestsOf(plan).length - 1), o.after, RIGHT, up ? GHOST_COLOUR : INK]]
+    ? [["First count", o.before, M, SOFT], [retestName(plan, retestsOf(plan).length - 1), o.after, RIGHT, up ? YOU_COLOUR : INK]]
     : [["First count", start, M, YOU_COLOUR]];
   const base = Math.round(size * 0.78);
   const numbers: Block = {
