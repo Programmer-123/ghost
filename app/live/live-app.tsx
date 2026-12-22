@@ -45,6 +45,12 @@ export function LiveApp({ linked: link, back }: { linked?: Setup; back: Out }) {
   const setup = draft ?? linked ?? memory.setup ?? START;
 
   useEffect(() => () => voice.stop(), [voice]);
+  // Each step is a new screen, and starts at its top. The first stays where it is.
+  const screen = finished ? "end" : step, shown = useRef(screen);
+  useEffect(() => {
+    if (shown.current !== screen) window.scrollTo(0, 0);
+    shown.current = screen;
+  }, [screen]);
 
   if (finished) return <Outcome back={back} setup={setup} f={finished} onAgain={() => { setFinished(null); setStep("place"); }} />;
   if (step === "run") {
@@ -118,7 +124,7 @@ function SetUp({ back, setup, onSetup, onNext, past, onForget }: { back: Out; se
             </Segment>
           ))}
         </Segments>
-        <p className="text-[14px] leading-relaxed text-(--soft)">Only these for now: they&apos;re the body numbers one phone has read reliably so far.</p>
+        <p className="text-[14px] leading-relaxed text-(--soft)">{setup.what === "knee" ? "The knee is harder to see than the lean. In our tests the phone could read it on fewer than half the swings, so this one takes more of them." : "Only these for now. They're what one phone beside you can see well enough."}</p>
       </fieldset>
       <label className="flex flex-col gap-2">
         <Label>What the phone says</Label>
@@ -425,7 +431,7 @@ function Outcome({ back, setup, f, onAgain }: { back: Out; setup: Setup; f: Fini
             <span style={{ color: r.real && right ? GHOST_COLOUR : YOU_COLOUR }}>{show(setup.what, r.after!)}</span>
           </p>
           <p className="text-[15px] leading-relaxed text-(--soft)">
-            The middle of your first {r.first.length} quiet swings, and of your last {r.last.length}. {r.real ? "That's a bigger gap than your own swings vary." : "Any gap that small can come from your own swings varying, or from the tracker."}
+            The middle of your first {r.first.length} quiet swings, and of your last {r.last.length}. {r.real ? `${setup.what === "bodyLean" && r.before! * r.after! < 0 ? "You leaned one way in the first and the other way in the last. " : ""}That's a bigger gap than your own swings vary.` : "Any gap that small can come from your own swings varying, or from the tracker."}
           </p>
           {f.checks.length > 0 && <p className="border-t pt-4 text-[15px] leading-relaxed text-(--soft)">It spoke up on {f.checks.length} {f.checks.length === 1 ? "check" : "checks"} in between. You had it on {there}.</p>}
         </section>

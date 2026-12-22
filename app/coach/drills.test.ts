@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { SHOTS } from "../ghost/target/shots";
 import { pick, type Card } from "./cues";
-import { FEW_DRILLS, drillNow, others, suits, type Drill } from "./drills";
+import { FEW_DRILLS, drillNow, drillsIn, otherWay, others, suits, type Drill } from "./drills";
 import { FIXES } from "./fixes";
 import { LIMITS, type CourtAim, type Plan } from "./plan";
 
@@ -63,4 +63,30 @@ test("a coach's own words get no guesses", () => {
   assert.deepEqual(offered("tennis", words("forehand"), { cue: "Something only Sam says.", drill: "Sam's own drill.", fix: null }), []);
   assert.equal(drillNow(read<Drill[]>("drills", "tennis"), { drill: "Sam's own drill." }), undefined);
   assert.equal(drillNow(read<Drill[]>("drills", "tennis"), { drill: "" }), undefined);
+});
+
+test("a left-hander's drills are the other way round", async () => {
+  assert.equal(otherWay("Hold your left hand out in front. Stop when your racket hand reaches the left hand."), "Hold your right hand out in front. Stop when your racket hand reaches the right hand.");
+  assert.equal(otherWay("Right-handers: step out with the left, push off the right leg."), "Left-handers: step out with the right, push off the left leg.");
+  assert.equal(otherWay("Ball goes slightly in front and to the right."), "Ball goes slightly in front and to the left.");
+  // Correct, and exactly, are not sides.
+  for (const same of ["Move to the right spot and height.", "Stand with a wall right behind you.", "Stop right at contact.", "Repeat until right, then hit.", "Film whether the elbow stays right; if so, serve."]) assert.equal(otherWay(same), same);
+  let turned = 0;
+  for (const sport of files) {
+    const all = read<Drill[]>("drills", sport);
+    assert.deepEqual(await drillsIn(sport, "right"), all);
+    const left = await drillsIn(sport, "left");
+    left.forEach((d, i) => {
+      assert.ok(d.drill.length <= LIMITS.drill && d.easier.length <= LIMITS.step && d.harder.length <= LIMITS.step, d.drill);
+      for (const [was, now] of [[all[i].drill, d.drill], [all[i].easier, d.easier], [all[i].harder, d.harder]]) {
+        const [from, to] = [was.split(/\b/), now.split(/\b/)];
+        // A "right" left as it was has to be one of these. A new drill that says a side some other way stops here.
+        from.forEach((w, n) => {
+          if (/^right$/i.test(w) && to[n] === w) assert.match(from.slice(Math.max(0, n - 2), n + 3).join(""), /right (?:into|behind|at|spot|time|in|off)\b|(?:is|are|until|feels|stays) right/i, was);
+        });
+        turned += Number(was !== now);
+      }
+    });
+  }
+  assert.ok(turned > 40, `${turned} drills`);
 });

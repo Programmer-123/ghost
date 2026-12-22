@@ -4,12 +4,12 @@ import { test } from "node:test";
 import { LM, type Spot } from "../swing/measure";
 import { SwingFinder } from "./finder";
 import { GAPS, GIVE_UP, QUIET, Session, WITH_CUES, goalFrom, type Say } from "./session";
-import { CHOICES, START, decodeSetup, encodeSetup, lastTime, parseMemory, type Setup } from "./setup";
+import { CHOICES, START, choiceOf, decodeSetup, encodeSetup, lastTime, parseMemory, type Setup } from "./setup";
 import { SMALL, moved, type Small } from "./still";
 import { ASK_MS, Asking, standing } from "./stand";
 import { heard } from "./words";
 
-const LEAN: Setup = { what: "lean", way: "more", cue: "Lean over a little more.", hand: "right", from: "Sam" };
+const LEAN: Setup = { what: "bodyLean", way: "more", cue: "Lean over a little more.", hand: "right", from: "Sam" };
 
 /** The same "random" numbers every run. */
 function dice(seed: number) {
@@ -57,7 +57,7 @@ test("nothing is said about the swing in the quiet parts", () => {
 });
 
 test("a player who changed nothing is seldom told they have it, steady or not, and is seldom called changed", () => {
-  for (const [what, sd] of [["lean", 2.3], ["lean", 8], ["knee", 14]] as const) {
+  for (const [what, sd] of [["bodyLean", 2.3], ["bodyLean", 8], ["knee", 14]] as const) {
     const roll = dice(sd * 100);
     let there = 0, checks = 0, real = 0;
     for (let i = 0; i < 600; i += 1) {
@@ -74,8 +74,8 @@ test("a player who changed nothing is seldom told they have it, steady or not, a
 
 test("less is less: the goal is on the right side", () => {
   const first = [30, 31, 29, 30, 32, 30, 28, 30];
-  assert.ok(goalFrom(first, { what: "lean", way: "less" }).line <= 20);
-  assert.ok(goalFrom(first, { what: "lean", way: "more" }).line >= 40);
+  assert.ok(goalFrom(first, { what: "bodyLean", way: "less" }).line <= 20);
+  assert.ok(goalFrom(first, { what: "bodyLean", way: "more" }).line >= 40);
 });
 
 test("a ball picked up the other way isn't a swing", () => {
@@ -129,15 +129,17 @@ test("a broken or odd link is refused, and a long one is cut", () => {
   const code = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
   for (const bad of ["", "!!", "abc", code({}), code([2, 0, 1, 0, "x", ""]), code([1, 9, 1, 0, "x", ""]), code([1, "__proto__", 1, 0, "x", ""]), "A".repeat(5000)]) assert.equal(decodeSetup(bad), null, bad.slice(0, 20));
   assert.equal(decodeSetup(code([1, 0, 1, 0, "x".repeat(400), ""]))!.cue.length, 60);
-  assert.equal(decodeSetup(code([1, 0, 1, 0, 7, {}]))!.cue, CHOICES[0].cue);
+  assert.equal(decodeSetup(code([1, 0, 1, 0, 7, {}]))!.cue, choiceOf({ what: "knee", way: "more" }).cue);
 });
 
 test("what this phone keeps comes back, and rubbish doesn't", () => {
-  const past = { at: 5, what: "lean", way: "more", hand: "right", before: 8, after: 20, real: true } as const;
+  const past = { at: 5, what: "bodyLean", way: "more", hand: "right", before: 8, after: 20, real: true } as const;
   const m = parseMemory(JSON.stringify({ setup: LEAN, past: [past, null, { at: "x" }, { ...past, what: "grip" }] }));
   assert.deepEqual(m, { setup: LEAN, past: [past] });
   assert.deepEqual(lastTime(m, LEAN), past);
   assert.equal(lastTime(m, { ...LEAN, way: "less" }), undefined);
+  const old = JSON.parse(JSON.stringify(m).replaceAll("bodyLean", "lean"));
+  assert.deepEqual(parseMemory(JSON.stringify(old)), m, "kept before the lean was renamed");
   for (const raw of [null, "{", "7", '{"setup":{"what":"grip"}}']) assert.deepEqual(parseMemory(raw), { setup: null, past: [] });
 });
 
