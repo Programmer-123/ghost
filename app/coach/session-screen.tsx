@@ -386,7 +386,6 @@ function More({ team, store, session, onSave }: { team: Team; store: Store; sess
   const [empty, setEmpty] = useState(false);
   const place = placeWords(team);
   const away = peopleOf(store, team).filter((p) => !p.plan || !isHere(session, p.plan.id));
-  const court = team.aim.on === "court"; // where the hand decides which side they aim at
   const add = (what: { key?: string; text?: string; hand?: Hand }) => {
     const got = bringIn(store, team, session, what);
     if (got.who.length === 0) {
@@ -414,10 +413,7 @@ function More({ team, store, session, onSave }: { team: Team; store: Store; sess
         )}
         <form
           noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!court) add({ text });
-          }}
+          onSubmit={(e) => e.preventDefault()}
           className="flex flex-col gap-3"
         >
           <Field id={id} label="A new name">
@@ -435,19 +431,13 @@ function More({ team, store, session, onSave }: { team: Team; store: Store; sess
               {...(empty ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {})}
             />
           </Field>
-          {court ? (
-            <div className="flex gap-2">
-              {(["right", "left"] as const).map((hand) => (
-                <Button key={hand} type="button" variant="outline" onClick={() => add({ text, hand })} className={cn(WAY, "flex-1")}>
-                  Add, {hand}-handed
-                </Button>
-              ))}
-            </div>
-          ) : (
-            <Button type="submit" variant="outline" className="h-14">
-              Add
-            </Button>
-          )}
+          <div className="flex gap-2">
+            {(["right", "left"] as const).map((hand) => (
+              <Button key={hand} type="button" variant="outline" onClick={() => add({ text, hand })} className={cn(WAY, "flex-1")}>
+                Add, {hand}-handed
+              </Button>
+            ))}
+          </div>
         </form>
         {needWords(empty ? id : null, id, "Type a name first.")}
         <p id={`${id}-said`} tabIndex={-1} role="status" className="text-[15px] leading-relaxed wrap-anywhere text-(--soft) outline-none empty:hidden">

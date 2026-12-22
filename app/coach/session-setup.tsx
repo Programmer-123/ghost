@@ -84,8 +84,8 @@ export function SessionSetup({ team, store, book, now, onSave }: Props) {
   const was = last && tallyOf(store, last);
   const away = canCarryOn(store, last, now) ? last : null;
   const close = people.flatMap((p) => (p.plan && !setup.off.includes(p.key) && soon(p.plan, now) ? [p.plan] : []));
-  // Which side of the court the box is on goes by the hand, so a new name has one. In another sport the captain's words do.
-  const fresh = team.aim.on === "court" ? people.filter((p) => !p.plan && !p.last && !setup.off.includes(p.key)) : [];
+  // The box on a squash court and the drills in every sport go by the hand, so a new name has one.
+  const fresh = people.filter((p) => !p.plan && !p.last && !setup.off.includes(p.key));
   const keep = (next: Setup) => {
     setEmpty(false);
     onSave(store, putSetup(book, next));
@@ -99,7 +99,7 @@ export function SessionSetup({ team, store, book, now, onSave }: Props) {
   };
   const start = () => {
     const { setup: all, added } = addNames(store, team, setup, text); // whatever is still in the box counts too
-    if (added.length && team.aim.on === "court") {
+    if (added.length) {
       flushSync(add); // on the list first, so the captain can say who is left-handed
       const ask = document.getElementById(ids.left);
       ask?.scrollIntoView({ block: "center" });
@@ -212,7 +212,7 @@ export function SessionSetup({ team, store, book, now, onSave }: Props) {
                   );
                 })}
               </div>
-              <p className="text-[14px] leading-relaxed text-(--soft)">It decides which side of the court they aim at. Everyone you don&apos;t tap is right-handed.</p>
+              <p className="text-[14px] leading-relaxed text-(--soft)">{team.aim.on === "court" ? "It decides which side of the court they aim at." : "Their drills go by it."} Everyone you don&apos;t tap is right-handed.</p>
             </Part>
           )}
         </div>

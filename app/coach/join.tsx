@@ -33,7 +33,8 @@ export function JoinScreen({ team, mine, onJoin, onForget, runs, onRun }: { team
   const [removing, setRemoving] = useState(false);
   const [removed, setRemoved] = useState("");
   const court = team.aim.on === "court";
-  // Known for a name that has been here. A new one says which: guessed wrong, the box is on the wrong side of the court.
+  // Known for a name that has been here. A new one says which: guessed wrong, the box is on the wrong side of the court,
+  // or in another sport their drills are the wrong way round.
   const hand = picked ?? all.find((p) => sameName(p.player, name))?.hand ?? null;
   const coach = coachName(team);
   const start = (e: FormEvent) => {
@@ -47,11 +48,11 @@ export function JoinScreen({ team, mine, onJoin, onForget, runs, onRun }: { team
       setMissing(TAKEN);
       return document.getElementById(id)?.focus();
     }
-    if (court && !hand) {
+    if (!hand) {
       setMissing(HANDLESS);
       return document.getElementById(`${id}-hand`)?.querySelector("button")?.focus();
     }
-    onJoin(joined(team, player, hand ?? "right"));
+    onJoin(joined(team, player, hand));
   };
   // What the captain has asked for since they joined reaches a player who doesn't have a fix of their own yet. Another
   // name for the captain, or a new number, reaches everyone.
@@ -133,29 +134,27 @@ export function JoinScreen({ team, mine, onJoin, onForget, runs, onRun }: { team
               />
               {needWords(missing && missing !== HANDLESS ? id : null, id, missing === TAKEN ? `${clean(name, LIMITS.name)} is already on this phone. Carry on as them above, or add a letter.` : `So ${coach} knows whose count it is.`)}
             </Field>
-            {court && (
-              <div id={`${id}-hand`} className="flex flex-col gap-2">
-                <Segments aria-label="Which hand you play with" className="[&>*]:flex-1">
-                  {(["right", "left"] as const).map((h) => (
-                    <Segment
-                      key={h}
-                      pressed={hand === h}
-                      onClick={() => {
-                        setHand(h);
-                        if (missing === HANDLESS) setMissing(null);
-                      }}
-                    >
-                      {h}-handed
-                    </Segment>
-                  ))}
-                </Segments>
-                {missing === HANDLESS && (
-                  <p role="alert" className="text-[13px] text-destructive">
-                    Which hand? It decides which side of the court you aim at.
-                  </p>
-                )}
-              </div>
-            )}
+            <div id={`${id}-hand`} className="flex flex-col gap-2">
+              <Segments aria-label="Which hand you play with" className="[&>*]:flex-1">
+                {(["right", "left"] as const).map((h) => (
+                  <Segment
+                    key={h}
+                    pressed={hand === h}
+                    onClick={() => {
+                      setHand(h);
+                      if (missing === HANDLESS) setMissing(null);
+                    }}
+                  >
+                    {h}-handed
+                  </Segment>
+                ))}
+              </Segments>
+              {missing === HANDLESS && (
+                <p role="alert" className="text-[13px] text-destructive">
+                  {court ? "Which hand? It decides which side of the court you aim at." : "Which hand do you play with?"}
+                </p>
+              )}
+            </div>
             <Button type="submit" variant={runs ? "outline" : "default"} className="h-14 w-full">
               Start
             </Button>

@@ -6,10 +6,13 @@ Last changed: 22 December 2026
 
 ## If you only use this website
 
-We don't collect anything about you. There is no account, no cookie and no tracking.
+[no keep] We don't collect anything about you. There is no account, no cookie and no tracking.
+[keep] We don't collect anything about you. There is no cookie and no tracking, and you don't need an account.
 
-- **What you type stays with you.** Names, counts, cues and swing pictures are saved in your own browser, and inside the links you choose to send. They are never sent to us.
-- **A coach's details go to their players.** If you coach, your name, line, photo, WhatsApp number and booking page are kept in your own browser. Your number and booking page go in the links and reports you send, so whoever those are passed on to can see them. Your line and photo go only on reports and pictures. The buttons open WhatsApp or the coach's own booking page, which have privacy notices of their own.
+[no keep] - **What you type stays with you.** Names, counts, cues and swing pictures are saved in your own browser, and inside the links you choose to send. They are never sent to us.
+[keep] - **What you type stays with you.** Names, counts, cues and swing pictures are saved in your own browser, and inside the links you choose to send. They are only sent to us if you're a coach who saves their players, and then they are locked first.
+[no keep] - **A coach's details go to their players.** If you coach, your name, line, photo, WhatsApp number and booking page are kept in your own browser. Your number and booking page go in the links and reports you send, so whoever those are passed on to can see them. Your line and photo go only on reports and pictures. The buttons open WhatsApp or the coach's own booking page, which have privacy notices of their own.
+[keep] - **A coach's details go to their players.** If you coach, your name, line, photo, WhatsApp number and booking page are kept in your own browser, and with us as well, locked, if you save your players. Your number and booking page go in the links and reports you send, so whoever those are passed on to can see them. Your line and photo go only on reports and pictures. The buttons open WhatsApp or the coach's own booking page, which have privacy notices of their own.
 - **Videos never leave your phone.** The page plays a clip from your phone and copies the one frame you pick. The body check also reads the swings in a clip, with a body tracker that runs on your phone, and keeps three things there: the numbers, where the joints were through one of the swings, and one frame. Nothing is uploaded.
 - **Live cues don't record you.** If you switch them on, your phone reads the camera picture as you swing. No picture is saved or sent, and nothing is left of them when the practice ends. The microphone is never used. Only the before and after numbers are kept, in your own browser.
 - **Your browser keeps a copy of these pages.** That's how they open with no signal. It's the same copy for everyone, with nothing about you in it.
@@ -17,9 +20,11 @@ We don't collect anything about you. There is no account, no cookie and no track
 
 To clear everything, remove the player on the page, or clear this site's data in your browser.
 
+[saved]
+
 ## If your coach sent you a link
 
-Your coach decides what they keep about you and why, so ask them first. We can't see it. If you're under 18, your coach should have asked a parent or carer before filming you.
+Your coach decides what they keep about you and why, so ask them first. We can't read it. If you're under 18, your coach should have asked a parent or carer before filming you.
 
 ## If you buy a two-week fix
 

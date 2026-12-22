@@ -11,6 +11,10 @@ import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { KEPT_HREF, PAGES, pageHref } from "../front/pages";
 import { pickUps, standing } from "../front/pick-up";
+import { useKeep } from "../keep/client";
+import { AccountLink } from "../keep/links";
+import { KEEPING } from "../keep/on";
+import { shortWords } from "../keep/words";
 import { Label, RowLink } from "./bits";
 import { BRAND } from "./brand";
 import type { Plan, Store } from "./plan";
@@ -23,6 +27,8 @@ type Props = {
   waiting: number;
   /** Where that is worth saying in the header: not on the list, which says it itself. */
   due: boolean;
+  /** A coach's screen, on a site where they can sign in and save (app/keep). */
+  account: boolean;
   mine: Store;
   /** The plan opened last, which this phone may not have kept yet. */
   seen: Plan | null;
@@ -33,9 +39,15 @@ type Props = {
 const need = (n: number) => `${n} ${n === 1 ? "needs" : "need"} you`;
 
 /** Stays in reach on a long page. Tapping the name when it has nowhere to go still goes to the top. */
-export function Header({ players, waiting, due, mine, seen, inside }: Props) {
+export function Header({ players, waiting, due, account, mine, seen, inside }: Props) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
+  const list = players && (
+    <a href="#/players" className="ghost-inlineLink">
+      <span className={cn(due && "max-sm:sr-only")}>Players</span>
+      {due && <span className="text-foreground">{need(waiting)}</span>}
+    </a>
+  );
   return (
     <header className="sticky top-0 z-20 bg-black pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex h-14 w-full max-w-[1240px] items-center justify-between gap-3 px-(--ghost-gutter) sm:h-16">
@@ -43,24 +55,19 @@ export function Header({ players, waiting, due, mine, seen, inside }: Props) {
           {BRAND.toUpperCase()}
         </a>
         <nav aria-label="Main" className="flex shrink-0 items-center gap-4 max-[380px]:gap-0 sm:gap-7">
-          {players && (
-            <a href="#/players" className="ghost-inlineLink">
-              <span className={cn(due && "max-sm:sr-only")}>Players</span>
-              {due && <span className="text-foreground">{need(waiting)}</span>}
-            </a>
-          )}
+          {KEEPING && account ? <AccountLink players={players}>{list}</AccountLink> : list}
           <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-label="Menu" onClick={() => setOpen(true)} className="ghost-inlineLink min-w-11 justify-end">
             <span className={cn(players && "max-[380px]:hidden")}>Menu</span>
             <MenuIcon aria-hidden className={cn("size-5 stroke-[1.25]", players ? "min-[381px]:hidden" : "hidden")} />
           </button>
         </nav>
       </div>
-      {open && <Menu players={players} waiting={waiting} mine={mine} seen={seen} inside={inside} onClose={close} />}
+      {open && <Menu players={players} waiting={waiting} account={account} mine={mine} seen={seen} inside={inside} onClose={close} />}
     </header>
   );
 }
 
-function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "due"> & { onClose: () => void }) {
+function Menu({ players, waiting, account, mine, seen, inside, onClose }: Omit<Props, "due"> & { onClose: () => void }) {
   const title = useId();
   // The browser's own dialog: it keeps the keyboard inside, and gives it back to the button when it closes.
   const show = useCallback((box: HTMLDialogElement | null) => {
@@ -80,12 +87,17 @@ function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "du
         </div>
         {/* A line for the screen that's already open changes no address, so a tap on any of them closes the menu. */}
         <nav aria-label="Everything" onClick={(e) => (e.target as Element).closest("a") && onClose()} className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-2 lg:gap-x-20">
-          {players && (
+          {(players || (KEEPING && account)) && (
             <Group title="Coaching">
-              <Line href="#/players" more={waiting > 0 ? need(waiting) : undefined}>Your players</Line>
-              <Line href="#/new">Set up a player</Line>
-              <Line href="#/new-team">Set up a team</Line>
-              <Line href="#/details">Your details</Line>
+              {players && (
+                <>
+                  <Line href="#/players" more={waiting > 0 ? need(waiting) : undefined}>Your players</Line>
+                  <Line href="#/new">Set up a player</Line>
+                  <Line href="#/new-team">Set up a team</Line>
+                  <Line href="#/details">Your details</Line>
+                </>
+              )}
+              {KEEPING && account && <AccountLine />}
             </Group>
           )}
           {plans.length > 0 && (
@@ -120,6 +132,13 @@ function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "du
       </div>
     </dialog>
   );
+}
+
+/** Where a coach signs in, and sees whether their players are saved. */
+function AccountLine() {
+  const words = shortWords(useKeep());
+  const out = words === "Sign in";
+  return <Line href="#/account" more={out ? undefined : words}>{out ? "Sign in" : "On every phone you use"}</Line>;
 }
 
 const Group = ({ title, children }: { title: string; children: ReactNode }) => (

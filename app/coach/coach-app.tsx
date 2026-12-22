@@ -54,7 +54,9 @@ import { decodeSetup } from "../live/setup";
 import { dropStills, getStill, isLatest, putStill } from "./stills";
 import { decodeDrill } from "../ghosting/drill";
 import { LOOSE, dropBodies } from "../swing/store";
-import { arrive, takenOff } from "./twins";
+import { useKeeping } from "../keep/client";
+import { KEEPING } from "../keep/on";
+import { arrive, here as hereAs, takenOff } from "./twins";
 import { useBook, useFresh } from "./use-book";
 import { noteJoined } from "./use-joined";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
@@ -72,6 +74,11 @@ const ReportScreen = lazy(() => import("./report-page").then((m) => ({ default: 
 const DetailsScreen = lazy(() => import("./details-page").then((m) => ({ default: m.DetailsScreen })).catch(() => ({ default: NotLoaded })));
 /** How the body check knows when to measure, and when not to trust it. */
 const FOUND = "It listens for each hit and measures the body at that moment, on this phone. A loud hall, somebody hitting on the next court or a very soft shot can fool it, so film somewhere quiet with one player hitting.";
+
+// Signing in and saving to the coach's other devices, where the site has somewhere to save to. Written out in full, not
+// with KEEPING, or the build that has none would still carry the whole of it.
+const Account = lazy(() => (process.env.COACH_KEEP === "on" ? import("../keep/account").then((m) => ({ default: m.Account })) : Promise.reject(new Error("switched off"))).catch(() => ({ default: NotLoaded })));
+const OpenKey = lazy(() => (process.env.COACH_KEEP === "on" ? import("../keep/account").then((m) => ({ default: m.OpenKey })) : Promise.reject(new Error("switched off"))).catch(() => ({ default: NotLoaded })));
 
 /** Everything this browser keeps in pictures for these players goes with them: the swings and the body checks. */
 const dropKept = (gone: readonly Plan[]) => {
@@ -101,7 +108,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
   const hash = useHash();
   const now = useNow();
   const [store, keep] = usePlayers();
-  const setStore = useCallback((s: Store) => keep(unsigned(s)), [keep]);
+  const setStore = useCallback((to: Store | ((was: Store) => Store)) => keep((was) => unsigned(typeof to === "function" ? to(was) : to)), [keep]);
   const [mine, setMine] = useMine();
   const [inside, apple] = [useInside(), useApple()];
   const [book, setBook] = useBook();
@@ -114,6 +121,13 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     return r.to === "home" && at && at !== "front" ? { to: "page" as const, page: at } : r;
   }, [hash, at]);
   const opened = useMemo(() => ("code" in route && route.to !== "ghosting" ? decode(route.code) : null), [route]);
+
+  /** The coach's side of the page, and not a player's or a parent's. Practice tools are anybody's, so there it depends on whose phone it is. */
+  const own = teamsOf(store).length > 0 || store.plans.some((p) => !p.sample); // a coach who has started, not one looking round
+  const players = ["plan", "result", "join", "film", "gone", "my-shot"].includes(route.to) || (route.to === "page" && route.page === "play");
+  const anybodys = ["ghosting", "live", "shots", "app"].includes(route.to) || (route.to === "home" && inside && liveOf(mine).length > 0);
+  const coachs = hash !== null && !players && (own || !anybodys);
+  useKeeping(coachs);
 
   // The plan opened last, so the front page and the menu can go back to it before this phone has kept anything of it.
   const [seen, setSeen] = useState<Plan | null>(null);
@@ -168,7 +182,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
   }, [route, opened, store, setStore, book, setBook, now]);
   // Opened on the coach's own phone, that happens by itself. Anyone else in the chat it was sent to only sees the count.
   const removed = Boolean(opened && takenOff(store, book, opened));
-  const kept = Boolean(opened && !removed && keepsFor(store, opened));
+  const kept = Boolean(opened && !removed && keepsFor(store, hereAs(store, book, opened)));
   useEffect(() => {
     if (route.to !== "counts") read.current = null;
     else if (kept) add();
@@ -193,7 +207,6 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     return p && signed(store, p);
   }, [store, book, id]);
   const any = store.plans.length + teams.length > 0;
-  const own = teams.length > 0 || store.plans.some((p) => !p.sample); // a coach who has started, not one looking round
   const due = waiting > 0 && route.to !== "home" && route.to !== "players"; // the list says it in its heading
   const loose = own ? { href: "#/players", label: "Players" } : inside ? { href: "#", label: "Home" } : { href: pageHref("front"), label: "Front page" }; // what a tool opened by itself goes back to
   const saveBoth = (s: Store, b: Book) => {
@@ -239,6 +252,8 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
         />
       );
     }
+    if (KEEPING && route.to === "account") return <Suspense><Account store={store} now={now} /></Suspense>;
+    if (KEEPING && (route.to === "key" || route.to === "add")) return <Suspense><OpenKey key={hash} what={route.to} code={route.secret} store={store} /></Suspense>;
     if (route.to === "ghosting") {
       const drill = route.code === undefined ? undefined : decodeDrill(route.code);
       if (drill === null) return <BadLink />;
@@ -329,6 +344,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
           from={from}
           next={next}
           like={store.plans.filter((p) => !p.sample && !p.team).sort((a, b) => b.made - a.made)[0]}
+          plans={store.plans}
           onSave={(p) => {
             // A new fix on the same shot takes over from the last one. On another shot, both keep going: the last one
             // still has its second check to come.
@@ -407,7 +423,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
 
   return (
     <div className="dark ghost-theme ghost-swing flex min-h-dvh flex-col">
-      <Header players={any} waiting={waiting} due={due} mine={mine} seen={seen} inside={inside} />
+      <Header players={any} waiting={waiting} due={due} mine={mine} seen={seen} account={coachs} inside={inside} />
       <NoSignal className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter)" />
       <NotKept className="mx-auto w-full max-w-[1240px] px-(--ghost-gutter)" />
       <main ref={main} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
