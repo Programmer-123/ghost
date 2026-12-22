@@ -271,7 +271,7 @@ function Practice({ plan, mine, onMine, now }: { plan: Plan; mine: Store; onMine
     };
     return (
       <Suspense>
-        <FilmApp shot={{ words: shotWords(plan), sport: sportOf(plan) }} question={askWords(plan)} goal={ballsFor(filming)} most={TEST_BALLS} onUse={use} onLeave={() => setFilming(null)} />
+        <FilmApp shot={{ words: shotWords(plan), sport: sportOf(plan), ...(plan.aim.on === "court" ? { court: { aim: plan.aim, hand: plan.hand } } : {}) }} question={askWords(plan)} goal={ballsFor(filming)} most={TEST_BALLS} onUse={use} onLeave={() => setFilming(null)} />
       </Suspense>
     );
   }

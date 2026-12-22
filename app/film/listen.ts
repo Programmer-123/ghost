@@ -1,10 +1,10 @@
 // The sound of a video that is on this phone, brought down to one plain channel and read for sharp sounds. A phone
 // can't hold a whole clip in memory, so an iPhone or Android video is read a stretch at a time: just the sound's own
-// bytes, half a minute of them, decoded, read and let go. Anything else (a screen recording, a clip an app has
-// rewritten) is handed to the browser whole, if it is small enough. Nothing leaves the phone.
+// bytes, half a minute of them, decoded, read and let go. Anything else (a sound track in an unusual form, a clip
+// that isn't an MP4) is handed to the browser whole, if it is small enough. Nothing leaves the phone.
 
 import { RATE, RISE_HZ, impactsIn, type Heard, type Impact } from "./impacts";
-import { adts, readMovie, type Movie, type SoundTrack } from "./mp4";
+import { piece, readMovie, type Movie, type SoundTrack } from "./mp4";
 
 /** Seconds read at a time, and how much of the neighbours is read with them so nothing is missed at a join. */
 const STRETCH_S = 60;
@@ -43,7 +43,7 @@ function decoder(): (bytes: ArrayBuffer) => Promise<{ x: Float32Array; samples: 
 /** One clip's sharp sounds. `onPart` is told how far along it is, 0 to 1. */
 export async function listen(file: Blob, onPart: (share: number) => void = () => {}): Promise<Listened> {
   const movie = await readMovie(file);
-  if (movie && !movie.sound && movie.video) return { movie, heard: null, why: "silent" };
+  if (movie && !movie.sound && !movie.odd && movie.video) return { movie, heard: null, why: "silent" };
   const decode = decoder();
   if (movie?.sound) {
     try {
@@ -64,7 +64,7 @@ export async function listen(file: Blob, onPart: (share: number) => void = () =>
 
 async function inStretches(file: Blob, s: SoundTrack, decode: ReturnType<typeof decoder>, onPart: (share: number) => void): Promise<Heard> {
   const each = s.frame / s.rate;
-  const count = s.sizes.length;
+  const { count } = s;
   const seconds = Math.max(0, s.start + count * each);
   const parts: { heard: Heard; from: number; to: number }[] = [];
   for (let from = 0; from < seconds; from += STRETCH_S) {
@@ -76,8 +76,7 @@ async function inStretches(file: Blob, s: SoundTrack, decode: ReturnType<typeof 
     while (f < last) {
       const lead = Math.max(0, f - RUN_IN);
       const end = Math.min(last, f + PIECE_FRAMES);
-      const bytes = await adts(file, s, lead, end);
-      const got = await decode(bytes.buffer as ArrayBuffer);
+      const got = await decode((await piece(file, s, lead, end)).buffer);
       const whole = ((end - lead) * s.frame * RATE) / s.rate;
       if (got.samples < whole / 2) throw new Error("short");
       const dropped = trimmed(whole - got.samples, s.rate);
