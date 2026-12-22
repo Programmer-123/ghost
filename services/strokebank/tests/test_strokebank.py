@@ -639,6 +639,23 @@ def test_every_training_row_can_be_traced_to_youtube(tmp_path, monkeypatch):
     assert all(r["derived_from"] == "youtube_poc" and r["product_use"] == "coaching_model_only_no_media" for r in rows)
 
 
+def test_training_rows_take_the_stills_answer_where_it_is_clear(tmp_path, monkeypatch):
+    from strokebank import cueset
+
+    keys = [f"v{i}_0.npz#1.0" for i in range(6)]
+    label = ["fault", "fault", "fault", "fix", "fix", "neutral"]
+    _bank(tmp_path, monkeypatch, [_judged(k, frames_show=f) for k, f in zip(keys, label)])
+    said = {0: "fault", 1: "fix", 2: "cant_tell", 3: "fix"}
+    (tmp_path / "judged_blind.jsonl").write_text("\n".join(json.dumps({"key": keys[i], "answer": a})
+                                                           for i, a in said.items()))
+    cueset.build()
+    rows = {r["skeleton"][:2]: r for r in cueset._read_jsonl(tmp_path / "cueset.jsonl")}
+    got = {v: (r["body_shows"], r["body_shows_from"], r["body_shows_weight"]) for v, r in sorted(rows.items())}
+    assert got == {"v0": ("fault", "stills_and_label", 1.0), "v1": ("fix", "stills", 1.0),
+                   "v2": ("fault", "label", 0.5),  # one of the two clear fault labels was right
+                   "v3": ("fix", "stills_and_label", 1.0), "v4": ("fix", "label", 1.0), "v5": ("neutral", "label", None)}
+
+
 # ---------------------------------------------------------------- the learner search
 def test_learner_titles_and_children_left_out():
     from strokebank import learners as ln
@@ -958,7 +975,7 @@ def _pair_bank(tmp_path, monkeypatch, shown):
                                   fault="Elbow tucked in", cue="Reach the elbow away"))
             stills = [f"{v}_{i}_{q}.jpg" for q in range(4)]
             labels.append({"skeleton": f"{v}_{i}.npz", "advice_t": [i * 10.0, i * 10.0 + 2], "video": v, "frames": stills,
-                           "sport": "squash", "advice": "SECRET CAPTION", "title": "SECRET TITLE"})
+                           "window_s": [i * 10.0, i * 10.0 + 8], "sport": "squash", "advice": "SECRET CAPTION", "title": "SECRET TITLE"})
             (tmp_path / "frames").mkdir(exist_ok=True)
             for f in stills:
                 (tmp_path / "frames" / f).write_bytes(f.encode())
@@ -1033,3 +1050,42 @@ def test_tweak_run_verifies_only_one_person_one_stroke_and_resumes(tmp_path, mon
         assert r["verified"] == (r["shows"] == "as_labelled" and r["same_person"] == "yes")
     assert sum(r["same_person"] == "no" for r in rows) == 3
     assert "verified" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- the fault and the fix inside one clip
+def test_inside_pairs_need_one_person_and_both_descriptions(tmp_path, monkeypatch, capsys):
+    from strokebank import blind, cuejudge
+    from strokebank import insidepairs as ip
+
+    both = [("both_side_by_side", "elbow", "forehand drive")]
+    _pair_bank(tmp_path, monkeypatch, {f"v{i}": both for i in range(8)} | {"w": [("fix", "elbow", "forehand drive")]})
+    use = {"in": 1, "out": 1, "list_price_usd": 0.0}
+    rows = ip.candidates()
+    assert len(rows) == 8 and {ip.fix_is_a(f"k{i}") for i in range(20)} == {True, False}
+    assert ip.still_times({"window_s": [10.0, 18.0], "frames": ["x_0.jpg", "x_3.jpg"]}) == [11.0, 17.0]
+
+    monkeypatch.setattr(blind, "ask", lambda content, *a: (blind.Pairs(pairs=[
+        blind.Pair(item=i, visible=True, fault_looks="the elbow is on the ribs", fix_looks="the elbow is off the ribs")
+        for i in range(content.count("Coach asks"))]), use))
+    asked = []
+
+    def look(content, *a):
+        said = " ".join(b["text"] for b in content if b["type"] == "text")
+        asked.append(said)
+        n = said.count("--- clip")
+        first = ["A", "cant_tell", "neither", "B"]
+        return ip.Splits(clips=[ip.Split(
+            clip=i, seen="x", people="two_in_one_picture" if i == 0 else "one", marked=False,
+            stills=first if i != 1 else ["A", "A", "cant_tell", "cant_tell"]) for i in range(n)]), use
+
+    monkeypatch.setattr(ip, "ask", look)
+    assert ip.main(["run", "--workers", "1"]) == 0 and ip.main(["run", "--workers", "1"]) == 0
+    assert len(asked) == 2 and "SECRET" not in " ".join(asked) and "fault" not in " ".join(asked)
+    got = cuejudge._read_jsonl(tmp_path / ip.OUT)
+    assert len(got) == 8 and all(r["product_use"] == "coaching_model_only_no_media" for r in got)
+    for r in got:
+        assert r["verified"] == (r["people"] == "one" and {"fault", "fix"} <= set(r["stills_say"]))
+    assert sum(r["verified"] for r in got) == 4  # two bodies in one picture, or only one side seen, do not count
+    by = {r["key"]: r["frames"] for r in rows}
+    assert all(c["frames"] == o["frames"] != by[c["key"]] and c["video"] != o["video"] for c, o in ip.others(rows))
+    assert "fault first" in capsys.readouterr().out
