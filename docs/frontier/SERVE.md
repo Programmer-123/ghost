@@ -361,3 +361,56 @@ Connolly and others 2021 ([PMC7801574](https://pmc.ncbi.nlm.nih.gov/articles/PMC
 A number shows the difference if the held-out people go the expected way more often than a coin would (sign test under
 0.05) and at least two in three of them do. Nobody hit a ball in THETIS, so a miss here is weak evidence against a number,
 and this is reported, not a gate.
+
+## B5. Results (22 December 2026; held-out people run once, with every method frozen)
+
+**No number passes every bar, so none goes into the product.** Gate 2, the moment of contact checked by eye, fails for all
+of them on this footage. It has only 17 to 18 pictures a second and nobody hits a ball.
+
+| Gate | Result |
+|---|---|
+| 1. Trophy | Lab: passes from all sides (lowest hips: 6 to 17 ms off in the middle, 9 in 10 within 33). By eye: 3 of 7 within 2 pictures. **Fails.** |
+| 2. Contact (the hitting hand's highest point) | Lab at 30 a second: middle error 17 ms on hits with a sharp racket slowing and 23 ms on the rest (bar 20), 9 in 10 within 35. By eye: 8 of 16 within 1 picture, 13 of 16 within 2. **Fails.** The hand's fastest moment is far worse (68 to 79 ms). |
+
+The other gates, on 27 held-out people (162 serves), filmed from the front. Bold = misses its bar.
+
+| Number | Read (beginners, experts) | Two trackers, middle / 9 in 10 | Person shows (ICC) | Lab geometry, front and behind | False changes at 6, 8, 12 a side | Change of 1.5 floors caught |
+|---|---|---|---|---|---|---|
+| height | 96% (100, 92) | 0.016 / 0.050 | 0.92 | passes both | 0.6, 0.4, 0.05% | 93% |
+| leanHit | 99% (100, 99) | 0.7 / 2.0° | 0.86 | **front 6°, behind just over 5°** (bar 5); passes at 45°, 225°, 270° | 0% | 100% |
+| stretch | 86% (97, 74) | 0.004 / 0.013 | 0.69 | passes both, no change made | 0% | not made |
+| across | 87% (97, 75) | 0.010 / 0.043 | 0.79 | **fails** | **1.9, 2.2**, 0.45% | **77%** |
+| lean | **46%** (23, 75) | 0.8 / 1.8° | 1.00 | passes from everywhere | 0% | 100% |
+| knee | **19%** (7, 35) | 2.3 / 7.7° | 0.94 | passes both, nearly nowhere else | 0.7, 0.6, 0.4% | 94% |
+| time | **51%** (24, 85) | **50 / 117 ms** | 0.74 | passes | 0.8, 0.6, 0.35% | 85% |
+| toss | **40%** (18, 68) | 2.9 / **10.5°** | 0.67 | **fails** front and behind | **3.7, 3.4, 2.3%** | **25%** |
+| tossFor | **47%** (23, 76) | 13 / **423 ms** | **0.47** | passes | **4.3, 5.6, 3.8%** | **not made** (a plain shift: 37%) |
+| feet | **13%** | 0.025 / **0.111** | 0.84 | **fails** front and behind | too few | 95% of 15 |
+| elbow | **0%** | none | none | **unreadable** | none | none |
+
+**Moving the phone** (the lab player's serves, nothing changed): 10° round, 0.3 m higher or 1 m nearer calls no false change
+in any number but `across` (12 to 45%). At 20° round `leanHit` gives 2% from the front and `feet` 14% from behind.
+
+**Flat against kick** (weak evidence, no ball): `leanHit` goes the expected way in 20 of 27 people (p = 0.02), `across` in 18
+of 21 (p = 0.001), `height` the wrong way in 19 of 27 (p = 0.05), `knee` can't be told (3 people). `across` did not show it in the
+other half of the people (15 of 23), nor did `leanHit` clearly (16 of 24).
+
+### What this means
+
+- **Closest to usable: how high the hitting hand gets (`height`).** It passes gates 3 to 8 from the front, two of them right at the bar,
+  and it reads the hand's highest point, so a small timing error matters little. By the rule above it is still not a pass.
+  `leanHit` is next, once the camera's place is settled.
+- **Everything at the trophy fails mostly because the trophy isn't found** in half the serves. Often there was no leg drive to
+  find: these people swung without a ball, and beginners were read in 23% against 75% for experts. Real serves may do better.
+- **Filming:** straight in front or straight behind is the only place where the front knee can be read at all. Behind is the place
+  a player can stand a phone. The same spot must be used both times.
+
+### Not checked
+
+A real ball, a phone clip at 60 or more pictures a second, a serve filmed from behind (the lab geometry covers it, no
+video does), the sound of a serve, hands and rackets hiding the body in the lab data, and more than one lab player.
+Good serves against missed ones: the lab set has In, Out and Net labels for one player only, and was not used for that.
+
+**What would settle it:** 20 or more real serves by each of two or more people, phone on a tripod behind them at 60 or
+more pictures a second, whole body and raised racket in the picture. `height` and `leanHit` are then run once against
+these same bars.
