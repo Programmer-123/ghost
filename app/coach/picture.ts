@@ -4,23 +4,24 @@
 // browser; nothing is uploaded.
 
 import { YOU_COLOUR } from "../ghost/colours";
+import { BRAND } from "./brand";
 import { INKS, INK_COLOUR, WINDOW, drawMarks, place } from "./frame";
 import { rate, retestsOf, type Count, type Plan } from "./plan";
 import type { Still } from "./stills";
 import { INK_WORDS, VERDICT_WORDS, capital, day, outcome, retestName, shotWords } from "./words";
 
-const W = 1080;
-const H = 1350;
-const M = 84;
-const INK = "#edeff5";
-const SOFT = "#a9b0be";
+export const W = 1080;
+export const H = 1350;
+export const M = 84;
+export const INK = "#edeff5";
+export const SOFT = "#a9b0be";
 const QUIET = "#8a92a3";
 const RULE = "rgb(237 239 245 / 0.22)";
-const MOCK = "#ffd236";
+export const MOCK = "#ffd236";
 
-type Faces = { body: string; mono: string; serif: string };
+export type Faces = { body: string; mono: string; serif: string };
 /** The page's own typefaces, loaded in the weights the pictures use. */
-async function faces(): Promise<Faces> {
+export async function faces(): Promise<Faces> {
   const root = document.querySelector(".ghost-theme") ?? document.documentElement;
   const read = (name: string, spare: string) => `${getComputedStyle(root).getPropertyValue(name).trim() || spare}, ${spare}`;
   const f = { body: read("--ghost-body", "sans-serif"), mono: read("--ghost-mono", "monospace"), serif: read("--ghost-serif", "serif") };
@@ -29,7 +30,7 @@ async function faces(): Promise<Faces> {
 }
 
 /** The text cut into lines no wider than `max`, at most `most` of them. */
-function lines(g: CanvasRenderingContext2D, text: string, max: number, most: number): string[] {
+export function lines(g: CanvasRenderingContext2D, text: string, max: number, most: number): string[] {
   const out: string[] = [];
   let line = "";
   for (const word of text.split(" ")) {
@@ -45,7 +46,7 @@ function lines(g: CanvasRenderingContext2D, text: string, max: number, most: num
 
 type Said = { colour?: string; size?: number; right?: boolean; space?: number };
 /** A black picture, with the two things every one of them draws the same way. */
-function start(high: number, f: Faces) {
+export function start(high: number, f: Faces) {
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = high;
@@ -72,12 +73,28 @@ function start(high: number, f: Faces) {
     g.fillStyle = RULE;
     g.fillRect(M, y, W - 2 * M, 1.5);
   };
+  /** Our name, and where it ends. */
   const name = (x: number, y: number) => {
     g.font = `300 34px ${f.body}`;
     g.fillStyle = INK;
-    [..."GHOST"].forEach((c, i) => g.fillText(c, x + i * 48, y));
+    let at = x;
+    for (const c of BRAND.toUpperCase()) {
+      g.fillText(c, at, y);
+      at += g.measureText(c).width + 21;
+    }
+    return at - 21;
   };
-  return { canvas, g, label, rule, name };
+  /** The line along the top: our name, and the coach's, which gets smaller sooner than touch it. */
+  const top = (coach: string, mock?: boolean) => {
+    const room = W - M - name(M, 112) - 56;
+    if (mock) return label("[ mock ]", W - M, 110, { colour: MOCK, right: true });
+    let size = 23;
+    g.font = `400 ${size}px ${f.mono}`;
+    const wide = g.measureText(coach.toUpperCase()).width + coach.length * size * 0.18;
+    if (wide > room) size *= room / wide;
+    return label(coach, W - M, 110, { colour: SOFT, right: true, size });
+  };
+  return { canvas, g, label, rule, name, top };
 }
 
 /** A kept frame, as it was framed, in a window `wide` across. */
@@ -139,10 +156,8 @@ export async function drawResult(plan: Plan, swings: { before: Still; after: Sti
   const f = await faces();
   const d = start(H, f);
   if (!d) return null;
-  const { canvas, g, label, rule, name } = d;
-  name(M, 112);
-  if (plan.sample) label("[ mock ]", W - M, 110, { colour: MOCK, right: true });
-  else if (plan.coach) label(plan.coach, W - M, 110, { colour: SOFT, right: true });
+  const { canvas, g, label, rule, top } = d;
+  top(plan.coach, plan.sample);
 
   // Who and what. With no name on it, the shot takes the name's place.
   const title = plan.player || capital(shotWords(plan));

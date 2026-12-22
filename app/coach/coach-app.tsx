@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { BRAND } from "./brand";
 import { Home } from "./home";
 import { CountScreen } from "./count";
 import { LinkButton, SendBox } from "./bits";
@@ -15,6 +16,7 @@ import { PlanForm } from "./plan-form";
 import { PlayerLink, BadLink } from "./player-link";
 import { PlayerScreen } from "./player";
 import { Players } from "./players";
+import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
 import { EMPTY_STORE, TEST_BALLS, decode, dropPlan, encode, gained, lastOf, merge, needsYou, parseRoute, planOf, putPlan, sameAim, stateOf, type Count, type Kind, type Plan, type Store } from "./plan";
@@ -105,6 +107,7 @@ export function CoachApp() {
       );
     }
     if (store.plans.length === 0) return <Home onLookRound={lookRound} bringBack={<BringBack store={store} onStore={setStore} />} />;
+    if (route.to === "record") return <Record store={store} now={now} />;
     return <Players store={store} now={now} onStore={setStore} onClearSamples={clearSamples} />;
   };
   const clearSamples = () => {
@@ -116,8 +119,8 @@ export function CoachApp() {
   return (
     <div className="dark ghost-theme ghost-swing flex min-h-dvh flex-col">
       <header className="mx-auto flex h-16 w-full max-w-[1240px] shrink-0 items-center justify-between gap-4 px-(--ghost-gutter)">
-        <a href="#" className="site-brand" aria-label="Ghost for coaches">
-          GHOST
+        <a href="#" className="site-brand" aria-label={`${BRAND} for coaches`}>
+          {BRAND.toUpperCase()}
         </a>
         {nav && (
           <a href="#/players" className="ghost-inlineLink">

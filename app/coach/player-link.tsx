@@ -8,6 +8,7 @@ import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { look } from "../ghost/look";
+import { BRAND } from "./brand";
 import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, ballsFor, encode, firstOf, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
 import { useLink } from "./use-page";
@@ -121,7 +122,7 @@ export function BadLink() {
       <h1 className={cn(DISPLAY, "text-[clamp(36px,10vw,56px)] leading-[1.02]")}>This link is cut short.</h1>
       <p className="text-[16px] leading-relaxed text-(--soft)">Some apps shorten long links. Ask for it again, and open it straight from the message.</p>
       <LinkButton variant="outline" href="#" className="self-start">
-        What is Ghost?
+        What is {BRAND}?
       </LinkButton>
     </div>
   );

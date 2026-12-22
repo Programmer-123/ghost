@@ -34,22 +34,23 @@ export function acrossWords(x_m: number): string {
   );
 }
 
-/** How far back the first bounce lands, against the floor's lines. */
-export function depthWords(z_m: number): string {
+/** How far back the first bounce lands, against the floor's lines: where the box's middle is, and for a deep box
+ *  whether all of it is past the service boxes. */
+export function depthWords(f: Floor): string {
   return pick(
-    z_m,
+    f.z_m,
     [
       [2.2, "short, near the front wall"],
       [FLOOR.short_line_m, "in front of the short line"],
       [6.6, "just behind the short line"],
-      [8.4, "deep, behind the service boxes"],
+      [8.4, drawnFloor(f).near_m > FLOOR.box_end_m - FLOOR.line_m ? "deep, behind the service box" : "deep, around the back of the service box"],
     ],
     "right at the back",
   );
 }
 
 export const wallWords = (t: Pick<Target, "x_m" | "y_m">) => `${heightWords(t.y_m)}, ${acrossWords(t.x_m)}`;
-export const landWords = (f: Floor) => `${depthWords(f.z_m)}, ${acrossWords(f.x_m)}`;
+export const landWords = (f: Floor) => `${depthWords(f)}, ${acrossWords(f.x_m)}`;
 
 /** What makes a shot count, in one sentence. */
 export function countsWords(t: Target): string {

@@ -6,6 +6,7 @@
 import { useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BRAND_FILE } from "./brand";
 import { bring, readCopy, writeCopy, type Owned } from "./copy";
 import { sendFile } from "./picture";
 import type { Store } from "./plan";
@@ -27,7 +28,7 @@ async function makeCopy(store: Store): Promise<File> {
     }
   }
   // Plain text, because that is a kind of file every phone will share.
-  return new File([await writeCopy(store, kept)], `ghost-players-${day(Date.now()).toLowerCase().replace(/\W+/g, "-")}.txt`, { type: "text/plain" });
+  return new File([await writeCopy(store, kept)], `${BRAND_FILE}-players-${day(Date.now()).toLowerCase().replace(/\W+/g, "-")}.txt`, { type: "text/plain" });
 }
 
 /** Opens a copy, and adds what is in it to this browser. */
@@ -51,7 +52,7 @@ export function BringBack({ store, onStore }: Props) {
       </Button>
       {trouble && (
         <p role="alert" className="text-[14px] leading-relaxed">
-          That file isn&apos;t a copy of your players. Look for one called ghost-players.
+          That file isn&apos;t a copy of your players. Look for one with players in its name.
         </p>
       )}
     </div>
@@ -76,7 +77,7 @@ export function KeepCopy({ store, onStore }: Props) {
       <div className="flex flex-col gap-2">
         <h2 className="text-[21px] leading-tight">Keep a copy</h2>
         <p className="max-w-[44em] text-[15px] leading-relaxed text-pretty text-(--soft)">
-          Your players are kept in this browser only, and an iPhone clears a page you haven&apos;t tapped for a week. Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts and swing pictures.
+          Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven&apos;t tapped for a week. Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts and swing pictures.
         </p>
       </div>
       <div className="flex flex-col gap-2.5 sm:flex-row">

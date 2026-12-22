@@ -20,24 +20,37 @@ export function useStill(id: string, slot: Slot): [Kept, Dispatch<SetStateAction
   return [still, setStill];
 }
 
-/** Keeps a picture as it is changed, once the finger has rested or the screen is left, so a phone that reloads the
- *  page loses nothing. */
+/** Keeps a picture as it is changed: each change straight away or, while one is still being saved, the newest as soon as
+ *  that is done. So a phone that reloads or closes the page loses nothing. */
 export function useKeptAs(id: string, slot: Slot, still: Kept) {
-  const owed = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    if (!still) return;
-    const keep = () => {
-      owed.current = null;
-      void putStill(id, slot, still);
-    };
-    owed.current = keep;
-    const timer = window.setTimeout(keep, 300);
-    return () => window.clearTimeout(timer);
-  }, [id, slot, still]);
+  const owed = useRef<(() => Promise<unknown>) | null>(null);
+  const saving = useRef(false);
   useEffect(() => {
     if (still === null) owed.current = null; // dropped on purpose
-  }, [still]);
-  useEffect(() => () => owed.current?.(), []);
+    if (!still) return;
+    owed.current = () => {
+      owed.current = null;
+      return putStill(id, slot, still);
+    };
+    const save = async () => {
+      if (saving.current) return;
+      saving.current = true;
+      while (owed.current) await owed.current();
+      saving.current = false;
+    };
+    void save();
+  }, [id, slot, still]);
+  useEffect(() => {
+    const flush = () => void owed.current?.();
+    // The last thing a phone tells a page before it may be closed for good.
+    document.addEventListener("visibilitychange", flush);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", flush);
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
 }
 
 /** A picture drawn from what is on the screen, made ahead of time: a phone only opens its share sheet straight from a tap. */
