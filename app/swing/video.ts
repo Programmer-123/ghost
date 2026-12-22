@@ -34,21 +34,25 @@ export async function inSight(stop?: AbortSignal): Promise<void> {
   }
 }
 
-/** One event, or an error when the video fails or it takes too long. The time only counts while the page is in sight. */
-function heard(video: HTMLVideoElement, type: string, ms: number, start: () => void): Promise<void> {
+/** `p`, or ClipError "stopped" once it has taken longer than `ms`. The time only counts while the page is in sight. */
+function inTime(p: Promise<void>, ms: number, what: string): Promise<void> {
   return new Promise((ok, fail) => {
     let left = ms;
-    const end = (what: () => void) => {
-      clearInterval(clock);
-      video.removeEventListener(type, yes);
-      video.removeEventListener("error", no);
-      what();
-    };
-    const yes = () => end(ok), no = () => end(() => fail(new Error(`${type}: ${video.error?.message || "the video failed"}`)));
     const clock = setInterval(() => {
       if (!document.hidden) left -= 250;
-      if (left <= 0) end(() => fail(new Error(`${type}: took too long`)));
+      if (left > 0) return;
+      clearInterval(clock);
+      fail(new ClipError("stopped", `${what}: took too long`));
     }, 250);
+    p.finally(() => clearInterval(clock)).then(ok, fail);
+  });
+}
+
+/** One event, or an error when the video fails first. */
+function heard(video: HTMLVideoElement, type: string, start: () => void): Promise<void> {
+  return new Promise((ok, fail) => {
+    const end = () => { video.removeEventListener(type, yes); video.removeEventListener("error", no); };
+    const yes = () => { end(); ok(); }, no = () => { end(); fail(new Error(`${type}: ${video.error?.message || "the video failed"}`)); };
     video.addEventListener(type, yes);
     video.addEventListener("error", no);
     start();
@@ -60,7 +64,7 @@ export const covers = (from: number, at: number, each: number) => at - from > -e
 
 export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
   // A file the phone can't hand over (still in iCloud, or moved since) is a different trouble from one it can't play.
-  await orStop(file.slice(0, 16).arrayBuffer().catch((e: unknown) => { throw new ClipError("file", e); }), stop);
+  const readable = file.slice(0, 16).arrayBuffer().catch((e: unknown) => { throw new ClipError("file", e); });
   const url = URL.createObjectURL(file);
   const video = document.createElement("video");
   video.muted = true;
@@ -83,15 +87,23 @@ export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
   let showing: number | null = null;
   const begin = async () => {
     showing = null;
-    await heard(video, "loadedmetadata", OPEN_MS, () => { video.src = url; video.load(); });
+    const opened = heard(video, "loadedmetadata", () => { video.src = url; video.load(); });
+    // An iPhone draws nothing from a video, and copies nothing, until it has been played once, and may not load its
+    // pictures before that either. So it's asked to play at once. A phone that says no (Low Power Mode) may still show
+    // its pictures, and if they come out black the coach is told that.
+    const played = video.play().catch(() => {});
+    await inTime(opened, OPEN_MS, "opening");
     // A browser that knows the sound but not the picture (HEVC on many computers) opens it with no size.
     if (!video.videoWidth || !video.videoHeight || !(video.duration > 0)) throw new Error("no picture");
-    // An iPhone draws nothing from a video, and copies nothing, until it has been played once.
-    await Promise.race([video.play().catch(() => {}), wait(3000)]);
+    await inTime(played, OPEN_MS, "playing");
     video.pause();
   };
   try {
-    await orStop(begin().catch((e: unknown) => { throw new ClipError("video", e); }), stop);
+    const opened = begin().catch(async (e: unknown) => {
+      await readable;
+      throw e instanceof ClipError ? e : new ClipError("video", e);
+    });
+    await orStop(Promise.all([readable, opened]), stop);
   } catch (e) {
     close();
     throw e;
@@ -102,7 +114,7 @@ export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
   if (says) listen();
   const seek = async (s: number, each: number) => {
     const was = showing;
-    await heard(video, "seeked", SEEK_MS, () => { video.currentTime = s; });
+    await inTime(heard(video, "seeked", () => { video.currentTime = s; }), SEEK_MS, "jumping");
     // Nothing is said when the picture hasn't changed, and nothing is needed: the right one is showing already.
     const right = () => showing !== null && covers(showing, s, each);
     for (let left = says && quiet < NEVER_SAID ? LATE_MS : SETTLE_MS; !right() && left > 0; ) {
