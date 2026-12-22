@@ -17,7 +17,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { basename } from "node:path";
 import { momentsOf, shotsIn } from "../app/film/hits";
 import { RATE, impactsIn } from "../app/film/impacts";
-import { compare, show, showBy } from "../app/swing/compare";
+import { viewOf } from "../app/swing/body";
+import { WHY_NOT_CALLED, compare, show, showBy } from "../app/swing/compare";
 import { LEFT_OUT, METRICS, hitsByHand, median, readSwing, summarise, type Hand, type Pose, type SwingRead } from "../app/swing/measure";
 
 type Raw = { aspect: number; fps: number; poses: { t: number; p: number[][]; w?: [number, number, number][] }[] };
@@ -77,9 +78,10 @@ if (what === "clip") {
   table(basename(ac), a);
   table(basename(bc), b);
   console.log("\nChange, before to after:");
-  for (const c of compare(summarise(a), summarise(b))) {
+  const filmed = (swings: SwingRead[]) => ({ summary: summarise(swings), view: viewOf(swings, hand as Hand), hand: hand as Hand });
+  for (const c of compare(filmed(a), filmed(b))) {
     const m = METRICS.find((x) => x.id === c.id)!;
-    console.log(`  ${m.name.padEnd(36)} ${show(c.id, c.before)} -> ${show(c.id, c.after)}  ${showBy(c.id, c.by)}  ${c.real ? "REAL" : "within the spread"}  p=${c.p?.toFixed(3)}`);
+    console.log(`  ${m.name.padEnd(36)} ${show(c.id, c.before)} -> ${show(c.id, c.after)}  ${showBy(c.id, c.by)}  ${c.real ? "REAL" : WHY_NOT_CALLED[c.why ?? "small"]}  p=${c.p?.toFixed(3)}`);
   }
 } else if (what === "thetis") {
   const dir = rest[0];

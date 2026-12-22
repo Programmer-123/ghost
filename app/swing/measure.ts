@@ -45,13 +45,19 @@ export type MetricInfo = {
    * measured on the swings in the README. A difference smaller than this is the camera, not the player.
    */
   floor: number;
+  /**
+   * Only on a number read against the picture's own upright, which moves one for one when the phone is tipped: the floor
+   * when how far the phone was tipped between the two videos is known, before that tip is added. `floor` is for when it
+   * isn't. A number without this is an angle between two parts of the body, which a tipped phone doesn't change.
+   */
+  level?: number;
 };
 
 export const METRICS: readonly MetricInfo[] = [
   { id: "knee", name: "Front knee bend", unit: "deg", more: "more bent", less: "straighter", floor: 10 },
   // Read against the picture's own upright, so a phone tipped 6° between the two videos moves it by 6° (seen on aryan's
-  // clip). 10 covers a phone leant on a bag; it can come down once the two videos' levels are compared.
-  { id: "lean", name: "Lean into the shot", unit: "deg", more: "leaning in more", less: "more upright", floor: 10 },
+  // clip). 10 covers a phone leant on a bag. Two trackers read 9 swings in 10 within 3°.
+  { id: "lean", name: "Lean into the shot", unit: "deg", more: "leaning in more", less: "more upright", floor: 10, level: 6 },
 ];
 /**
  * Held back: the page never reads, shows or compares these, because nobody has yet shown what the tracker gets wrong on
@@ -221,6 +227,28 @@ export function outOfPlane(w: readonly Spot3[] | undefined, a: number, b: number
   return l > 0 ? Math.abs(d[2]) / l : null;
 }
 
+/** The middle of some directions, degrees. Averaged as arrows, because 179 and -179 are next to each other. */
+export function middleTurn(turns: readonly number[]): number {
+  const add = (f: (x: number) => number) => turns.reduce((sum, d) => sum + f((d * Math.PI) / 180), 0);
+  return deg(Math.atan2(add(Math.sin), add(Math.cos)));
+}
+/** How far apart two directions are, 0 to 180 degrees. */
+export const apart = (a: number, b: number) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+
+/**
+ * Where the camera stood round the player, from the tracker's 3D guess of the shoulders and hips: 0 behind their back, 90
+ * on their left, 180 in front of them and -90 on their right. Good for telling whether two videos see the player from
+ * the same side, not as an angle to show anyone: two trackers put the same swing about 20 degrees apart.
+ */
+function turnOf(poses: readonly (Pose | undefined)[]): number | undefined {
+  const turns = poses.flatMap((q) => {
+    if (!q?.w || ![LM.lShoulder, LM.rShoulder, LM.lHip, LM.rHip].every((i) => seenAt(q, i))) return [];
+    const [ls, rs, lh, rh] = [LM.lShoulder, LM.rShoulder, LM.lHip, LM.rHip].map((i) => q.w![i]);
+    return [deg(Math.atan2(rs[2] - ls[2] + rh[2] - lh[2], rs[0] - ls[0] + rh[0] - lh[0]))];
+  });
+  return turns.length ? middleTurn(turns) : undefined;
+}
+
 type Reading = { value: number } | { why: Why };
 
 /** Hip to ankle, in frame heights: the longer leg just before and at the hit, because a leg bent towards the camera looks
@@ -319,6 +347,8 @@ export type SwingRead = {
   forward: -1 | 0 | 1;
   values: Partial<Record<MetricId, number>>;
   why: Partial<Record<MetricId, Why>>;
+  /** Where the camera stood round the player at the hit, degrees (`turnOf`). Missing on swings kept before 22 Dec 2026. */
+  turn?: number;
 };
 
 /**
@@ -359,7 +389,8 @@ export function readSwing(clip: readonly Pose[], t: number, hand: Hand, aspect: 
     // Half the hit's own picture, half its neighbours' line: steadier, and still centred on the hit.
     values[m.id] = (vs[1] + line) / 2;
   }
-  return { t: t0, forward, values, why };
+  const turn = turnOf([beside[0], poses[at], beside[1]].filter((p) => p && Math.abs(p.t - t0) <= BESIDE_MS));
+  return { t: t0, forward, values, why, ...(turn !== undefined && { turn }) };
 }
 
 /** Where the hits are when the clip has no sound to go on: the playing hand's fastest moments, at least `apart` ms apart. */

@@ -2,7 +2,7 @@
 // the one swing that sits closest to the middle, to draw. No React and no browser calls but the types, so
 // measure.test.ts can run it.
 
-import { METRICS, LM, around, asShown, metric, nearest, readSwing, summarise, type Hand, type MetricId, type Pose, type Spot, type Summary, type SwingRead } from "./measure";
+import { METRICS, LM, around, asShown, metric, middleTurn, nearest, readSwing, summarise, type Hand, type MetricId, type Pose, type Spot, type Summary, type SwingRead } from "./measure";
 
 /** The least a point's `v` may be to be drawn. A part the tracker couldn't see isn't drawn where it guessed. */
 export const DRAWN = 0.3;
@@ -14,6 +14,10 @@ export const DRAWN = 0.3;
  */
 export type Moving = { t: number; points: Spot[] };
 
+/** Where a clip's camera stood round the player at the hits: the middle of its swings' `turn`, degrees, and whether the
+ *  playing arm was on the near or the far side of the body from there. */
+export type View = { turn: number; arm: "near" | "far" };
+
 export type Body = {
   /** ms since 1970. */
   made: number;
@@ -24,6 +28,8 @@ export type Body = {
   byHand: boolean;
   swings: SwingRead[];
   summary: Summary[];
+  /** Missing on bodies kept before 22 Dec 2026, which `compare` then won't call a change on. */
+  view?: View;
   /** The swing drawn: closest to the clip's middle on every number that could be read. */
   shown: {
     t: number;
@@ -51,6 +57,15 @@ function motionOf(poses: readonly Pose[], hit: number, hits: readonly number[]):
     .map((q) => ({ t: at(q.t - hit, 1), points: q.p.map((s) => (s.v >= DRAWN ? { x: at(s.x, 4), y: at(s.y, 4), v: at(s.v, 2) } : { x: 0, y: 0, v: 0 })) }));
 }
 
+/** The view a clip's swings were filmed from. Undefined when none could say. */
+export function viewOf(swings: readonly SwingRead[], hand: Hand): View | undefined {
+  const turns = swings.flatMap((s) => s.turn ?? []);
+  if (!turns.length) return undefined;
+  const turn = middleTurn(turns);
+  // From the player's left (0 to 180) the right arm is the far one.
+  return { turn, arm: (turn > 0) === (hand === "right") ? "far" : "near" };
+}
+
 export function bodyOf(poses: readonly Pose[], hits: readonly number[], hand: Hand, aspect: number, fps: number, byHand: boolean, made = Date.now()): Body {
   const swings = hits.map((t) => readSwing(poses, t, hand, aspect, hits)).filter((s): s is SwingRead => !!s);
   const summary = summarise(swings);
@@ -68,9 +83,9 @@ export function bodyOf(poses: readonly Pose[], hits: readonly number[], hand: Ha
     if (score < bestGap) { bestGap = score; best = s; }
   }
   const at = best ? nearest(poses, best.t) : -1;
-  const motion = best ? motionOf(poses, best.t, hits) : [];
+  const motion = best ? motionOf(poses, best.t, hits) : [], view = viewOf(swings, hand);
   return {
-    made, hand, aspect, fps, byHand, swings, summary,
+    made, hand, aspect, fps, byHand, swings, summary, ...(view && { view }),
     shown: best && at >= 0 ? { t: best.t, points: poses[at].p, forward: best.forward, ...(motion.length > 1 && { motion }) } : null,
   };
 }

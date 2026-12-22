@@ -13,7 +13,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { BONES, DRAWN, bodyOf, lineUp, numberOf, shownOf, type Body } from "./body";
-import { TO_CALL, compare, show, showBy, wordFor, type Change } from "./compare";
+import { NOT_ALIKE, TO_CALL, WHY_NOT_CALLED, compare, notAlike, show, showBy, wordFor, type Change } from "./compare";
 import { ENOUGH, METRICS, NEVER, metric, whyNot, type Hand } from "./measure";
 import { ClipError, frameAt, readClip, type Step } from "./tracker";
 import { getBody, putBody, type Kept, type Side } from "./store";
@@ -152,7 +152,7 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
       )}
       {!kept && !busy && (
         <p className="text-[15px] leading-relaxed text-(--soft)">
-          {side === "before" ? "Their video from before the fix." : "Their video since."} Up to {12} hits are measured, so a clip of about ten swings is right.
+          {side === "before" ? "Their video from before the fix." : "Their video since, filmed from the same spot as the first."} Up to {12} hits are measured, so a clip of about ten swings is right.
         </p>
       )}
       {trouble && (
@@ -226,17 +226,17 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
 // ---- the two together -----------------------------------------------------------------------------------------------
 
 function Changes({ before, after, counts }: { before: Body; after: Body; counts: Counts | null }) {
-  const changes = useMemo(() => compare(before.summary, after.summary), [before, after]);
+  const changes = useMemo(() => compare(before, after), [before, after]);
+  // Filmed from different places, say: the numbers are shown and nothing is compared, not even the two drawings.
+  const unlike = notAlike(before, after);
   const real = changes.filter((c) => c.real);
   const quiet = changes.filter((c) => !c.real);
   const missing = METRICS.filter((m) => !changes.some((c) => c.id === m.id));
   const swings = Math.min(before.swings.length, after.swings.length);
-  // Too few readable swings to call this number either way, so it isn't called too small a change.
-  const tooFew = (c: Change) => Math.min(...[before, after].map((b) => numberOf(b, c.id)?.values.length ?? 0)) < TO_CALL;
   return (
     <section className="ghost-hud flex flex-col gap-8 p-6 sm:p-10" aria-label="What changed">
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-14">
-        <LinedUp before={before} after={after} />
+      <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-8", !unlike && "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-14")}>
+        {!unlike && <LinedUp before={before} after={after} />}
         <div className="flex flex-col gap-6">
           <div className="flex flex-wrap items-center gap-3">
             <Label>What changed at the hit</Label>
@@ -250,11 +250,13 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
             </ul>
           ) : (
             <p className="text-[17px] leading-relaxed text-pretty">
-              {swings < ENOUGH.swings || (changes.length > 0 && changes.every(tooFew))
-                ? "Too few swings to say what changed."
-                : changes.length
-                  ? "Nothing changed by enough to be sure of."
-                  : "No number could be read in both videos, so there's nothing to compare."}
+              {unlike
+                ? NOT_ALIKE[unlike]
+                : swings < ENOUGH.swings || (changes.length > 0 && changes.every((c) => c.why === "few"))
+                  ? "Too few swings to say what changed."
+                  : changes.length
+                    ? "Nothing changed by enough to be sure of."
+                    : "No number could be read in both videos, so there's nothing to compare."}
             </p>
           )}
           {counts && (
@@ -268,14 +270,14 @@ function Changes({ before, after, counts }: { before: Body; after: Body; counts:
               </p>
             </div>
           )}
-          {swings < TO_CALL && !real.length && <p className="text-[14px] leading-relaxed text-(--soft)">It takes about {TO_CALL} swings in each video to call a change. Before has {before.swings.length}, after has {after.swings.length}.</p>}
+          {!unlike && swings < TO_CALL && !real.length && <p className="text-[14px] leading-relaxed text-(--soft)">It takes about {TO_CALL} swings in each video to call a change. Before has {before.swings.length}, after has {after.swings.length}.</p>}
         </div>
       </div>
       <details className="border-t">
         <Disclosure>Every number, both videos</Disclosure>
         <div className="flex flex-col pb-2">
           {[...real.slice(3), ...quiet].map((c) => (
-            <Row key={c.id} c={c} few={tooFew(c)} />
+            <Row key={c.id} c={c} compared={!unlike} />
           ))}
           {missing.map((m) => {
             const why = numberOf(after, m.id)?.why ?? numberOf(before, m.id)?.why ?? "unseen";
@@ -309,15 +311,16 @@ function BigChange({ c }: { c: Change }) {
   );
 }
 
-function Row({ c, few }: { c: Change; few: boolean }) {
+function Row({ c, compared }: { c: Change; compared: boolean }) {
   return (
     <div className="flex items-baseline justify-between gap-4 border-b py-3 text-[15px]">
       <span className="flex flex-col">
         <span>{metric(c.id).name}</span>
-        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : few ? `too few swings to call: it takes ${TO_CALL} in each video` : "too small a change to call"}</span>
+        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : WHY_NOT_CALLED[c.why ?? "small"]}</span>
       </span>
       <span className={cn(mono.value, "shrink-0 text-right")}>
-        {show(c.id, c.before)} → {show(c.id, c.after)} <span className="text-muted-foreground">({showBy(c.id, c.by)})</span>
+        {show(c.id, c.before)} {compared ? "→" : "and"} {show(c.id, c.after)}
+        {compared && <span className="text-muted-foreground"> ({showBy(c.id, c.by)})</span>}
       </span>
     </div>
   );
@@ -357,6 +360,7 @@ function HowItWorks() {
       <div className="flex max-w-[68ch] flex-col gap-3 pb-4 text-[15px] leading-relaxed text-(--soft)">
         <p>Each hit is found by its sound. A body tracker made by Google runs on this phone and finds the joints in the pictures round each one. Nothing is uploaded.</p>
         <p>A number is only read where both body parts it joins face across the camera, and it holds still either side of the hit. Each video&apos;s number is the middle of its swings, and a change is only called with about {TO_CALL} readable swings in each video, and when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
+        <p>Two videos are only compared when both see the player from about the same angle, judged by how their shoulders and hips face the camera. The same swing filmed from further round gives different numbers.</p>
         <p>Lean is measured against the edge of the picture, so keep the phone level, and the same way up in both videos.</p>
         <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. Other numbers, like where the ball was met, how far the elbow was from the body and how early the racket hand got up, are left out until they&apos;ve been checked properly on real videos.</p>
         <p>Early version: checked on one squash player&apos;s filmed forehands and a public set of tennis players&apos; swings, not yet against a lab. Treat it as a second pair of eyes, not the final word.</p>
