@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
-import { parseRoute } from "../coach/plan";
+import { coached, decode, encode, filmsToo, justCounts, nextRetest, parseRoute, readPlan, stateOf, theirNext, DAY_MS, type Plan } from "../coach/plan";
+import { askMessage, ownMessage } from "../coach/words";
 import { LINKS, LINK_IDS, PAGES, PAGE_IDS, linkUrl, pageHref, pageUrl } from "./pages";
 import { BALLS, PICKS, PICTURE, SO_FAR, endOf, isIn } from "./try";
 
@@ -57,4 +58,38 @@ test("what the example says at the end comes from the test every real result get
   assert.equal(endOf("ooooo").before.hit, 12);
   assert.equal(endOf("iiiii").before.hit, 17);
   assert.equal(endOf("iiiii").means, "level"); // called generously enough, the same second count proves nothing
+});
+
+const T0 = 29_000_000 * 60_000;
+const alone: Plan = {
+  id: "solo0001", made: T0, coach: "", player: "", hand: "right", aim: { on: "words", shot: "7-iron", target: "Within 10 yards of the flag" },
+  fix: null, cue: "", drill: "", gap: 2, other: "", counts: [], remote: true, noVideo: true, solo: true,
+};
+const counted: Plan = { ...alone, counts: [{ at: T0, kind: "first", hit: 14, of: 40 }] };
+
+test("a player on their own counts now, whenever they like, and again when it's due, with nobody waiting", () => {
+  assert.deepEqual(parseRoute("#/my-shot"), { to: "my-shot" });
+  assert.equal(theirNext(alone, T0), "first");
+  assert.equal(theirNext(counted, T0 + 3 * DAY_MS), "practice");
+  assert.equal(nextRetest(counted), T0 + 14 * DAY_MS);
+  assert.equal(theirNext(counted, T0 + 14 * DAY_MS), "retest");
+  assert.ok(!filmsToo(alone) && justCounts(alone));
+});
+
+test("the mark that it's their own is kept in the link, and means nothing on a coach's plan", () => {
+  assert.deepEqual(decode(encode(counted)), counted);
+  assert.equal(readPlan({ ...counted, noVideo: undefined })?.solo, undefined);
+});
+
+test("sent to a coach, it's a player who needs their one fix", () => {
+  const theirs = coached({ ...counted, player: "Maya" }, "Sam");
+  assert.deepEqual([theirs.solo, theirs.coach, theirs.player, theirs.counts.length], [undefined, "Sam", "Maya", 1]);
+  assert.equal(stateOf(theirs, T0 + DAY_MS), "fix");
+  const plan = { ...counted, solo: undefined };
+  assert.equal(coached(plan, "Sam"), plan);
+});
+
+test("what they send says the count, and to themselves when to count again", () => {
+  assert.equal(ownMessage(counted, "https://x.test/#plan=a"), `My 7-iron: 14 of 40 in. Count 40 again around ${new Date(T0 + 14 * DAY_MS).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. https://x.test/#plan=a`);
+  assert.equal(askMessage({ ...counted, player: "Maya" }, counted.counts[0], "https://x.test/"), "Maya here. I got 14 of 40 in, 7-iron. Could you give me one thing to work on? This opens my count: https://x.test/");
 });

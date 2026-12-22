@@ -10,7 +10,8 @@ import { BringBack } from "../coach/keep-copy";
 import { DISPLAY, LinkButton, RowLink } from "../coach/bits";
 import { encode, lastOf, rate, type Plan, type Store } from "../coach/plan";
 import { swap } from "../coach/use-page";
-import { capital, coachName, shotWords } from "../coach/words";
+import { capital, shotWords } from "../coach/words";
+import { standing } from "../front/pick-up";
 import { pageHref } from "../front/pages";
 import { fromIcon, liveOf, readIcon } from "./carry";
 import { PasteLink } from "./paste-link";
@@ -46,7 +47,7 @@ export function AppHome({ store, mine, onStore }: { store: Store; mine: Store; o
                   <span className="flex items-center justify-between gap-4">
                     <span className="flex min-w-0 flex-col gap-1.5">
                       <span className={cn(DISPLAY, "truncate text-[25px] leading-[1.15]")}>{capital(shotWords(p))}</span>
-                      <span className="truncate text-[13.5px] text-(--soft)">From {p.team ? p.team.name : coachName(p)}</span>
+                      <span className="truncate text-[13.5px] text-(--soft)">{capital(standing(p))}</span>
                     </span>
                     {last && <span className={cn(mono.value, "shrink-0 text-[19px] leading-none text-(--you)")}>{rate(last)}%</span>}
                   </span>

@@ -10,11 +10,11 @@ import { ArrowLeft, Menu as MenuIcon, X } from "lucide-react";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { KEPT_HREF, PAGES, pageHref } from "../front/pages";
-import { pickUps } from "../front/pick-up";
+import { pickUps, standing } from "../front/pick-up";
 import { Label, RowLink } from "./bits";
 import { BRAND } from "./brand";
 import type { Plan, Store } from "./plan";
-import { capital, coachName, shotWords } from "./words";
+import { capital, shotWords } from "./words";
 
 type Props = {
   /** This phone has a coach's players or teams on it. */
@@ -90,13 +90,14 @@ function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "du
           {plans.length > 0 && (
             <Group title="Your practice">
               {plans.map(({ plan, href }) => (
-                <Line key={plan.id} href={href} more={`From ${plan.team ? plan.team.name : coachName(plan)}`}>
+                <Line key={plan.id} href={href} more={capital(standing(plan))}>
                   {capital(shotWords(plan))}
                 </Line>
               ))}
             </Group>
           )}
           <Group title="On your own">
+            <Line href="#/my-shot">Pick your own shot</Line>
             <Line href="#/film">Count a video</Line>
             <Line href="#/swing">Compare two swings</Line>
             <Line href="#/filming">Where to put the phone</Line>

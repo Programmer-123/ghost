@@ -9,16 +9,16 @@ import { cn } from "@/lib/utils";
 import { BRAND } from "../coach/brand";
 import { LinkButton, RowLink } from "../coach/bits";
 import { TEST_BALLS, type Plan, type Store } from "../coach/plan";
-import { capital, coachName, shotWords } from "../coach/words";
+import { capital, shotWords } from "../coach/words";
 import { HEADING, LEAD, TITLE, WRAP } from "./look";
 import { KEPT_HREF, pageHref, type PageId } from "./pages";
-import { pickUps } from "./pick-up";
+import { pickUps, standing } from "./pick-up";
 import { Pages, Send } from "./share";
 import { Try } from "./try-it";
 
 const DOORS: [PageId, string, string][] = [
   ["coach", "I coach", "Show your players if it's working."],
-  ["play", "I play", "See if your practice is paying off."],
+  ["play", "I play", "Count one shot now, and again in two weeks."],
   ["team", "I run a team", "One link, and everyone counts."],
 ];
 
@@ -52,7 +52,7 @@ export function PickUp({ mine, seen, waiting = null }: { mine: Store; /** The pl
         {plans.map(({ plan: p, href }) => (
           <RowLink key={p.id} href={href} className={row}>
             <span className="text-[16px]">
-              {capital(shotWords(p))} <span className="text-(--soft)">from {p.team ? p.team.name : coachName(p)}</span>
+              {capital(shotWords(p))} <span className="text-(--soft)">{standing(p)}</span>
             </span>
           </RowLink>
         ))}
