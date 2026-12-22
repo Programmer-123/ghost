@@ -94,7 +94,7 @@ def _write(path, rows):
     path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
 
-def test_blind_answers_join_unless_the_picture_was_marked_and_new_channels_are_fresh(mock_root, tmp_path):
+def test_blind_answers_join_with_their_marks_and_new_channels_are_fresh(mock_root, tmp_path):
     new = tmp_path / "new"
     new.mkdir()
     labels, judged = files.read_jsonl(mock_root / "labels.jsonl"), files.read_jsonl(mock_root / "judged.jsonl")
@@ -111,7 +111,8 @@ def test_blind_answers_join_unless_the_picture_was_marked_and_new_channels_are_f
                                         {"key": ff[2]["key"], "answer": "fix", "marked": True},
                                         {"key": files.key_of(late[1]), "answer": "neither", "marked": False}])
     rows = {r["key"]: r for r in files.load_rows(new, before=mock_root)}
-    assert [rows[r["key"]]["blind"] for r in ff] == [ff[0]["frames_show"], other[ff[1]["frames_show"]], None]
+    assert [rows[r["key"]]["blind"] for r in ff] == [ff[0]["frames_show"], other[ff[1]["frames_show"]], "fix"]
+    assert [rows[r["key"]]["marked"] for r in ff] == [False, False, True]
     assert {k for k, r in rows.items() if r["fresh"]} == {files.key_of(late[1])}  # coach 3 was there before
     assert not any(r["fresh"] for r in files.load_rows(new))
     out = inventory(new, sample=2, before=mock_root)

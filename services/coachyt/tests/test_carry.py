@@ -8,7 +8,7 @@ import shutil
 import numpy as np
 import pytest
 
-from coachyt import carry, files, fixture, run
+from coachyt import carry, files, fixture, pack, run
 
 
 @pytest.fixture(scope="module")
@@ -94,3 +94,22 @@ def test_a_second_export_adds_its_clips_once(carried, tmp_path):
     carry.out(root, tmp_path / "more", tmp_path / "parts2", log=lambda *_: None)
     done = carry.back([t / "parts", tmp_path / "parts2"], root, tmp_path / "d", tmp_path / "w")
     assert done["clips"] == len(labels) and done["rows"]["measured"] == 1 and done["fresh_rows"] > 0
+
+
+def test_how_the_camera_saw_it_comes_across_on_the_same_frames(tmp_path):
+    root = fixture.build(tmp_path / "mock", channels=6, videos=2, clips=2)
+    run.pack_all(root, tmp_path / "work", log=lambda *a: None)
+    carry.out(root, tmp_path / "work", tmp_path / "parts", log=lambda *a: None)
+    carry.back([tmp_path / "parts"], root, tmp_path / "data", tmp_path / "away")
+    made = carry.look_out(root, tmp_path / "look", size=10, log=lambda *a: None)
+    got = carry.look_back(tmp_path / "look", tmp_path / "away")
+    assert got["clips"] == made["clips"] and got["frames_differ"] == 0
+    name = sorted({r["skeleton"] for r in files.read_jsonl(root / "labels.jsonl")})[0]
+    look = {}
+    _, mask = pack.pack_clip(files.load_pose(root / "pose" / name), look)
+    with np.load(tmp_path / "away" / "clips.npz") as z:
+        at = [str(n) for n in z["names"]].index(carry.code("clip", name))
+    with np.load(tmp_path / "away" / "look.npz") as z:
+        assert np.abs(z["flat"][at][mask] - look["flat"][mask]).max() < 2e-3
+        assert np.abs(z["facing"][at][mask] - look["facing"][mask]).max() < 2e-3
+        assert (z["seen"][at][mask] == np.rint(look["seen"][mask] * 15)).all()

@@ -31,6 +31,12 @@ def _pieces(p: np.ndarray, t: np.ndarray, torso: float) -> list[tuple[int, int]]
     return [(a, b) for a, b in zip(edges, edges[1:]) if b - a >= MIN_PIECE]
 
 
+def facing(p: np.ndarray) -> float:
+    """Which way a piece faces before it is turned, in radians: 0 towards the camera, a quarter turn is side on."""
+    d = np.median(p[:, AT[23]] - p[:, AT[24]], axis=0)
+    return float(np.arctan2(d[2], d[0]))
+
+
 def face_forward(p: np.ndarray) -> np.ndarray:
     """Turn a piece about the vertical so the typical right-to-left hip line points along +x."""
     d = np.median(p[:, AT[23]] - p[:, AT[24]], axis=0)
@@ -41,8 +47,12 @@ def face_forward(p: np.ndarray) -> np.ndarray:
     return p @ np.array([[c, 0, -s], [0, 1, 0], [s, 0, c]])
 
 
-def pack_clip(pose: dict) -> tuple[np.ndarray, np.ndarray]:
-    """(FRAMES, 21, 3) positions and a (FRAMES,) mask. An all-false mask means the clip holds too little movement."""
+def pack_clip(pose: dict, look: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """(FRAMES, 21, 3) positions and a (FRAMES,) mask. An all-false mask means the clip holds too little movement.
+
+    look: a dict to be filled with how the camera saw it, on the same frames: `facing` (radians), `flat` (FRAMES, 21,
+    2) places in the picture in picture heights, and `seen` (FRAMES, 21), how sure the pose model was of each joint.
+    """
     out, mask = np.zeros((FRAMES, len(JOINTS), 3), np.float32), np.zeros(FRAMES, bool)
     w = pose["world"][:, JOINTS].astype(float) * np.array([1.0, -1.0, -1.0])  # y up, z towards the camera
     ok = np.isfinite(w).all((1, 2)) & np.isfinite(pose["t"])
@@ -51,6 +61,12 @@ def pack_clip(pose: dict) -> tuple[np.ndarray, np.ndarray]:
     p, t = w[ok], np.asarray(pose["t"], float)[ok]
     order = np.argsort(t, kind="stable")
     p, t = p[order], t[order]
+    if look is not None:
+        side = pose["img"][:, JOINTS, :2].astype(float)[ok][order] * np.array([pose["size"][0] / pose["size"][1], 1.0])
+        extra = np.nan_to_num(np.c_[side.reshape(len(t), -1), pose["vis"][:, JOINTS].astype(float)[ok][order]])
+        n = len(JOINTS)
+        look |= {"facing": np.zeros(FRAMES, np.float32), "flat": np.zeros((FRAMES, n, 2), np.float32),
+                 "seen": np.zeros((FRAMES, n), np.float32)}
     up = p[:, [AT[11], AT[12]]].mean(1) - p[:, [AT[23], AT[24]]].mean(1)
     torso = float(np.median(np.linalg.norm(up, axis=1)))
     if not 0.1 < torso < 1.5:
@@ -65,6 +81,11 @@ def pack_clip(pose: dict) -> tuple[np.ndarray, np.ndarray]:
         out[inside] = np.stack([np.interp(grid[inside], t[a:b], flat[:, k]) for k in range(flat.shape[1])],
                                1).reshape(len(inside), len(JOINTS), 3)
         mask[inside] = True
+        if look is not None:
+            on = np.stack([np.interp(grid[inside], t[a:b], extra[a:b, k]) for k in range(extra.shape[1])], 1)
+            look["facing"][inside] = facing(p[a:b])
+            look["flat"][inside] = on[:, :2 * n].reshape(-1, n, 2)
+            look["seen"][inside] = on[:, 2 * n:]
     if mask.sum() < MIN_FRAMES:
         mask[:] = False
         out[:] = 0

@@ -2,6 +2,8 @@
 Owner: aryan.
 
     python -m coachyt.carry out  --data <youtube_poc folder> --work <own folder> --to <new folder> [--before <folder>]
+    python -m coachyt.carry look-out  --data <youtube_poc folder> --to <new folder>
+    python -m coachyt.carry look-back --parts <that folder> --work <work folder>
     python -m coachyt.carry back --parts <that folder>... --labels <folder with the label files> --data <new dataset
                                  folder> --work <new work folder>
 
@@ -24,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from coachyt import files
+from coachyt import files, pack
 
 STEP = 128  # positions are kept to 1/128 of a torso length, about 4 mm: finer than the skeleton itself shakes
 ANSWERS = ("sport", "stroke", "body_part", "phase", "frames_show", "on_screen", "scope", "level_hint", "confidence",
@@ -70,22 +72,23 @@ def coded(root: Path, before: set[str] | None = None) -> tuple[dict[str, list[di
     return lists, new_key
 
 
-def squeeze(x: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def squeeze(x: np.ndarray, mask: np.ndarray, step: int = STEP) -> tuple[np.ndarray, np.ndarray]:
     """(packed mask bits, packed positions). Only posed frames, as steps from the frame before; small steps, either
     way, become small numbers, which pack well."""
-    q = np.rint(x[mask].astype(np.float32).reshape(-1, x.shape[2] * 3) * STEP).astype(np.int32)
+    q = np.rint(x[mask].astype(np.float32).reshape(-1, x.shape[2] * 3) * step).astype(np.int32)
     d = np.diff(q, axis=0, prepend=np.zeros((1, q.shape[1]), np.int32)).T
     low_high = np.frombuffer(((d << 1) ^ (d >> 31)).astype("<u2").tobytes(), np.uint8).reshape(-1, 2)
     raw = bz2.compress(np.ascontiguousarray(low_high.T).tobytes(), 9)
     return np.packbits(mask, axis=1), np.frombuffer(raw, np.uint8)
 
 
-def unsqueeze(bits: np.ndarray, raw: np.ndarray, frames: int, joints: int = 21) -> tuple[np.ndarray, np.ndarray]:
+def unsqueeze(bits: np.ndarray, raw: np.ndarray, frames: int, joints: int = 21, step: int = STEP
+              ) -> tuple[np.ndarray, np.ndarray]:
     mask = np.unpackbits(bits, axis=1)[:, :frames].astype(bool)
     low_high = np.frombuffer(bz2.decompress(raw.tobytes()), np.uint8).reshape(2, -1)
     z = np.frombuffer(np.ascontiguousarray(low_high.T).tobytes(), "<u2").reshape(joints * 3, -1).T.astype(np.int32)
     x = np.zeros((*mask.shape, joints, 3), np.float16)
-    x[mask] = (np.cumsum((z >> 1) ^ -(z & 1), axis=0) / STEP).reshape(-1, joints, 3)
+    x[mask] = (np.cumsum((z >> 1) ^ -(z & 1), axis=0) / step).reshape(-1, joints, 3)
     return x, mask
 
 
@@ -131,6 +134,67 @@ def out(root: Path, work: Path, to: Path, before: Path | None = None, size: int 
             write(f"{'b' if what == 'clips' else 'c'}-{what}-{k // size:02d}.npz", held.getvalue(), clips=len(part))
     return {"what": "files to carry, counts only", **files.PROVENANCE, "files": len(made),
             "bytes": sum(f["bytes"] for f in made.values())}
+
+
+def look_out(root: Path, to: Path, size: int = 600, log=print) -> dict:
+    """How the camera saw each clip: which way the player faces, where the joints are in the picture, how well seen.
+
+    Written apart from the skeletons, on the same frames, because it was asked for later.
+    """
+    to.mkdir(parents=True, exist_ok=True)
+    names, made = sorted({r["skeleton"] for r in files.read_jsonl(root / "labels.jsonl")}), {}
+    for k in range(0, len(names), size):
+        got = []
+        for name in names[k:k + size]:
+            pose, look = files.load_pose(root / "pose" / name), {}
+            if pose is not None:
+                _, mask = pack.pack_clip(pose, look)
+                if mask.any():
+                    got.append((code("clip", name), mask, look))
+        if not got:
+            continue
+        mask = np.stack([m for _, m, _ in got])
+        flat = np.stack([v["flat"] for _, _, v in got]).clip(-4, 4)
+        bits, raw = squeeze(np.concatenate([flat, np.zeros_like(flat[..., :1])], -1), mask, 1000)
+        seen = np.rint(np.stack([v["seen"] for _, _, v in got])[mask].clip(0, 1) * 15).astype(np.uint8)
+        held = io.BytesIO()
+        np.savez(held, names=np.array([n for n, _, _ in got]), bits=bits, raw=raw, frames=mask.shape[1],
+                 seen=np.frombuffer(bz2.compress(seen.T.tobytes(), 9), np.uint8),
+                 facing=np.stack([v["facing"] for _, _, v in got]).astype(np.float16))
+        n, data = f"d-look-{k // size:02d}.npz", held.getvalue()
+        (to / n).write_bytes(data)
+        made[n] = {"bytes": len(data), "sha256": _digest(data), "clips": len(got)}
+        (to / "list.json").write_text(json.dumps({**files.PROVENANCE, "files": made}, indent=1), encoding="utf-8")
+        log(n, len(data), made[n]["sha256"], len(got))
+    return {"what": "how the camera saw each clip, counts only", **files.PROVENANCE, "files": len(made),
+            "bytes": sum(f["bytes"] for f in made.values()), "clips": sum(f["clips"] for f in made.values())}
+
+
+def look_back(parts: Path, work: Path) -> dict:
+    """Join the files of `look_out` into look.npz, in the order of clips.npz. A clip without one stays unknown."""
+    made = json.loads((parts / "list.json").read_text(encoding="utf-8"))["files"]
+    with np.load(work / "clips.npz") as z:
+        names, mask = {str(n): i for i, n in enumerate(z["names"])}, z["mask"]
+    facing, have = np.full(mask.shape, np.nan, np.float16), np.zeros(len(mask), bool)
+    flat, seen = np.zeros((*mask.shape, 21, 2), np.float16), np.zeros((*mask.shape, 21), np.uint8)
+    other = 0
+    for n in sorted(made):
+        raw = (parts / n).read_bytes()
+        if _digest(raw) != made[n]["sha256"]:
+            raise ValueError(f"checksum differs: {n}")
+        with np.load(io.BytesIO(raw)) as z:
+            x, m = unsqueeze(z["bits"], z["raw"], int(z["frames"]), step=1000)
+            s = np.zeros((*m.shape, 21), np.uint8)
+            s[m] = np.frombuffer(bz2.decompress(z["seen"].tobytes()), np.uint8).reshape(21, -1).T
+            for i, name in enumerate(z["names"]):
+                at = names.get(str(name))
+                if at is None or not (m[i] == mask[at]).all():
+                    other += at is not None
+                    continue
+                flat[at], seen[at], facing[at], have[at] = x[i, :, :, :2], s[i], z["facing"][i], True
+    np.savez(work / "look.npz", flat=flat, seen=seen, facing=facing, have=have)
+    return {"what": "camera views carried back, counts only", **files.PROVENANCE, "clips": int(have.sum()),
+            "of": len(have), "frames_differ": int(other)}
 
 
 def back(parts: list[Path], labels: Path, root: Path, work: Path) -> dict:
@@ -187,7 +251,16 @@ def main(argv: list[str] | None = None) -> int:
             q.add_argument(f"--{w}", required=True, **({"nargs": "+"} if w == "parts" else {}))
         if name == "out":
             q.add_argument("--before", help="an older copy of the dataset; marks channels that are new since then")
+    for name, wanted in (("look-out", ("data", "to")), ("look-back", ("parts", "work"))):
+        q = sub.add_parser(name)
+        for w in wanted:
+            q.add_argument(f"--{w}", required=True)
     a = vars(ap.parse_args(argv))
+    if a["cmd"].startswith("look"):
+        first, second = (Path(v).expanduser() for k, v in a.items() if k != "cmd")
+        say = {"log": lambda *t: print(*t, file=sys.stderr)} if a["cmd"] == "look-out" else {}
+        print(files.canonical((look_out if a["cmd"] == "look-out" else look_back)(first, second, **say)))
+        return 0
     p = {k: Path(v).expanduser() for k, v in a.items() if k not in ("cmd", "parts") and v}
     if a["cmd"] == "out":
         done = out(p["data"], p["work"], p["to"], p.get("before"), log=lambda *t: print(*t, file=sys.stderr))

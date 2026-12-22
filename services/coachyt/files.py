@@ -129,7 +129,8 @@ def load_pose(path: Path) -> dict | None:
     try:
         with np.load(path, allow_pickle=False) as z:
             out = {"fps": float(z["fps"]), "t": np.asarray(z["t"], float), "world": np.asarray(z["world"], np.float32),
-                   "vis": np.asarray(z["vis"], np.float32)}
+                   "vis": np.asarray(z["vis"], np.float32), "img": np.asarray(z["img"], np.float32),
+                   "size": np.asarray(z["size"], float)}
     except (OSError, KeyError, ValueError, EOFError):
         return None
     ok = out["world"].ndim == 3 and out["world"].shape[1:] == (33, 3) and len(out["t"]) == len(out["world"]) >= 8
