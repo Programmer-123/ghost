@@ -7,10 +7,12 @@ import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Big, ByHand, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
 import { TEST_BALLS, encode, lastOf, teamFrom, type Plan } from "./plan";
+import { countedAt, countedHow } from "./practice-words";
 import { KIND_WORDS, capital, coachName, day, shotWords, targetWords, who } from "./words";
 
 export function CountLink({ plan, own, removed = false, onAdd }: { plan: Plan; /** This phone's own copy, when it is the player's. */ own?: Plan; /** Its coach took this player off this phone. */ removed?: boolean; onAdd: () => void }) {
   const last = lastOf(plan);
+  const how = last && countedHow(plan, last);
   const coach = coachName(plan);
   const team = plan.team ? { ...plan, team: plan.team } : null;
   return (
@@ -20,13 +22,13 @@ export function CountLink({ plan, own, removed = false, onAdd }: { plan: Plan; /
           <Label>{plan.solo ? "Sent to a coach" : plan.team ? `${plan.team.name}, for ${coach}` : `For ${coach}`}</Label>
           <h1 className={cn(DISPLAY, "text-[clamp(44px,12.4vw,76px)] leading-[0.98] text-balance wrap-anywhere")}>{last ? `${who(plan)}'s count.` : `${who(plan)} hasn't counted yet.`}</h1>
           <p className="text-[16px] leading-relaxed text-pretty text-(--soft)">
-            {capital(shotWords(plan))}. {targetWords(plan)}.
+            {last ? countedAt(plan, last) : `${capital(shotWords(plan))}. ${targetWords(plan)}.`}
           </p>
         </div>
         {plan.sample && <MadeUp />}
         {last && (
           <>
-            <Big count={last} label={KIND_WORDS[last.kind]} when={day(last.at)} />
+            <Big count={last} label={how ? `${KIND_WORDS[last.kind]}, ${how}` : KIND_WORDS[last.kind]} when={day(last.at)} />
             <span>
               <ByHand />
             </span>
