@@ -112,7 +112,7 @@ from here.
 | 6. Right leg | Doesn't apply | Not proven | Doesn't apply |
 | 7. Contact | **Fails**: from the sound's moment to the eye's it moves 2.4° in the middle and 9.3° at 9 in 10. 15 of 20 stay under 5° | Not tried | 2 hits: not proven |
 
-- **Contact is the lean's problem.** On these clips the sound came 50 to 175 ms after the ball met the racket on 19 of the 22,
+- **Contact is the lean's problem.** On these clips the sound came 50 to 175 ms after the ball met the racket on 20 of the 22,
   and by a different amount each time. Clips re-saved for the web may have sound and picture out of step, so a phone's own
   video may be better. Until contact is timed from the picture, or a phone's video is shown to be in step, a lean change on
   tennis under about 10° shouldn't be trusted.
