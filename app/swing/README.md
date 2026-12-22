@@ -6,7 +6,7 @@ Two videos of a player, before and after a fix, measured on the coach's own phon
 2. **What changed at the hit:** at most three numbers, big, and only the ones that moved by more than the player's own swings vary. Everything else is behind "Every number, both videos", with the reason any number couldn't be read.
 3. **The count beside it**, for a player with a first count and a re-test: "The swing changed and so did the count. That's worth showing them, but it doesn't prove one caused the other."
 
-If the count hasn't clearly moved (`verdict` in plan.ts), it says so instead. Nothing is called with fewer than three readable swings in either video.
+If the count hasn't clearly moved (`verdict` in plan.ts), it says so instead. Nothing is called with fewer than six readable swings in either video: with five each, the shuffle can't get under the bar however far apart they are.
 
 It opens from the coach page's home ("Compare two swings", `#/swing`) and from each player ("Body check", `#/p/<id>/swing`). It is fetched only when opened, and so is the tracker.
 
@@ -34,7 +34,7 @@ The three rules (`measure.ts`):
 
 1. A number is read only where both body parts it joins lie within about 30° of the picture's plane, judged by the tracker's own depth guess. A leg pointing at the camera looks straight whatever the knee does.
 2. Every point it uses must be clearly seen (0.5 for the body, 0.3 for a blurred arm), and the hit's picture must sit on the line between its two neighbours: a tracker jump leaves that swing out of that number.
-3. A clip's number is the middle of its readable swings (at least 3, and at least half of them), with a spread. A change is never called with fewer than 3 readable swings on either side, and it takes about 6 in each: at five against five, even two sets of swings with nothing in common can't be told from chance once two numbers are compared. A change is only called when it is bigger than the number's floor (what the tracker gets wrong on the same swing) **and** a shuffle test says the gap between the two middles is beyond chance, with Holm's correction across all the numbers compared (`compare.ts`).
+3. A clip's number is the middle of its readable swings (at least 3, and at least half of them), with a spread. A change is never called with fewer than 6 readable swings on either side: at five against five, even two sets of swings with nothing in common can't be told from chance once two numbers are compared. A change is only called when it is bigger than the number's floor (what the tracker gets wrong on the same swing) **and** a shuffle test says the gap between the two middles is beyond chance, with Holm's correction across all the numbers compared (`compare.ts`).
 
 ### Filmed alike
 

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DRAWN, bodyOf, lineUp, shownOf, viewOf, type Body } from "./body";
-import { MOST_TIPPED, SAME_VIEW, TO_CALL, chanceOf, compare, notAlike, show, showBy, type Filmed } from "./compare";
+import { FEWEST, MOST_TIPPED, SAME_VIEW, chanceOf, compare, notAlike, show, showBy, type Filmed } from "./compare";
 import { LEFT_OUT, LM, METRICS, asShown, readSwing, summarise, whyNot, type MetricId, type Pose, type Spot, type Spot3, type Summary, type SwingRead } from "./measure";
 
 /** Two clips' numbers, both filmed from the player's left. */
@@ -52,6 +52,14 @@ test("a knee bent across the picture reads as its bend", () => {
     assert.ok(Math.abs(r.values.knee! - knee) < 1, `${knee} read as ${r.values.knee}`);
     assert.equal(r.forward, 1);
   }
+});
+
+test("with no way forward to go on, the front knee isn't guessed", () => {
+  const still = player().map((q) => ({ ...q, p: q.p.map((a, i) => (i === LM.rWrist ? { ...a, x: 0.7 } : a)) }));
+  const r = readSwing(still, 1000, "right", 1)!;
+  assert.equal(r.forward, 0);
+  assert.equal(r.values.knee, undefined);
+  assert.equal(r.why.knee, "view");
 });
 
 test("a shin pointing at the camera isn't read", () => {
@@ -177,8 +185,8 @@ test("nothing is called from fewer than three swings, however far apart they are
   }
   // Nor can three against three, or anything short of what the page tells the coach it takes, with every number read.
   const clip = (n: number, more: number) => METRICS.map((m) => clipOf(m.id, Array.from({ length: n }, (_, i) => 100 + ((i * 7) % n) + more)));
-  for (let n = 3; n < TO_CALL; n += 1) assert.ok(changed(clip(n, 0), clip(n, 300)).every((c) => !c.real), `${n} swings each`);
-  assert.ok(changed(clip(TO_CALL, 0), clip(TO_CALL, 300)).every((c) => c.real));
+  for (let n = 3; n < FEWEST; n += 1) assert.ok(changed(clip(n, 0), clip(n, 300)).every((c) => !c.real), `${n} swings each`);
+  assert.ok(changed(clip(FEWEST, 0), clip(FEWEST, 300)).every((c) => c.real));
 });
 
 test("a body kept with the numbers since left out still opens, and they are neither shown nor compared", () => {
@@ -269,8 +277,13 @@ test("numbers read the way a coach says them", () => {
   assert.deepEqual([showBy("knee", 3.6), showBy("knee", -3.6), showBy("knee", -0.3), showBy("knee", 0)], ["+4°", "−4°", "0°", "0°"]);
 });
 
-test("nothing is called with fewer than three readable swings on either side", () => {
+test("nothing is called with fewer than six readable swings on either side, and six are enough", () => {
   const one = summarise(swingsWith([30])), two = summarise(swingsWith([60, 61])), many = summarise(swingsWith([60, 61, 59, 60, 62]));
+  for (let n = 3; n <= 6; n += 1) {
+    const around = (v: number) => summarise(swingsWith([0, 1, -1, 2, -2, 0.5].slice(0, n).map((d) => v + d)));
+    const knee = changed(around(20), around(60)).find((c) => c.id === "knee")!;
+    assert.deepEqual([knee.real, knee.why], n === 6 ? [true, undefined] : [false, "few"], `${n} swings each`);
+  }
   for (const [a, b] of [[one, one.map((s) => (s.id === "knee" ? { ...s, middle: 70, values: [70] } : s))], [many, two], [two, many]] as const) assert.ok(changed(a, b).every((c) => !c.real));
 });
 

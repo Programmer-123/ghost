@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { turnBetween, type Box, type Grey } from "../filming/level";
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 import { BONES, DRAWN, bodyOf, lineUp, numberOf, shownOf, type Body } from "./body";
-import { NOT_ALIKE, TO_CALL, WHY_NOT_CALLED, compare, notAlike, show, showBy, wordFor, type Change } from "./compare";
+import { FEWEST, NOT_ALIKE, WHY_NOT_CALLED, compare, notAlike, show, showBy, wordFor, type Change } from "./compare";
 import { ENOUGH, METRICS, NEVER, metric, whyNot, type Hand } from "./measure";
 import { ClipError, frameAt, readClip, type Step } from "./tracker";
 import { getBody, putBody, type Kept, type Side } from "./store";
@@ -110,6 +110,8 @@ function stepWords(s: Step | null): string {
 const TROUBLE: Record<ClipError["why"], string> = {
   tracker: "The body tracker didn't start. Check you're online for the first go (it's about 30 MB, once), then try again.",
   video: "This browser can't open that video. Try it on your phone, or a copy that has been sent on WhatsApp.",
+  black: "This browser couldn't read the pictures in that video, so nothing was measured. It isn't how it was filmed. Load the page again and retry, or try it in another browser.",
+  stopped: "Reading stopped part way through, so nothing was measured. The video itself may be fine. Load the page again and retry.",
   "no-hits": "No hits could be heard in this video, so there's nothing to measure. A clip with the sound on, of real balls being hit, works best.",
 };
 
@@ -153,7 +155,7 @@ function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: 
       )}
       {!kept && !busy && (
         <p className="text-[15px] leading-relaxed text-(--soft)">
-          {side === "before" ? "Their video from before the fix." : "Their video since, filmed from the same spot as the first."} Up to {12} hits are measured, so a clip of about ten swings is right.
+          {side === "before" ? "Their video from before the fix." : "Their video since, filmed from the same spot as the first."} Film about ten swings from the side, at normal speed and not in slow motion. Up to {12} hits are measured.
         </p>
       )}
       {kept && !busy && !kept.body.view && kept.body.swings.length > 0 && <p className="text-[15px] leading-relaxed text-(--soft)">Open this video again to compare it. It was read before the page checked where a video was filmed from.</p>}
@@ -216,10 +218,14 @@ function Swing({ kept, side }: { kept: Kept; side: Side }) {
               </div>
             ))}
           </dl>
-          <p className="text-[14px] leading-relaxed text-(--soft)">{body.swings.length === 1 ? "One swing, as it was read." : "Each swing, as it was read."} It takes at least {ENOUGH.swings} swings for a video&apos;s number, and {TO_CALL} in each video to call a change.</p>
+          <p className="text-[14px] leading-relaxed text-(--soft)">{body.swings.length === 1 ? "One swing, as it was read." : "Each swing, as it was read."} It takes at least {ENOUGH.swings} swings for a video&apos;s number, and {FEWEST} in each video to call a change.</p>
         </div>
       ) : (
-        <p className="text-[15px] leading-relaxed text-(--soft)">Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light.</p>
+        <p className="text-[15px] leading-relaxed text-(--soft)">
+          {body.swings.length < ENOUGH.swings
+            ? `Too few swings to give a number: ${body.swings.length} could be read. It takes ${ENOUGH.swings}, and at least ${FEWEST} in each video to call a change. About ten is right.`
+            : "Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light."}
+        </p>
       )}
     </div>
   );
@@ -277,6 +283,7 @@ function Compared({ before, after, tilt, counts }: { before: Body; after: Body; 
   const quiet = changes.filter((c) => !c.real);
   const missing = METRICS.filter((m) => !changes.some((c) => c.id === m.id));
   const swings = Math.min(before.swings.length, after.swings.length);
+  const few = swings < ENOUGH.swings || (changes.length > 0 && changes.every((c) => c.why === "few"));
   return (
     <section className="ghost-hud flex flex-col gap-8 p-6 sm:p-10" aria-label="What changed">
       <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-8", !unlike && "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-14")}>
@@ -294,13 +301,7 @@ function Compared({ before, after, tilt, counts }: { before: Body; after: Body; 
             </ul>
           ) : (
             <p className="text-[17px] leading-relaxed text-pretty">
-              {unlike
-                ? NOT_ALIKE[unlike]
-                : swings < ENOUGH.swings || (changes.length > 0 && changes.every((c) => c.why === "few"))
-                  ? "Too few swings to say what changed."
-                  : changes.length
-                    ? "Nothing changed by enough to be sure of."
-                    : "No number could be read in both videos, so there's nothing to compare."}
+              {unlike ? NOT_ALIKE[unlike] : few ? "Too few swings to say what changed." : changes.length ? "Nothing changed by enough to be sure of." : "No number could be read in both videos, so there's nothing to compare."}
             </p>
           )}
           {counts && (
@@ -314,7 +315,7 @@ function Compared({ before, after, tilt, counts }: { before: Body; after: Body; 
               </p>
             </div>
           )}
-          {!unlike && swings < TO_CALL && !real.length && <p className="text-[14px] leading-relaxed text-(--soft)">It takes about {TO_CALL} swings in each video to call a change. Before has {before.swings.length}, after has {after.swings.length}.</p>}
+          {few && !unlike && <p className="text-[14px] leading-relaxed text-(--soft)">Each video needs at least {FEWEST} swings that can be read before a change is called, because swings differ from each other anyway. Film about ten each time.</p>}
         </div>
       </div>
       <details className="border-t">
@@ -411,9 +412,10 @@ function HowItWorks() {
       <Disclosure>How this is measured</Disclosure>
       <div className="flex max-w-[68ch] flex-col gap-3 pb-4 text-[15px] leading-relaxed text-(--soft)">
         <p>Each hit is found by its sound. A body tracker made by Google runs on this phone and finds the joints in the pictures round each one. Nothing is uploaded.</p>
-        <p>A number is only read where both body parts it joins face across the camera, and it holds still either side of the hit. Each video&apos;s number is the middle of its swings, and a change is only called with about {TO_CALL} readable swings in each video, and when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
+        <p>A number is only read where both body parts it joins face across the camera, and it holds still either side of the hit. Each video&apos;s number is the middle of its swings, and a change is only called with at least {FEWEST} readable swings in each video, and when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
         <p>Two videos are only compared when both see the player from about the same angle, judged by how their shoulders and hips face the camera. The same swing filmed from further round gives different numbers.</p>
         <p>Lean is measured against the edge of the picture, so keep the phone level, and the same way up in both videos. What&apos;s behind the player shows how far the phone was tipped between the two, and that is taken off the second video&apos;s lean before the two are compared. When it can&apos;t be told, a lean must change by {metric("lean").floor}° before it&apos;s called, instead of {metric("lean").level}°.</p>
+        <p>Have only the player in the picture: with somebody else there, the tracker can follow the wrong person.</p>
         <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. Other numbers, like where the ball was met, how far the elbow was from the body and how early the racket hand got up, are left out until they&apos;ve been checked properly on real videos.</p>
         <p>Early version: checked on one squash player&apos;s filmed forehands and a public set of tennis players&apos; swings, not yet against a lab. Treat it as a second pair of eyes, not the final word.</p>
       </div>
