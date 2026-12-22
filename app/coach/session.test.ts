@@ -3,8 +3,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_BOOK, LONG_MS, became, forgetTeam, nowOf, parseBook, putSession, putSetup, typed, type Book, type Session } from "./book";
-import { DAY_MS, EMPTY_STORE, LIMITS, addCount, clock, firstOf, joined, planOf, putPlan, putTeam, stamp, takeIn, theirNext, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
-import { addNames, begin, bringIn, countIn, courtsOf, deal, dueDay, firstNames, goLater, isHere, isLive, kindNow, leave, movedOf, namesIn, nextUp, peopleOf, placeWords, redeal, sessionMessage, setupOf, tallyOf, tickedOf, turnUp, typedCount, type Court } from "./session";
+import { DAY_MS, EMPTY_STORE, LIMITS, addCount, clock, decode, dropCount, encode, firstOf, joined, keepOpen, planOf, putPlan, putTeam, refresh, stamp, stateOf, takeIn, tapped, theirNext, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EARLY_DAYS, addNames, beforeOf, begin, bringIn, canCarryOn, carryOn, countIn, courtsOf, deal, dueDay, firstNames, goLater, isHere, isLive, kindNow, kindsIn, leave, movedOf, namesIn, nextUp, onShot, peopleOf, placeWords, redeal, seat, sessionMessage, setupOf, soon, soonWords, tallyOf, tickedOf, turnUp, typedCount, typedIn, whatNow, type Court } from "./session";
+import { arrive } from "./twins";
+import { day } from "./words";
 
 const NOW = clock();
 const team: Team = { id: "team0001", team: { id: "team0001", name: "Imperial squash" }, made: NOW, coach: "Alex", player: "", hand: "right", aim: { on: "court", stroke: "forehand", shot: "straight-drive", size: "standard" }, fix: null, cue: "", drill: "", gap: 2, other: "", counts: [], remote: true, noVideo: true };
@@ -230,4 +232,192 @@ test("a plan that became another is that one everywhere, however many times", ()
   b = became(b, "eeee0001", "cccc0001");
   assert.deepEqual(b.sessions[0].lanes, [["bbbb0001"], ["cccc0001"]], "somebody already on a court isn't on two");
   assert.deepEqual([nowOf(b, "aaaa0001"), nowOf(b, "eeee0001"), nowOf(b, "zzzz0001")], ["cccc0001", "cccc0001", "zzzz0001"]);
+});
+
+test("pasted names split on and, and on &, but never inside a name", () => {
+  assert.deepEqual(namesIn("Beth, Cam and Dee"), ["Beth", "Cam", "Dee"]);
+  assert.deepEqual(namesIn("Beth, Cam, and Dee"), ["Beth", "Cam", "Dee"]);
+  assert.deepEqual(namesIn("Sandy AND Andy & Ferdinand&Mandy"), ["Sandy", "Andy", "Ferdinand", "Mandy"]);
+  assert.deepEqual(namesIn("Anders and Rolande\nand Brandon and"), ["Anders", "Rolande", "Brandon"]);
+  assert.deepEqual(namesIn("And\u00e9; Randa"), ["Andé", "Randa"]);
+  assert.deepEqual(namesIn("[18:02, 22/12/2026] Sam & Jo: both of us"), ["Sam & Jo"], "a chat's sender is one phone");
+});
+
+test("what is typed in the box is there after a reload, and gone once it's added", () => {
+  const text = "Beth, Cam and\nDee ";
+  const kept = parseBook(JSON.stringify(putSetup(EMPTY_BOOK, { ...setupOf(EMPTY_BOOK, base, team), text })));
+  const setup = setupOf(kept, base, team);
+  assert.equal(setup.text, text, "every space and line of it, so typing carries on where it was");
+  const { setup: next } = addNames(base, team, setup, setup.text!);
+  assert.deepEqual([next.names, next.text], [["Beth", "Cam", "Dee"], undefined]);
+  assert.equal(parseBook(JSON.stringify(putSetup(EMPTY_BOOK, { ...setup, text: 4 as unknown as string }))).setups[0].text, undefined);
+  assert.ok(parseBook(JSON.stringify(putSetup(EMPTY_BOOK, { ...setup, text: "x".repeat(99_999) }))).setups[0].text!.length < 10_000);
+});
+
+test("a session put away by mistake can be gone back to, with everything in it", () => {
+  const { store, session } = run(3, 1);
+  const s = put(put(store, "Ana", 14), "Ben", 9);
+  const over = parseBook(JSON.stringify(putSession(EMPTY_BOOK, { ...session, over: true }))).sessions[0];
+  assert.equal(isLive(over, NOW), false);
+  assert.equal(canCarryOn(s, over, NOW), true);
+  const back = carryOn(s, team, over);
+  assert.equal(isLive(back.session, NOW), true);
+  assert.deepEqual(tallyOf(back.store, back.session).done.map((d) => d.count.hit), [14, 9]);
+  assert.equal(canCarryOn(put(s, "Cy", 9), over, NOW), false, "everyone had counted, so there's nothing to go back for");
+  assert.equal(canCarryOn(s, session, NOW), false, "it's still on");
+  assert.equal(canCarryOn(s, over, NOW + LONG_MS), false, "another day");
+  // Practice they had done is still theirs, which it wasn't in a new session.
+  const first = [...store.plans].reduce((x, p) => putPlan(x, addCount(p, { at: NOW - 6 * DAY_MS, kind: "first", hit: 9, of: 40 })), store);
+  const did = put(first, "Ana", 11, "practice");
+  assert.equal(tallyOf(did, carryOn(did, team, over).session).done.length, 1);
+});
+
+test("a count taken out stays out, whatever the player's phone sends, and they count again as a first count", () => {
+  const { store: st, session } = run(2, 1);
+  const theirs = addCount(named(st, "Ana"), { at: NOW, kind: "first", hit: 39, of: 40 }); // on Ana's phone
+  let { store } = arrive(st, EMPTY_BOOK, theirs);
+  assert.equal(countIn(named(store, "Ana"), session)?.hit, 39);
+  store = putPlan(store, dropCount(named(store, "Ana"), theirs.counts[0]));
+  // Ana's phone still has it, so it offers practice, and sends both.
+  const both = addCount(theirs, { at: NOW + 60_000, kind: "practice", hit: 12, of: 20 });
+  const again = arrive(store, EMPTY_BOOK, both);
+  const ana = named(again.store, "Ana");
+  assert.deepEqual(ana.counts.map((c) => c.kind), ["practice"], "the count that was taken out is still out");
+  assert.equal(countIn(ana, session), undefined, "practice doesn't stand in for the first count they still owe");
+  assert.equal(kindNow(ana, NOW), "first");
+  const done = takeIn(again.store, addCount(ana, { at: NOW + 120_000, kind: "first", hit: 17, of: 40 }));
+  assert.equal(countIn(named(done, "Ana"), session)?.hit, 17);
+  assert.equal(countIn(named(arrive(done, EMPTY_BOOK, both).store, "Ana"), session)?.hit, 17, "nor does it come back after that");
+  // The code for Ana's own phone takes it off there too, and it asks for a first count.
+  const got = decode(encode(named(store, "Ana")))!;
+  const hers = refresh(theirs, got);
+  assert.deepEqual([hers.counts.length, stateOf(hers, NOW)], [0, "start"]);
+});
+
+test("a practice count typed in and then sent as well is one count", () => {
+  const { store, session } = run(1, 1);
+  const first = put(store, "Ana", 9, "first", NOW - 6 * DAY_MS);
+  const theirs = addCount(named(first, "Ana"), { at: NOW, kind: "practice", hit: 11, of: 20 });
+  const typedHere = put(first, "Ana", 11, "practice", NOW + 2 * 60_000);
+  const { store: s, news } = arrive(typedHere, EMPTY_BOOK, theirs);
+  assert.deepEqual([named(s, "Ana").counts.length, news], [2, 0]);
+  assert.equal(countIn(named(s, "Ana"), session)?.hit, 11);
+  const more = (c: Partial<Count>) => named(arrive(typedHere, EMPTY_BOOK, addCount(theirs, { at: NOW - 60_000, kind: "practice", hit: 11, of: 20, ...c })).store, "Ana").counts.length;
+  assert.equal(more({}), 3, "two sets on their own phone, one of them typed in here: two");
+  assert.equal(more({ hit: 12 }), 3, "another score is another set");
+});
+
+const drop: Team = { ...team, aim: { on: "court", stroke: "backhand", shot: "drop", size: "standard" } };
+
+test("a count is part of the session only when it's on the shot the team counts now", () => {
+  const { store, session } = run(2, 1);
+  const zed = joined(team, "Zed", "right"); // on the first link, before the shot changed
+  const count = (p: Plan): Plan => addCount(p, { at: NOW, kind: "first", hit: 36, of: 40 });
+  const st = putPlan(store, count(zed));
+  assert.ok(isHere(seat(st, team, session, count(zed), NOW)!, zed.id), "somebody late on tonight's shot is in");
+  const changed = onShot(putTeam(st, drop), drop, session);
+  assert.equal(seat(changed.store, drop, changed.session, count(zed), NOW), null, "the shot before isn't");
+  const ana = named(store, "Ana");
+  assert.equal(seat(changed.store, drop, changed.session, count(ana), NOW), null, "and nobody is on court twice");
+  assert.equal(seat(st, team, session, { ...count(zed), ended: true }, NOW), null, "nor is a plan that has ended");
+  assert.equal(seat(st, team, session, zed, NOW), null, "nor one with nothing in it from today");
+  assert.equal(seat(st, team, { ...session, over: true }, count(zed), NOW), null);
+  assert.equal(seat(st, undefined, session, count(zed), NOW), null);
+});
+
+test("when the shot changes, everyone on court counts the new one, and what they did before stays on the old one", () => {
+  const { store, session } = run(4, 2);
+  let s = put(store, "Ana", 14);
+  s = keepOpen(s, { id: named(s, "Ben").id, kind: "first", marks: "iioio" }); // half way through a set
+  s = putTeam(s, drop);
+  const { store: st, session: now } = onShot(s, drop, goLater(session, named(s, "Dee").id));
+  const lanes = courtsOf(st, now);
+  assert.deepEqual(lanes.map((c) => c.all.map((p) => p.player)), [["Ana", "Cy"], ["Ben", "Dee"]], "on the courts they were on");
+  assert.ok(lanes.every((c) => c.all.every((p) => p.aim.on === "court" && p.aim.shot === "drop" && p.counts.length === 0)));
+  assert.deepEqual(lanes.map(show), [["Ana/Cy", "Cy/Ana"], ["Ben/Dee", "Dee/Ben"]]);
+  assert.deepEqual([tallyOf(st, now).done.length, tallyOf(st, now).hit], [0, 0], "nothing on the old shot is in the new total");
+  assert.equal(now.later.length, 1);
+  const before = beforeOf(st, drop, now);
+  assert.deepEqual(before.done.map((d) => [d.plan.player, d.plan.aim.on === "court" && d.plan.aim.shot, d.count.hit]), [["Ana", "straight-drive", 14]]);
+  assert.deepEqual(before.open.map((o) => [o.plan.player, o.kind, o.n]), [["Ben", "first", 5]]);
+  assert.equal(tapped(st, before.open[0].plan.id, "first"), 5);
+  // Cy and Dee had done nothing yet, so nothing is left behind on the wrong shot.
+  assert.deepEqual(NAMES.slice(0, 4).map((n) => st.plans.filter((p) => p.player === n).length), [2, 2, 1, 1]);
+  // It's all there after a reload.
+  assert.deepEqual(parseBook(JSON.stringify(putSession(EMPTY_BOOK, now))).sessions[0], now);
+
+  // Ben finishes that set: his, on the shot it was made at, and still not in the total.
+  const ben = before.open[0].plan;
+  const done = takeIn(keepOpen(st, { id: ben.id, kind: "first", marks: "" }), addCount(ben, { at: NOW + 1, kind: "first", hit: 30, of: 40 }));
+  assert.equal(tallyOf(done, now).done.length, 0);
+  assert.deepEqual([beforeOf(done, drop, now).done.length, beforeOf(done, drop, now).open.length], [2, 0]);
+
+  // Changed back: the counts that were made come with it, and nobody has a third plan.
+  const back = onShot(putTeam(st, team), team, now);
+  assert.deepEqual(tallyOf(back.store, back.session).done.map((d) => [d.plan.player, d.count.hit]), [["Ana", 14]]);
+  assert.equal(tapped(back.store, courtsOf(back.store, back.session)[1].turns[0].hits.id, "first"), 5, "and Ben can carry on");
+  assert.ok(NAMES.slice(0, 4).every((n) => back.store.plans.filter((p) => p.player === n).length <= 2));
+  assert.deepEqual(beforeOf(back.store, team, back.session), { done: [], open: [] });
+});
+
+test("a change of shot leaves a finished session as it was, and doesn't mix up two of one name", () => {
+  const { store, session } = run(2, 1);
+  const all = putTeam(put(put(store, "Ana", 14), "Ben", 9), drop);
+  const { store: st, session: now } = onShot(all, drop, session);
+  assert.deepEqual([st, now], [all, { ...session, over: true }]);
+  assert.equal(tallyOf(st, now).hit, 23);
+  assert.deepEqual(onShot(store, team, session), { store, session }, "only the words changed, or the feed");
+
+  const [one, two] = [joined(team, "Sam", "right"), joined(team, "Sam", "left")];
+  const sams = [addCount(one, { at: NOW, kind: "first", hit: 5, of: 40 }), addCount(two, { at: NOW, kind: "first", hit: 6, of: 40 }), joined(team, "Cy", "right")].reduce(putPlan, base);
+  const live: Session = { team: team.id, at: NOW, lanes: [sams.plans.map((p) => p.id)], later: [] };
+  const next = onShot(putTeam(sams, drop), drop, live);
+  assert.deepEqual(courtsOf(next.store, next.session)[0].all.map((p) => [p.player, p.hand]), sams.plans.map((p) => [p.player, p.hand]));
+});
+
+test("a re-test due in a few days is counted today only when the captain says so", () => {
+  const deb = addCount(joined(team, "Deb", "right"), { at: NOW - 12 * DAY_MS, kind: "first", hit: 12, of: 40 }); // due after 14
+  const due = day(NOW + 2 * DAY_MS);
+  assert.deepEqual([soon(deb, NOW), kindNow(deb, NOW), kindNow(deb, NOW, true)], [true, "practice", "retest"]);
+  assert.equal(whatNow(deb, "practice"), `Practice, 20 balls. Re-test due ${due}.`, "told before they hit, not after");
+  assert.equal(whatNow(deb, "retest"), "Re-test, 40 balls.");
+  assert.equal(whatNow(joined(team, "Eli", "right"), "first"), "First count, 40 balls.");
+  assert.equal(soonWords([deb]), `Deb's re-test is due on ${due}.`);
+  assert.equal(soonWords([deb, { ...deb, id: "other001" }]), `2 re-tests are due on ${due}.`);
+
+  // Nobody else changes: not one who counted last week, one whose re-test is weeks away, or a first count.
+  const at = (days: number) => ({ ...deb, counts: [{ ...deb.counts[0], at: NOW - days * DAY_MS }] });
+  assert.deepEqual([14 - EARLY_DAYS - 1, 14 - EARLY_DAYS, 13, 14].map((d) => [soon(at(d), NOW), kindNow(at(d), NOW, true)]), [[false, "practice"], [true, "retest"], [true, "retest"], [false, "retest"]]);
+  assert.equal(kindNow(at(2), NOW, true), "practice");
+  assert.equal(kindNow(joined(team, "Eli", "right"), NOW, true), "first");
+  assert.equal(soon({ ...deb, gap: 1, counts: [{ ...deb.counts[0], at: NOW - 3 * DAY_MS }] } as Plan, NOW), false, "never days after the count it's set beside");
+
+  // What the captain said is kept with the session, and is about this shot only.
+  const st = putPlan(base, deb);
+  const made = begin(st, team, setupOf(EMPTY_BOOK, st, team), true)!;
+  const kept = parseBook(JSON.stringify(putSession(EMPTY_BOOK, made.session))).sessions[0];
+  assert.equal(kept.early, true);
+  assert.equal(begin(st, team, setupOf(EMPTY_BOOK, st, team))!.session.early, undefined, "never by itself");
+  assert.equal(onShot(putTeam(st, drop), drop, kept).session.early, undefined);
+  const after = takeIn(made.store, addCount(planOf(made.store, deb.id)!, typedIn(deb, "retest", 20, 40)));
+  assert.equal(tallyOf(after, kept).again, true);
+  assert.equal(kindsIn(tallyOf(after, kept).done), "Re-test.");
+  assert.equal(soon(planOf(after, deb.id)!, NOW), false, "and the next one is weeks away");
+});
+
+test("a total says which kinds of count are in it", () => {
+  const d = (kind: Kind) => ({ plan: joined(team, "Ana", "right"), count: { at: NOW, kind, hit: 1, of: 2 } });
+  assert.equal(kindsIn([d("retest"), d("retest")]), "Re-tests.");
+  assert.equal(kindsIn([d("first")]), "First count.");
+  assert.equal(kindsIn([d("practice"), d("retest"), d("retest")]), "2 re-tests and 1 practice count.");
+  assert.equal(kindsIn([d("practice"), d("retest"), d("first")]), "1 first count, 1 re-test and 1 practice count.");
+});
+
+test("a typed practice count keeps the step it was made on", () => {
+  const first: Count = { at: NOW - 6 * DAY_MS, kind: "first", hit: 4, of: 40 };
+  const ana: Plan = { ...joined(team, "Ana", "right"), cue: "Racket up early.", practice: { at: NOW - 9 * DAY_MS, step: null }, counts: [first] };
+  assert.equal(typedIn(ana, "practice", 9, 20).step, 0);
+  assert.equal(whatNow(ana, "practice"), `Practice, 20 balls. A bigger box. Re-test due ${day(first.at + 14 * DAY_MS)}.`);
+  assert.ok(!("step" in typedIn({ ...ana, practice: undefined }, "practice", 9, 20)));
+  assert.ok(!("step" in typedIn(ana, "retest", 9, 40)));
 });

@@ -14,7 +14,8 @@ import { encode, rate, type Store, type Team } from "./plan";
 import { ENOUGH, LINE_WORDS, clearWords, headline, whoWords } from "./record";
 import { Slopes } from "./record-page";
 import { RememberTeam } from "./remember";
-import { dueDay, isLive, movedOf, placeWords, sessionMessage, tallyOf } from "./session";
+import { dueDay, isLive, kindsIn, movedOf, placeWords, sessionMessage, tallyOf } from "./session";
+import { BeforeShot } from "./session-before";
 import { Tick } from "./session-setup";
 import { TwinAsk } from "./twin-ask";
 import { go, useLink } from "./use-page";
@@ -63,12 +64,14 @@ export function SessionEnd({ team, store, book, now, session, onSave }: Props) {
                   {tally.hit} of {tally.of}
                 </span>{" "}
                 in, {n === 1 ? "from one player" : n === 2 ? "both together" : `all ${n} together`}.
+                <span className="block pt-1 text-[16px] text-(--soft)">{kindsIn(done)}</span>
               </p>
               <span>
                 <ByHand />
               </span>
             </section>
           )}
+          <BeforeShot team={team} store={store} session={session} live={live} />
           {tally.again && (
             <section aria-label="How the team moved" className="flex flex-col gap-5 border-t pt-6">
               <h2 className="text-[clamp(24px,6.4vw,30px)] leading-[1.15] text-balance">{headline(moved)}</h2>

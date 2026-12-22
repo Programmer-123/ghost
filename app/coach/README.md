@@ -8,13 +8,20 @@ One fix for one player, counted before and after. This is the page a coach is sh
 
 **A whole team at once:** a captain or a coach names the team, picks the shot everyone counts, and gets one link, a code to scan and a picture for a noticeboard. Anyone who opens it types a first name and has their own page. Their counts come back in links, and the team's page lists who has counted and, from three re-tests, whether the team moved. The captain says what they want back: just the count (what a new team starts on), one fix for everyone, or a video from each player to answer. Only the last one asks anybody to film for the coach.
 
-**Running a session:** with everyone standing there, the captain opens **Run a session** from the team's page. They tick who's here, or paste the names from a chat, and say how many courts there are (bays or stations in other sports). Each court then shows who hits and who taps for them, and moves along by itself when a count is in. A count gets in three ways, all of them counted by hand:
+**Running a session:** with everyone standing there, the captain opens **Run a session** from the team's page. They tick who's here, or paste the names from a chat ("Beth, Cam and Dee" is three people), and say how many courts there are (bays or stations in other sports). Each court then shows who hits and who taps for them, and moves along by itself when a count is in. A count gets in three ways, all of them counted by hand:
 
 - **Count here**, on the captain's phone, with whoever is next offered after the last ball.
 - **Type it in**, from paper or somebody's memory: balls in and balls hit, checked.
 - **Own phone**. The player scans the team's code (or their own, which carries the counts they have), counts on their page, and the captain scans the code it ends on.
 
 The last screen says how many counted, what the team got in together and who's still to go, with a message for the team's chat that never holds a player's own score. Two weeks later the same screens count re-tests, because the kind of count comes from `stateOf` like everywhere else, and from three re-tests the end says whether the team moved.
+
+Every row, and the end, says which kind of count it is and how many balls: "Re-test, 40 balls." or "Practice, 20 balls. Re-test due 21 Jan." Four things can change on the day:
+
+- **A re-test is due in the next three days.** The captain is asked once, before the start: **Re-test today?** Yes counts everyone it's close for as a re-test, today; no gives them practice. It can be changed on the courts, and it's never decided for them (`soon`, `kindNow`). A player's own phone goes by the date, so an early re-test is counted on the captain's.
+- **The shot changes.** Everyone on court counts the new one from the start. What was counted before stays on the shot it was made on, out of the session's total, and a set left half done has a button to finish it (`onShot`, `beforeOf`). Changing back brings those counts back. A count that arrives late for a shot the team has left goes on that player's own list only (`seat`). If everyone had finished, that session is over and its result stays.
+- **A count was wrong.** **Take it out** takes it out for good, whatever phone sends it again (`dropCount`), and that player has a first count to do again. **Own phone** then takes it off theirs too. A practice count typed in and also sent, with the same score within ten minutes, is kept once (`unseen`).
+- **"Start another session" by mistake.** For 12 hours after it started, "Who's here?" has **Go back to it** at the top if somebody still had to count.
 
 **One person, twice:** a captain types "Sam", then Sam joins from the link as Sam. If nobody has tapped a ball for the typed one, it gives up its place by itself, and the captain is told. If both have counts, or one is halfway through a set on the captain's phone, the captain is asked, and the answer is kept (`twins.ts`). Joining them never drops a count or keeps one twice. Either way there's an **Undo** for as long as the page is open, until what was joined is changed: it takes the two apart again and leaves in whatever has come since.
 
@@ -72,7 +79,7 @@ A plan and its counts travel inside the link, after the `#`, which a browser nev
 
 A team works the same way, so it has the same limits. A player is on the captain's list once the captain has opened the link that player sent, on the phone or laptop that holds the team. Anyone else who opens it, in the team's chat say, sees the count and is asked if they are the captain before anything is added (`keepsFor` in `plan.ts`). A player whose phone was cleared can open the last link they sent and tap **I'm Beth. Open my page**, which carries on from its counts; if they join again by name instead, they are a new entry, which the captain can join to the old one. Anyone can take themselves off a phone, from their own page or from the team's link (`dropPlayer`): their name, every count and any set half done go, and so do the balls marked in videos, which carry nobody's name. A long team name and a long cue make a denser code to scan; the site has its own small code maker (`qr.ts`), so nothing about a team goes to another website.
 
-A session is kept beside the players in the same browser, under a key of its own (`book.ts`): who is on which court and who said they're two people. Counts are never in it, they go straight onto the player, so losing it loses no ball. It's checked like everything else that comes out of storage, stops being "on" after 12 hours or when the captain finishes, and isn't in **Keep a copy**. Typed names are right-handed unless the captain taps them under **Anyone left-handed?**, since the target box goes by the hand; a player who joins says it themselves, and theirs is the one that's kept.
+A session is kept beside the players in the same browser, under a key of its own (`book.ts`): who is on which court, what the captain answered, what is typed in the names box and not added yet, and who said they're two people. Counts are never in it, they go straight onto the player, so losing it loses no ball. It's checked like everything else that comes out of storage, stops being "on" after 12 hours or when the captain finishes, and isn't in **Keep a copy**. Typed names are right-handed unless the captain taps them under **Anyone left-handed?**, since the target box goes by the hand; a player who joins says it themselves, and theirs is the one that's kept.
 
 A count on a player's screen is a code only while it's coarse enough to scan off a phone: 93 squares a side (`screen-code.ts`), which is about 18 counts with a long cue and drill. Past that it's left out and the player sends the link instead.
 
@@ -91,7 +98,7 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `join.tsx` | What a player sees from the team's link |
 | `session.ts` | Who's here, who hits and taps, whose turn is next, what it came to. No React |
 | `book.ts`, `use-book.ts` | What the phone keeps of a session, checked when it's read |
-| `session-setup.tsx`, `session-screen.tsx`, `session-end.tsx` | Who's here, the courts, and what it came to |
+| `session-setup.tsx`, `session-screen.tsx`, `session-end.tsx`, `session-before.tsx` | Who's here, the courts, what it came to, and what was counted before the shot changed |
 | `twins.ts`, `twin-ask.tsx`, `use-joined.ts` | One person on the list twice |
 | `calendar.ts`, `remember.tsx` | The re-test as a day in a calendar |
 | `list-link.ts`, `list-back.tsx` | A captain's whole list in that reminder's link, and bringing it back on the day |
@@ -111,7 +118,7 @@ A player's video is sent in the coach's own chat with them, never through this p
 
 ## Tried, and not yet
 
-The session was walked in Chromium at 360, 390 and 1440 px wide: seven on three courts with one phone, a reload in the middle, five golfers typed in and counted again two weeks later (with the clock moved), two phones scanning each other's codes from screenshots, one name twice, a captain who plays, the keyboard alone, and text at twice the size. The finest code it shows was read back from screenshots that had been shrunk to half, tilted, blurred and dimmed.
+The session was walked in Chromium at 360, 390 and 1440 px wide: seven on three courts with one phone, a reload in the middle, five golfers typed in and counted again two weeks later (with the clock moved), two phones scanning each other's codes from screenshots, one name twice, a captain who plays, the keyboard alone, and text at twice the size. Changing the shot half way, an early re-test, a count taken out and sent again, and going back to a session were walked at 390 and 320 px. The finest code it shows was read back from screenshots that had been shrunk to half, tilted, blurred and dimmed.
 
 Not tried: a real phone's camera on a real screen, Safari itself, and whether an iPhone's or an Android's calendar offers to add the file. `calendar.ts` says what each is expected to do. A session with real players hasn't been run either.
 

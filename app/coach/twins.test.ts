@@ -240,6 +240,17 @@ test("three of one name are asked about in pairs, and an answer is never asked f
   assert.deepEqual(questions(b.store, b.book, team.id), [], "the one who isn't Sam A isn't the Sam he turned out to be either");
 });
 
+test("a count taken out before two were joined stays out, and never takes a good one with it", () => {
+  const phone = sam("phone001", 0, count(1, "practice", 3), count(3, "practice", 11));
+  const typed = sam("typed001", 1, count(0, "first", 14));
+  const has = (b: Both) => kinds(b.store.plans[0]);
+  const one = yes(start(dropCount(phone, phone.counts[0]), typed));
+  assert.deepEqual(has(one), [[0, "first", 14], [3, "practice", 11]]);
+  assert.deepEqual(has(open(saved(one), phone)), has(one), "even when the player's phone sends it again");
+  const both = yes(start(dropCount(phone, phone.counts[0]), { ...typed, counts: [...typed.counts, count(1, "practice", 12)] }));
+  assert.deepEqual(has(saved(both)), [[0, "first", 14], [1, "practice", 12], [3, "practice", 11]], "one of the other's from the same minute");
+});
+
 test("a player's own hand is kept over the one a captain gave a typed name", () => {
   const b = arrive(putPlan(base, { ...sam("typed001", 0), hand: "left" }), EMPTY_BOOK, sam("phone001", 0, count(0, "first", 14)));
   assert.deepEqual([b.gone, b.plan.hand, b.store.plans.length], [["typed001"], "right", 1]);

@@ -9,7 +9,7 @@
 
 import { areApart, became, keepApart, nowOf, type Book, type Pair } from "./book";
 import { DAY_MS, LIMITS, RETESTS, daysBetween, dropPlan, hasTwin, keepOpen, marksIn, planOf, putBack, readPlan, same as sameId, setsOf, takeIn, wasRemoved, withSets, type Count, type Kind, type Open, type Plan, type Store } from "./plan";
-import { countIn, turnUp } from "./session";
+import { countIn, turnUp, unseen } from "./session";
 
 /** One name twice in one team, by the rule that marks them on the team's list (hasTwin). */
 export const twins = (a: Plan, b: Plan) => Boolean(a.player && a.team) && a.team!.id === b.team?.id && !a.sample && !b.sample && hasTwin([a], b);
@@ -29,7 +29,7 @@ const sameBalls = (a: Count, b: Count) =>
  */
 export function gather(p: Plan, more: readonly Count[]): Plan {
   const all: Count[] = [];
-  for (const c of [...p.counts, ...more]) {
+  for (const c of [...p.counts, ...unseen(p, more)]) {
     const i = all.findIndex((o) => sameBalls(o, c));
     if (i < 0) all.push(c);
     // One that is here already stays as it is, whatever the other says it was. The earlier time is when it was hit.
@@ -60,10 +60,11 @@ export function gather(p: Plan, more: readonly Count[]): Plan {
   return { ...p, counts };
 }
 
-/** One player's plan with what the other says and it doesn't: the fix, and a left hand, which nobody is by default. Not
- *  the hand of a name that was only typed in: the player picked their own when they joined. */
+/** One player's plan with what the other says and it doesn't: the fix, the counts taken out of it, and a left hand, which
+ *  nobody is by default. Not the hand of a name that was only typed in: the player picked their own when they joined. */
 const withWordsOf = (keep: Plan, gone: Plan): Plan => ({
   ...keep,
+  ...(gone.out ? { out: [...(keep.out ?? []), ...gone.out.filter((o) => ![...keep.counts, ...(keep.out ?? [])].some((c) => sameId(o, c)))].slice(-LIMITS.out) } : {}),
   ...(gone.hand === "left" && gone.counts.length ? { hand: "left" as const } : {}),
   ...(keep.cue || !gone.cue ? {} : { fix: gone.fix, cue: gone.cue, drill: gone.drill, ...(gone.noVideo ? { noVideo: true } : {}) }),
 });

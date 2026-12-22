@@ -37,7 +37,7 @@ import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, filmsToo, keepOpen, keepsFo
 import { practiceNow, reworded } from "./practice";
 import { countMessage, nextUp } from "./practice-words";
 import { samplePlans } from "./sample";
-import { countIn, isLive, sessionOf, turnUp } from "./session";
+import { isLive, onShot, seat, sessionOf } from "./session";
 import { SessionScreen } from "./session-screen";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
@@ -129,11 +129,10 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
       setBook(got.book);
       return swap(`/p/${next.id}/new/${got.news}`);
     }
-    // While the team is counting, whoever sends a count is part of it, and the captain goes back to the courts.
+    // While the team is counting, whoever sends a count for its shot is part of it, and the captain goes back to the courts.
     const team = next.team.id;
-    const session = sessionOf(got.book, team);
-    const here = isLive(session, now) && countIn(next, session) ? session : null;
-    setBook(here ? putSession(got.book, turnUp(got.store, here, next.id)) : got.book);
+    const here = seat(got.store, teamsOf(got.store).find((t) => t.id === team), sessionOf(got.book, team), next, now);
+    setBook(here ? putSession(got.book, here) : got.book);
     swap(here ? `/team/${team}/session/at/${next.id}` : `/team/${team}/new/${next.id}`);
   }, [route, opened, store, setStore, book, setBook, now]);
   // Opened on the coach's own phone, that happens by itself. Anyone else in the chat it was sent to only sees the count.
@@ -209,7 +208,12 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
       const save = (t: Team) => {
         const real = { ...store, plans: store.plans.filter((p) => !p.sample) }; // as the first real player does
         dropKept(store.plans.filter((p) => p.sample));
-        setStore({ ...putTeam(real, t), coach: t.coach || store.coach });
+        const next = { ...putTeam(real, t), coach: t.coach || store.coach };
+        // Changed while they're on court: everyone still there counts the new shot.
+        const session = sessionOf(book, t.id);
+        const on = isLive(session, now) ? onShot(next, t, session) : null;
+        setStore(on?.store ?? next);
+        if (on) setBook(putSession(book, on.session));
         if (route.id) go(`/team/${t.id}`);
         else swap(`/team/${t.id}`);
       };
