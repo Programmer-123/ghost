@@ -226,5 +226,5 @@ export function sessionMessage(t: Team, session: Session, tally: Tally, moved: T
   const total = n < ENOUGH ? "." : `. ${tally.hit} of ${tally.of} in, ${rate(tally)}%.`;
   const change = tally.again && moved.rows.length >= ENOUGH ? ` ${headline(moved)} ${moved.before}% in at the first count, ${moved.after}% at the re-test.` : "";
   const left = tally.left.length === 0 ? "" : naming ? ` Still to count: ${firstNames(tally.left)}.` : ` ${tally.left.length} still to count.`;
-  return `${t.team.name}: ${n === tally.here && n > 2 ? `all ${n}` : `${n} of ${tally.here}`} counted ${when}${total}${change}${left} Haven't done yours? ${url}`;
+  return `${t.team.name}: ${n === tally.here && n > 2 ? `all ${n}` : `${n} of ${tally.here}`} counted ${when}${total}${change}${left} ${tally.left.length ? "Haven't done yours?" : "Weren't there? Count yours:"} ${url}`;
 }

@@ -67,6 +67,7 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
   };
   const tick = (key: string) => keep({ ...setup, off: setup.off.includes(key) ? setup.off.filter((k) => k !== key) : [...setup.off, key] });
   const add = () => {
+    if (!waiting) return; // the button stays in reach of the keyboard when the box is empty
     const got = addNames(store, team, setup, text);
     keep(got.setup);
     setText("");
@@ -148,7 +149,7 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
               Commas or a line each. Paste a list if you have one.
             </span>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <Button type="button" variant="outline" onClick={add} disabled={!waiting} className="h-12">
+              <Button type="button" variant="outline" onClick={add} aria-disabled={!waiting} className="h-12 aria-disabled:pointer-events-none aria-disabled:opacity-[.38]">
                 {waiting > 1 ? `Add ${waiting} names` : "Add"}
               </Button>
               <span role="status" className="min-w-0 flex-1 text-[14px] leading-relaxed wrap-anywhere text-(--soft)">

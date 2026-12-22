@@ -169,7 +169,7 @@ test("the message has the team's number and nobody's own", () => {
   const three = put(two, "Cy", 31);
   assert.equal(say(three), `Imperial squash: 3 of 4 counted today. 66 of 120 in, 55%. 1 still to count. Haven't done yours? ${url}`);
   assert.equal(say(three, true), `Imperial squash: 3 of 4 counted today. 66 of 120 in, 55%. Still to count: Dee. Haven't done yours? ${url}`);
-  assert.equal(say(put(three, "Dee", 14), true), `Imperial squash: all 4 counted today. 80 of 160 in, 50%. Haven't done yours? ${url}`);
+  assert.equal(say(put(three, "Dee", 14), true), `Imperial squash: all 4 counted today. 80 of 160 in, 50%. Weren't there? Count yours: ${url}`);
   for (const name of ["Ana", "Ben", "Cy"]) assert.ok(!say(three, true).includes(name));
   const later = sessionMessage(team, session, tallyOf(three, session), movedOf(three, team, NOW), NOW + 3 * DAY_MS, url, false);
   assert.match(later, /counted on \d+ \w+\./);
