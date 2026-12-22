@@ -11,9 +11,10 @@ import {
   DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, clean, courtSide, decode, dropCount, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore, refresh, whole,
   asTeam, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, dropPlayer, onThisPhone, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
+import { countMessage } from "./practice-words";
 import { samplePlans } from "./sample";
 import { isLatest, type Still } from "./stills";
-import { capital, countMessage, countWords, lineFor, nextWords, nudge, outcome, planMessage, resultMessage, retestName, shotWords, sportOf, tapeWords, targetWords, teamMessage } from "./words";
+import { capital, countWords, lineFor, nextWords, nudge, outcome, planMessage, resultMessage, retestName, shotWords, sportOf, tapeWords, targetWords, teamMessage } from "./words";
 
 const T0 = 29_000_000 * 60_000; // a whole minute, as every kept time is
 const day = (n: number) => T0 + n * DAY_MS;
