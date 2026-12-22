@@ -59,16 +59,27 @@ export function useKeptAs(id: string, slot: Slot, still: Kept) {
   }, []);
 }
 
-/** A picture drawn from what is on the screen, made ahead of time: a phone only opens its share sheet straight from a tap. */
-export function usePicture(make: () => Promise<File | null>): File | null {
-  const [made, setMade] = useState<{ make: unknown; file: File | null } | null>(null);
+/** What was last made from what is on the screen, and whether it is still what is on it. Null and fresh = it couldn't
+ *  be. One at a time: a phone hasn't the room for two, and `stale` lets one that nobody is waiting for stop early. */
+export function useMade<T>(make: (stale: () => boolean) => Promise<T | null>): { made: T | null; fresh: boolean } {
+  const [last, setLast] = useState<{ make: unknown; made: T | null } | null>(null);
+  const turn = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     let here = true;
-    make().then((file) => here && setMade({ make, file }), () => {});
+    turn.current = turn.current.then(async () => {
+      if (!here) return;
+      const made = await make(() => !here).catch(() => null);
+      if (here) setLast({ make, made });
+    });
     return () => {
       here = false;
     };
   }, [make]);
-  return made?.make === make ? made.file : null;
+  return { made: last?.made ?? null, fresh: last?.make === make };
 }
 
+/** A picture drawn from what is on the screen, made ahead of time: a phone only opens its share sheet straight from a tap. */
+export function usePicture(make: () => Promise<File | null>): File | null {
+  const { made, fresh } = useMade(make);
+  return fresh ? made : null;
+}

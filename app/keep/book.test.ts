@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dropCount, parseStore, stamp, type Plan } from "../coach/plan";
+import { dropCount, parseStore, readPlan, stamp, type Plan } from "../coach/plan";
 import { samplePlans } from "../coach/sample";
 import { EMPTY_BOOK, broughtBack, readBoxed, readLocal, sameBook, stable, together, writeLocal, type Book, type Raw } from "./book";
 import { FIELDS } from "./fields";
@@ -93,21 +93,33 @@ test("ending a plan, and taking that back, both carry", () => {
   assert.equal(together(ended, book([maya, theo]), ended).plans[0].ended, undefined);
 });
 
+test("lesson reports written on two devices are both kept, and a day has one, as this device has it", () => {
+  const report = (min: number, note: string) => ({ at: NOW + min * 60_000, note, next: "", when: "" });
+  const on = (...lessons: ReturnType<typeof report>[]) => book([{ ...maya, lessons }, theo]);
+  const read = (b: Book) => (readPlan(b.plans[0])?.lessons ?? []).map((l) => l.note);
+  const DAYS = 3 * 24 * 60;
+  assert.deepEqual(read(together(on(report(0, "First")), on(report(0, "First"), report(DAYS, "Here")), on(report(0, "First"), report(2 * DAYS, "There")))), ["First", "Here", "There"]);
+  assert.deepEqual(read(together(on(report(0, "First")), on(report(0, "Mine")), on(report(0, "Theirs")))), ["Mine"]);
+  assert.deepEqual(read(together(on(report(0, "First")), book([maya, theo]), on(report(0, "First")))), []); // emptied here
+  const back = broughtBack(on(report(0, "Now")), on(report(0, "Then"), report(DAYS, "Gone since")));
+  assert.deepEqual(read({ ...back, pics: {} }), ["Now", "Gone since"]);
+});
+
 test("a tab from before a new kind of field existed doesn't lose it", () => {
-  const lessons = [{ at: NOW, note: "Good session" }];
-  const rich = book([{ ...maya, lessons }, theo]);
+  const later = [{ at: NOW, note: "Good session" }];
+  const rich = book([{ ...maya, later }, theo]);
   // As the old tab stores it: read by a page that drops what it doesn't know, with a count added.
   const old = book([plus(maya, count(1)), theo]);
   const got = together(rich, old, rich, { wrote: FIELDS });
-  assert.deepEqual(got.plans[0].lessons, lessons);
+  assert.deepEqual(got.plans[0].later, later);
   assert.equal((got.plans[0].counts as unknown[]).length, maya.counts.length + 1);
   // The same once that tab has gone and a page that knows the field finds what it left, here with one Plan has.
   const alone = book([{ ...maya, ended: true }, theo]);
   assert.equal(together(alone, old, alone, { wrote: FIELDS.filter((f) => f !== "ended") }).plans[0].ended, true);
   assert.equal(together(alone, old, alone, { wrote: FIELDS }).plans[0].ended, undefined); // it knew, so it was taken out
   // Lists it doesn't know still add up.
-  const more = together(rich, book([{ ...maya, lessons: [...lessons, { at: NOW + 1, note: "Here" }] }, theo]), book([{ ...maya, lessons: [...lessons, { at: NOW + 2, note: "There" }] }, theo]));
-  assert.deepEqual((more.plans[0].lessons as { note: string }[]).map((l) => l.note), ["Good session", "There", "Here"]);
+  const more = together(rich, book([{ ...maya, later: [...later, { at: NOW + 1, note: "Here" }] }, theo]), book([{ ...maya, later: [...later, { at: NOW + 2, note: "There" }] }, theo]));
+  assert.deepEqual((more.plans[0].later as { note: string }[]).map((l) => l.note), ["Good session", "There", "Here"]);
 });
 
 test("signing in on a phone that already has players: nobody is lost, and the newest words win", () => {
