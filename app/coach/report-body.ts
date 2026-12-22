@@ -105,8 +105,8 @@ function drawBody(g: CanvasRenderingContext2D, figure: Figure, put: Put, hand: P
 }
 
 /** The angle a number is: the line it is measured from, dashed, and the turn from there to the limb. */
-function drawAngle(g: CanvasRenderingContext2D, id: MetricId, figure: Figure, put: Put, hand: Plan["hand"], scale: number, colour: string, onPhoto: boolean, tilt = 0) {
-  const a = angleOf(id, figure, hand, tilt);
+function drawAngle(g: CanvasRenderingContext2D, id: MetricId, figure: Figure, put: Put, hand: Plan["hand"], scale: number, colour: string, onPhoto: boolean) {
+  const a = angleOf(id, figure, hand);
   if (!a) return;
   const [at, from, to] = [put(a.at), put(a.from), put(a.to)];
   const long = scale * 0.62;
@@ -193,7 +193,7 @@ export async function drawSwing(g: CanvasRenderingContext2D, { swing, colour, ti
     g.rect(x, y, wide, high);
     g.clip();
     drawBody(g, figure, put, hand, colour, wide / 88, true);
-    if (arc) drawAngle(g, arc, figure, put, hand, torso, colour, true, tilt);
+    if (arc) drawAngle(g, arc, figure, put, hand, torso, colour, true);
   } else {
     const { put, scale } = fitting(all.flatMap((a) => figureOf(a.swing.body, a.tilt) ?? []), x, y, wide, high, wide / 10);
     drawBody(g, figure, put, hand, colour, wide / 73, false);

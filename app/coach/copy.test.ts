@@ -111,7 +111,7 @@ test("a body check that has been changed can't break the page or put anything bu
   for (const bad of [null, 7, { ...good, id: "nobody1" }, { ...good, side: "reply" }, { ...good, frame: btoa("<svg onload=x>") }, { ...good, body: null }, { ...good, body: { ...good.body, aspect: 0 } }, { ...good, body: { ...good.body, summary: "x" } }]) {
     assert.deepEqual(await read(bad), []);
   }
-  const [odd] = await read({ ...good, body: { ...good.body, swings: [{ t: "now" }, null], summary: [{ id: "bodyLean", middle: "<b>", values: [1, "2", null], why: "constructor" }, { id: "speed", middle: 90 }], shown: { t: 1, points: [{ x: 0, y: 0, v: 1 }] }, view: { turn: "<b>", arm: "near" }, told: "up" } });
+  const [odd] = await read({ ...good, body: { ...good.body, swings: [{ t: "now" }, null], summary: [{ id: "lean3d", middle: "<b>", values: [1, "2", null], why: "constructor" }, { id: "speed", middle: 90 }], shown: { t: 1, points: [{ x: 0, y: 0, v: 1 }] }, view: { turn: "<b>", arm: "near" }, told: "up" } });
   assert.deepEqual(odd.kept.body.swings, []);
   assert.equal(odd.kept.body.shown, null);
   assert.ok(!("view" in odd.kept.body) && !("told" in odd.kept.body));
@@ -120,7 +120,7 @@ test("a body check that has been changed can't break the page or put anything bu
   const [less] = await read({ ...good, body: { ...good.body, shown: { ...shown, motion: spoilt } } });
   assert.equal(less.kept.body.shown!.motion!.length, shown.motion.length - 1);
   assert.deepEqual(odd.kept.body.summary.map((s) => s.id), METRICS.map((m) => m.id));
-  assert.deepEqual(odd.kept.body.summary.find((s) => s.id === "bodyLean"), { id: "bodyLean", read: 0, of: 0, middle: null, spread: null, why: null, values: [1] });
+  assert.deepEqual(odd.kept.body.summary.find((s) => s.id === "lean3d"), { id: "lean3d", read: 0, of: 0, middle: null, spread: null, why: null, values: [1] });
 });
 
 test("a copy saved before body checks existed still opens", async () => {

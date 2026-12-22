@@ -9,7 +9,7 @@ import { SMALL, moved, type Small } from "./still";
 import { ASK_MS, Asking, standing } from "./stand";
 import { heard } from "./words";
 
-const LEAN: Setup = { what: "bodyLean", way: "more", cue: "Lean over a little more.", hand: "right", from: "Sam" };
+const LEAN: Setup = { what: "lean3d", way: "more", cue: "Lean over a little more.", hand: "right", from: "Sam" };
 
 /** The same "random" numbers every run. */
 function dice(seed: number) {
@@ -57,7 +57,7 @@ test("nothing is said about the swing in the quiet parts", () => {
 });
 
 test("a player who changed nothing is seldom told they have it, steady or not, and is seldom called changed", () => {
-  for (const [what, sd] of [["bodyLean", 2.3], ["bodyLean", 8], ["knee", 14]] as const) {
+  for (const [what, sd] of [["lean3d", 2.3], ["lean3d", 8], ["knee", 14]] as const) {
     const roll = dice(sd * 100);
     let there = 0, checks = 0, real = 0;
     for (let i = 0; i < 600; i += 1) {
@@ -74,8 +74,8 @@ test("a player who changed nothing is seldom told they have it, steady or not, a
 
 test("less is less: the goal is on the right side", () => {
   const first = [30, 31, 29, 30, 32, 30, 28, 30];
-  assert.ok(goalFrom(first, { what: "bodyLean", way: "less" }).line <= 20);
-  assert.ok(goalFrom(first, { what: "bodyLean", way: "more" }).line >= 40);
+  assert.ok(goalFrom(first, { what: "lean3d", way: "less" }).line <= 20);
+  assert.ok(goalFrom(first, { what: "lean3d", way: "more" }).line >= 40);
 });
 
 test("a ball picked up the other way isn't a swing", () => {
@@ -133,13 +133,15 @@ test("a broken or odd link is refused, and a long one is cut", () => {
 });
 
 test("what this phone keeps comes back, and rubbish doesn't", () => {
-  const past = { at: 5, what: "bodyLean", way: "more", hand: "right", before: 8, after: 20, real: true } as const;
+  const past = { at: 5, what: "lean3d", way: "more", hand: "right", before: 8, after: 20, real: true } as const;
   const m = parseMemory(JSON.stringify({ setup: LEAN, past: [past, null, { at: "x" }, { ...past, what: "grip" }] }));
   assert.deepEqual(m, { setup: LEAN, past: [past] });
   assert.deepEqual(lastTime(m, LEAN), past);
   assert.equal(lastTime(m, { ...LEAN, way: "less" }), undefined);
-  const old = JSON.parse(JSON.stringify(m).replaceAll("bodyLean", "lean"));
-  assert.deepEqual(parseMemory(JSON.stringify(old)), m, "kept before the lean was renamed");
+  // Kept while the lean was read off the flat picture: the setup carries on, and those numbers aren't put beside today's.
+  for (const name of ["lean", "bodyLean"]) assert.deepEqual(parseMemory(JSON.stringify(m).replaceAll("lean3d", name)), { setup: LEAN, past: [] }, name);
+  // A link sent before then holds the lean's place in the list.
+  assert.equal(decodeSetup(Buffer.from(JSON.stringify([1, 1, 1, 0, "Lean over", ""])).toString("base64url"))!.what, "lean3d");
   for (const raw of [null, "{", "7", '{"setup":{"what":"grip"}}']) assert.deepEqual(parseMemory(raw), { setup: null, past: [] });
 });
 

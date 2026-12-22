@@ -34,15 +34,15 @@ const src = (before: Body | null, after: Body | null): Sources => ({ swings: { b
 
 
 test("only a change the body check calls real is shown as one", () => {
-  const m = measured(src(body({ knee: around(30), bodyLean: around(8) }), body({ knee: around(55), bodyLean: around(9) })));
+  const m = measured(src(body({ knee: around(30), lean3d: around(8) }), body({ knee: around(55), lean3d: around(9) })));
   assert.deepEqual(m.map((r) => [r.id, show(r.id, r.before), show(r.id, r.after), changeWords(r)]), [["knee", "30°", "55°", "Front knee bend at the hit. More bent."]]);
   assert.match(basis(m[0], true), /^Your typical swing, from 8 swings before and 8 after\. .* It doesn't prove this is why the count moved\. The knee is a coarse number/);
   assert.doesNotMatch(basis(m[0], false), /count/, "with no count that moved beside it there is nothing to disown");
 });
 
 test("the swings behind a number are the ones it was read on", () => {
-  const part = body({ knee: around(30), bodyLean: around(8) });
-  const hidden = part.swings.map((s, i) => (i < 2 ? { ...s, values: { bodyLean: s.values.bodyLean } } : s));
+  const part = body({ knee: around(30), lean3d: around(8) });
+  const hidden = part.swings.map((s, i) => (i < 2 ? { ...s, values: { lean3d: s.values.lean3d } } : s));
   const m = measured(src({ ...part, swings: hidden, summary: summarise(hidden) }, body({ knee: around(60) })));
   assert.deepEqual(m.find((c) => c.id === "knee")?.read, [6, 8]);
 });
@@ -69,19 +69,19 @@ test("two videos that can't be compared give no number, and say why", () => {
   assert.match(why(a, body({ knee: around(33) })), /normally vary/);
 });
 
-test("the phone's own tip is taken off a lean, off the drawing, and the player is told", () => {
-  const two = { ...src(body({ bodyLean: around(8) }), body({ bodyLean: around(30) })), tilt: 5 };
+test("the phone's own tip is taken off a lean, and the player is told", () => {
+  // Leaning straight across the picture, so the tip is all of the difference.
+  const withTrunk = (b: Body): Body => ({ ...b, swings: b.swings.map((s) => { const a = (s.values.lean3d! * Math.PI) / 180; return { ...s, trunk: [Math.sin(a), Math.cos(a), 0] }; }) });
+  const two = { ...src(withTrunk(body({ lean3d: around(8) })), withTrunk(body({ lean3d: around(30) }))), tilt: 5 };
   const [c] = measured(two);
-  assert.deepEqual([show("bodyLean", c.before), show("bodyLean", c.after)], ["8°", "25°"]);
+  assert.deepEqual([show("lean3d", c.before), show("lean3d", c.after)], ["8°", "25°"]);
   assert.match(basis(c, false), /tipped 5° between/);
+  assert.match(basis(c, false), /lean in 3D/);
   assert.doesNotMatch(basis(measured({ ...two, tilt: 0 })[0], false), /tipped/);
-  // On a picture the dashed line leans with it. On lines alone the body is stood up and the dashed line is straight.
-  const lean = (tilt: number, still: number) => {
-    const { at, from, to } = angleOf("bodyLean", figureOf(two.swings.after!.body, tilt)!, "right", still)!;
-    const way = (d: { x: number; y: number }) => (Math.atan2(d.x - at.x, d.y - at.y) * 180) / Math.PI;
-    return way(to) - way(from);
-  };
-  assert.ok(Math.abs(lean(0, 5) - lean(5, 0)) < 1e-9 && Math.abs(lean(0, 0) - lean(0, 5) - 5) < 1e-9);
+  // Bodies that kept no trunk can't have it taken off, and nobody is told that it was.
+  const [raw] = measured({ ...src(body({ lean3d: around(8) }), body({ lean3d: around(30) })), tilt: 5 });
+  assert.deepEqual([show("lean3d", raw.after), raw.tilt], ["30°", undefined]);
+  assert.equal(angleOf("lean3d", figureOf(two.swings.after!.body)!, "right"), null, "an angle in 3D isn't drawn on a flat picture");
 });
 
 test("one video is where they are starting from, not a change", () => {
@@ -93,8 +93,8 @@ test("one video is where they are starting from, not a change", () => {
 });
 
 test("the biggest change is offered first", () => {
-  const m = measured(src(body({ knee: around(20), bodyLean: around(2) }), body({ knee: around(60), bodyLean: around(20) })));
-  assert.deepEqual(m.map((c) => c.id), ["knee", "bodyLean"]);
+  const m = measured(src(body({ knee: around(20), lean3d: around(2) }), body({ knee: around(60), lean3d: around(20) })));
+  assert.deepEqual(m.map((c) => c.id), ["knee", "lean3d"]);
 });
 
 const still = { image: new Blob(), w: 4, h: 5, view: { zoom: 1, x: 0.5, y: 0.5 }, marks: [{ ink: "do" as const, tool: "line" as const, at: [[0, 0], [1, 1]] as [number, number][] }] };

@@ -4,12 +4,10 @@
 // that the fix caused the change.
 
 import type { Body } from "./body";
-import { METRICS, apart, asShown, metric, type MetricId } from "./measure";
+import { METRICS, apart, asShown, leanOf, median, metric, type MetricId } from "./measure";
 
 export type Change = {
   id: MetricId;
-  /** On a number that can go either way (`MetricInfo.across`), the one of these further from nothing is plus, and the
-   *  other is minus if it's on the other side. `show` gives the size. */
   before: number;
   after: number;
   /** after - before, in the measure's own unit. */
@@ -19,7 +17,7 @@ export type Change = {
   /** Two-sided chance of a gap this big if nothing had changed (shuffling which clip each swing came from). Null when a clip
    *  has too few readable swings to say, or the two weren't filmed alike, and then the change is never real. */
   p: number | null;
-  /** Degrees taken off `after` because the phone was tipped between the two videos, when it was. */
+  /** Degrees the scene was turned in the after video against the before, clockwise, when it was and `after` has it taken off. */
   tilt?: number;
   /** Why it isn't called, when it isn't: WHY_NOT_CALLED has the words. Missing on a real change. */
   why?: NotCalled;
@@ -108,17 +106,15 @@ export function compare(before: Filmed, after: Filmed, tilt: number | null = nul
   for (const m of METRICS) {
     const [a, b] = [before, after].map((side) => side.summary.find((s) => s.id === m.id)).map((s) => s && asShown(s));
     if (!a || !b || a.middle === null || b.middle === null) continue;
-    const tips = m.level !== undefined && tilt !== null, tooTipped = tips && Math.abs(tilt) > MOST_TIPPED;
-    // Turning a picture clockwise leans everybody in it that much more to the right.
-    const off = tips && !tooTipped && !unlike ? tilt : 0, values = b.values.map((v) => v - off), now = b.middle - off;
+    // A tip can only be taken off swings that kept their trunk.
+    const read = after.swings.filter((s) => s.values[m.id] !== undefined), tips = m.level !== undefined && tilt !== null && read.length === b.values.length && read.every((s) => s.trunk);
+    const tooTipped = tips && Math.abs(tilt) > MOST_TIPPED, off = tips && !tooTipped && !unlike ? tilt : 0;
+    const values = off ? read.map((s) => s.values[m.id]! + leanOf(s.trunk!, off) - leanOf(s.trunk!)) : b.values, now = off ? median(values) : b.middle;
     const by = now - a.middle, few = Math.min(a.values.length, values.length) < FEWEST, needed = (tips ? m.level! : m.floor) + VIEW_MOVES * turned;
     const never = unlike ?? (tooTipped ? "tilt" : few ? "few" : null);
-    // The test is on the number as it was read, so leaning 8° one way and then 8° the other is 16° and not nothing. Only
-    // then is it put the way round it's shown.
-    const way = m.across && (Math.abs(now) > Math.abs(a.middle) ? now : a.middle) < 0 ? -1 : 1;
     out.push({
-      id: m.id, before: way * a.middle, after: way * now, by: way * by, p: never ? null : chanceOf(a.values, values), real: !never && Math.abs(by) >= needed,
-      why: never ?? "small", ...(off && { tilt: way * off }),
+      id: m.id, before: a.middle, after: now, by, p: never ? null : chanceOf(a.values, values), real: !never && Math.abs(by) >= needed,
+      why: never ?? "small", ...(off && { tilt: off }),
     });
   }
   // Several numbers are looked at, so one of them moving by chance is likelier than any one. Holm's correction keeps
@@ -137,8 +133,8 @@ export function compare(before: Filmed, after: Filmed, tilt: number | null = nul
 
 /** A number as a coach reads it. */
 export function show(id: MetricId, v: number): string {
-  const { unit, across } = metric(id);
-  if (unit === "deg") return `${Math.round(across ? Math.abs(v) : v)}°`;
+  const { unit } = metric(id);
+  if (unit === "deg") return `${Math.round(v)}°`;
   if (unit === "ms") return v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${Math.round(v / 10) * 10} ms`;
   return `${Math.round(v * 100)}%`;
 }
@@ -146,10 +142,6 @@ export function showBy(id: MetricId, by: number): string {
   const s = show(id, Math.abs(by));
   return `${/^0\D/.test(s) ? "" : by > 0 ? "+" : "−"}${s}`;
 }
-/** True when it went from one side to the other, by numbers a coach can see. */
-export const crossed = (c: Change) => metric(c.id).across !== undefined && c.before * c.after < 0 && Math.min(Math.abs(c.before), Math.abs(c.after)) >= 0.5;
-/** How much a change moved by. Going from one side to the other is neither more nor less, so it has no sign. */
-export const moved = (c: Change) => (crossed(c) ? show(c.id, c.by) : showBy(c.id, c.by));
 /** Why a change isn't called, as the page says it beside the numbers. */
 export const WHY_NOT_CALLED: Record<NotCalled, string> = {
   view: "not compared: filmed from different angles",
@@ -164,6 +156,5 @@ export const WHY_NOT_CALLED: Record<NotCalled, string> = {
 export function wordFor(c: Change): string {
   if (!c.real) return "no clear change";
   const m = metric(c.id);
-  if (crossed(c)) return m.across!;
   return c.by > 0 ? m.more : m.less;
 }
