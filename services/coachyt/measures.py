@@ -86,7 +86,8 @@ SCHEMA = {
 def question(rows: list[dict]) -> str:
     """The text Claude sees. What the clip shows (fault or fix) is not in it, and must never be added."""
     lines = [f"{i}. {r['sport']}, {r['stroke']}, {str(r['phase']).replace('_', ' ')}, {r['body_part']}. "
-             f"Fault: {r['fault']} Coach asks: {r['cue']}" for i, r in enumerate(rows)]
+             f"Fault: {str(r['fault'] or '').strip() or 'not doing what the coach asks.'} Coach asks: {r['cue']}"
+             for i, r in enumerate(rows)]
     return f"Measurements:\n{menu()}\n\nItems:\n" + "\n".join(lines)
 
 
@@ -107,10 +108,10 @@ def read_answer(answer: dict, rows: list[dict]) -> dict[str, list]:
 
 
 def wanted(root: Path, out: Path, before: Path | None = None) -> list[dict]:
-    """Usable fault-or-fix rows with both texts that have no line in `out` yet."""
+    """Usable fault-or-fix rows that have no line in `out` yet. Many rows name only the fix; those are asked too."""
     done = {r["key"] for r in files.read_jsonl(out)}
     return [r for r in files.load_rows(root, before=before) if r["key"] not in done and r["frames_show"] in
-            ("fault", "fix") and str(r["fault"] or "").strip() and str(r["cue"] or "").strip()]
+            ("fault", "fix") and str(r["cue"] or "").strip()]
 
 
 def save(out: Path, got: dict[str, list]) -> None:

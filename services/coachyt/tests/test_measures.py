@@ -29,6 +29,7 @@ def test_the_question_never_says_what_the_clip_shows(mock_root):
     assert "frames_show" not in text and "on_screen" not in text and "mock0" not in text
     turned = [r | {"frames_show": {"fault": "fix", "fix": "fault"}.get(r["frames_show"])} for r in rows[:20]]
     assert measures.question(turned) == text
+    assert "Fault: not doing what the coach asks." in measures.question([rows[0] | {"fault": None}])
 
 
 def test_answers_that_make_no_sense_are_dropped():
