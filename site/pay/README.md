@@ -77,7 +77,7 @@ node --test site/pay/pay.test.mjs
 CHROMIUM=/path/to/chromium node site/pay/check.mjs
 ```
 
-The second plays the whole journey in a browser at phone size, with made-up prices. To have Stripe's own test server
+The second plays the whole journey in a browser at phone size, with made-up prices. `WEBKIT=~/.cache/regroove-webkit/pw_run.sh` instead of `CHROMIUM` plays it in Safari's engine (`../../tests/journeys/README.md`). To have Stripe's own test server
 check the calls as well, run [stripe-mock](https://github.com/stripe/stripe-mock) and set `STRIPE_MOCK=http://127.0.0.1:12111` for the first.
 It checks the outer names only, not the ones nested inside, which were read against Stripe's published types instead.
 **None of this has met the real Stripe.** Steps 4 to 6 above are the first time it will.

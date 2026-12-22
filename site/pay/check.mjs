@@ -3,6 +3,7 @@
 //
 //   node site/pay/check.mjs                              # needs a Playwright browser
 //   CHROMIUM=/path/to/chromium node site/pay/check.mjs   # or any Chromium
+//   WEBKIT=/path/to/pw_run.sh node site/pay/check.mjs    # in Safari's engine (../../tests/journeys/README.md)
 //   SHOTS=/some/folder node site/pay/check.mjs           # and keep a picture of each screen
 //
 // It builds the site into out/coach/ with payments on, and builds it again as it should be when it has finished.
@@ -13,7 +14,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 import { FakeStripe } from "./fake-stripe.mjs";
 import { pay } from "./pay.mjs";
 import { settingsFrom } from "./rules.mjs";
@@ -34,8 +35,11 @@ async function buildWith(settings) {
 }
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".ico": "image/x-icon", ".png": "image/png" };
-const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+const { CHROMIUM, WEBKIT } = process.env;
+const browser = await (WEBKIT ? webkit : chromium).launch({ executablePath: WEBKIT || CHROMIUM || undefined });
 const shots = process.env.SHOTS;
+// An answer that is meant to be "no". And taking a picture in Safari's engine tries to add a style, which the page refuses.
+const expected = shots && WEBKIT ? /status of [45]\d\d|ERR_FAILED|Refused to apply a stylesheet because its hash/ : /status of [45]\d\d|ERR_FAILED/;
 if (shots) await mkdir(shots, { recursive: true });
 
 /** A pretend Stripe, and any number of phones that can only reach it and the site. */
@@ -69,7 +73,7 @@ function world(mode = "live") {
     await context.route("https://checkout.stripe.com/pretend-pay/**", (route) => route.fulfill({ contentType: "text/html", body: `<!DOCTYPE html><title>Paid</title><script>location.replace(${JSON.stringify(fake.payFor(new URL(route.request().url()).pathname.split("/").at(-1), shop.buyer))})</script>` }));
     context.on("page", (p) => {
       p.on("pageerror", (e) => problems.push(String(e)));
-      p.on("console", (m) => m.type() === "error" && !/status of 4\d\d|status of 5\d\d|ERR_FAILED/.test(m.text()) && problems.push(m.text()));
+      p.on("console", (m) => m.type() === "error" && !expected.test(m.text()) && problems.push(m.text()));
     });
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
