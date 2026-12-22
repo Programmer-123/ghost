@@ -47,7 +47,7 @@ const [A, B, C, OFF] = await Promise.all(["A", "B", "C"].map((m) => release(m)).
 
 // ---- a site whose signal can be lost ----------------------------------------------------------------------------------
 
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".ico": "image/x-icon", ".jpg": "image/jpeg", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".ico": "image/x-icon", ".jpg": "image/jpeg", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json", ".wasm": "application/wasm" };
 /** The headers the build wrote for the host, so a policy that stops the worker is found here and not on a phone. */
 async function headersFor(dir, at) {
   const out = {};
@@ -58,6 +58,18 @@ async function headersFor(dir, at) {
   }
   delete out["strict-transport-security"];
   return out;
+}
+/** A tracker file as Wi-Fi sends it, a piece at a time: 46 MB in about four seconds. It stops dead when the signal goes. */
+async function trickle(file, res, up) {
+  const body = await readFile(file).catch(() => null);
+  if (!body) return res.writeHead(404).end();
+  res.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" });
+  for (let i = 0; i < body.length; i += 200_000) {
+    if (!up()) return res.destroy();
+    res.write(body.subarray(i, i + 200_000));
+    await wait(40);
+  }
+  res.end();
 }
 async function site(port) {
   const s = { from: A, signal: "up", asked: [], broken: null, dir: path.join(TMP, String(port)) }; // dir: room for a check's own releases
@@ -73,6 +85,7 @@ async function site(port) {
     if (s.signal === "hang") return; // connected, and nothing ever comes
     if (s.signal === "error") return res.writeHead(503).end("busy");
     if (s.signal === "slow") await wait(page ? 200 : 4500);
+    if (at.startsWith("/tracker/")) return trickle(path.join(ROOT, "out/coach", at), res, () => s.signal === "up");
     let body = await readFile(path.join(dir, at.endsWith("/") ? `${at}index.html` : at)).catch(() => null);
     if (s.broken?.test(at) && body) body = Buffer.concat([body, Buffer.from(" ")]);
     res.writeHead(body ? 200 : 404, { "content-type": TYPES[path.extname(at) || ".html"] ?? "text/plain", "cache-control": "public, max-age=0, must-revalidate", ...(await headersFor(dir, at)) }).end(body ?? "not found");
@@ -456,6 +469,45 @@ const CHECKS = {
       return (await mark(tab)) === "OFF";
     }, 20_000);
     await see(tab, "Maya");
+  },
+
+  async "the body tracker downloads at home, with pause and carry on, and is there with no signal"(phone, s) {
+    const tab = await ready(phone, s, "#/swing");
+    const done = () => tab.run(() => Number(document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow") ?? -1));
+    const whole = () => tab.run(async () => (await Promise.all((await caches.keys()).filter((n) => n.startsWith("regroove-tracker-")).map(async (n) => (await (await caches.open(n)).keys()).map((k) => new URL(k.url).pathname)))).flat());
+    await see(tab, "Get the body tracker before court");
+    assert.deepEqual(await whole(), [], "nothing is downloaded before it's asked for");
+    await tab.run(press, "Download it now");
+    await until("some of it to arrive", async () => (await done()) >= 12);
+    await tab.run(press, "Pause");
+    await see(tab, "Carry on");
+    const first = await whole();
+    assert.ok(first.length > 0 && first.length < 10, `${first.length} files kept at the pause`);
+    await wait(600);
+    const asked = s.asked.length;
+    await wait(600);
+    assert.equal(s.asked.length, asked, "nothing is asked for while it's paused");
+
+    await tab.open(`${s.url}#/swing`); // the phone was put away
+    await see(tab, "Carry on");
+    assert.ok((await done()) > 0, "it says how much is here");
+    await tab.run(press, "Carry on");
+    await until("more to arrive", async () => (await done()) >= 20);
+    s.signal = "down";
+    await wait(1200);
+    s.signal = "up";
+    await see(tab, "The body tracker is on this phone");
+    for (const f of first) assert.equal(s.asked.filter((a) => a === f).length, 1, `${f} came once`);
+
+    s.signal = "down";
+    await tab.close();
+    const court = await phone.tab();
+    await court.open(`${s.url}#/swing`);
+    await see(court, "The body tracker is on this phone");
+    for (const f of (await readdir(path.join(ROOT, "out/coach/tracker"))).filter((f) => !f.endsWith(".txt"))) {
+      const size = (await readFile(path.join(ROOT, "out/coach/tracker", f))).length;
+      assert.equal(await court.run(async (u) => (await (await fetch(u)).arrayBuffer()).byteLength, `/tracker/${f}`), size, f);
+    }
   },
 
   async "signing in, paying and moving are never answered from the phone"(phone, s) {

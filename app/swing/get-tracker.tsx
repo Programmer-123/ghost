@@ -38,7 +38,7 @@ type End = "no-room" | "not-allowed" | "offline" | "outdated";
 const ENDED: Record<End, string> = {
   "no-room": "This phone has no room to keep it. Free about 50 MB, then carry on. Until then, each body check downloads it again.",
   "not-allowed": "This browser isn't keeping it, so each body check downloads it again. A private window does that: use an ordinary one.",
-  offline: "The signal dropped. What arrived is kept, so carry on when it's back.",
+  offline: "The signal dropped. Carry on when it's back: the parts that finished are kept.",
   outdated: "This page is out of date. Reload it, then try again.",
 };
 
@@ -102,7 +102,7 @@ export function GetTracker({ reads }: { reads: number }) {
         </div>
       )}
       {run ? (
-        <p className="text-[15px] leading-relaxed text-(--soft)">Keep this page open. If it stops, what has arrived is kept.</p>
+        <p className="text-[15px] leading-relaxed text-(--soft)">Keep this page open. If it stops, it carries on from the last part that finished.</p>
       ) : refused ? (
         <p role="alert" className="text-[15px] leading-relaxed">
           {ENDED[refused]}
