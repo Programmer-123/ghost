@@ -1,30 +1,37 @@
-// A video from this phone, opened out of sight, and finding one picture in it. Written round what an iPhone does:
-// nothing can be drawn from a video until it is on the page and has been played once, "seeked" can fire before the new
-// picture is there (WebKit bug 236604, whose answer is requestVideoFrameCallback), and a phone that locks or leaves the
-// page stops everything part-way. Every wait has a limit, so nothing here can hang for good.
+// A video from this phone, opened out of sight, and finding one picture in it. Written round what browsers do: an iPhone
+// draws nothing from a video until it is on the page and has been played once, a phone that locks or leaves the page
+// stops everything part-way, and "seeked" can come before the new picture does, so the old one gets copied (WebKit bug
+// 236604). Every wait has a limit, so nothing here can hang for good.
+//
+// Which picture is showing, checked on a clip with its pictures numbered (README, "The right picture"): Chromium says so
+// rightly (requestVideoFrameCallback). Safari's engine often says so before the picture is there, with a time that
+// isn't the picture's. So what counts is the picture itself: while it looks exactly like the last one, it is waited for.
 
 import { ClipError, orStop } from "./trouble";
 
 /** The most a wait for the video may take, ms: a 4K, 240 a second clip needs up to a second or two for one picture. */
 const OPEN_MS = 20_000, SEEK_MS = 10_000;
 /**
- * After the seek says it's done, how long the right picture may take to arrive. A busy phone can be this far behind, and
- * copying too soon gives the picture before: seen in Chromium, where it moved a knee by 2 degrees.
+ * How long a picture that looks exactly like the last one is waited on, ms. A busy phone can be seconds behind. Two
+ * pictures in a clip can really be the same, so each time the wait was for nothing the next is shorter.
  */
 const LATE_MS = 4000;
-/** Once a picture has come that isn't quite the one expected (a clip's rate can drift), how long a better one may take. */
-const BETTER_MS = 250;
-/** A browser that has never said which picture it shows, after this many, isn't waited on that long again. */
-const NEVER_SAID = 3, SETTLE_MS = 40;
-/** The longest one picture is believed to last, s: 10 a second. */
-const LONGEST_S = 0.1;
+/** How long when the browser says there's nothing better coming, or that something may be, ms. And how often it's looked at. */
+const BETTER_MS = 250, LOOK_MS = 30;
+/** A browser whose times have been wrong this often, about pictures that were there, isn't asked again. */
+const OFTEN = 3;
+/** The size pictures are compared at. Big enough that a player far away still changes some of it between two pictures. */
+const SMALL = { w: 160, h: 90 };
 /** Times one video is opened again when it fails or hangs. More than once, because a phone can be locked more than once. */
 const REOPENS = 3;
 
 export type Film = {
   video: HTMLVideoElement;
-  /** Puts the picture showing at `ms` on the video, ready to copy. `each` is how long one picture lasts, ms. */
-  goTo: (ms: number, each: number) => Promise<void>;
+  /**
+   * Puts the picture showing at `ms` on the video, ready to copy at once. `each` is how long one picture lasts, ms. Gives a
+   * number that stays the same for as long as the picture does: the same one for different moments means nothing moved.
+   */
+  goTo: (ms: number, each: number) => Promise<number>;
   close: () => void;
 };
 
@@ -63,8 +70,11 @@ function heard(video: HTMLVideoElement, type: string, start: () => void): Promis
   });
 }
 
-/** Whether the picture that starts at `from` is the one showing at `at` (both s), in a clip with pictures `each` s long. */
-export const covers = (from: number, at: number, each: number) => at - from > -each * 0.1 && at - from < each * 1.1;
+/**
+ * Whether the picture that starts at `from` is the one showing at `at` (both s), in a clip with pictures `each` s long. Not
+ * when the two are the same: moments are asked for at a picture's middle, so that is the question given back.
+ */
+export const covers = (from: number, at: number, each: number) => Math.abs(at - from) > 1e-4 && at - from > -each * 0.1 && at - from < each * 1.1;
 
 export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
   // A file the phone can't hand over (still in iCloud, or moved since) is a different trouble from one it can't play.
@@ -86,7 +96,22 @@ export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
     video.removeAttribute("src");
     video.load(); // lets go of the decoder now, not whenever the element is cleared away
     URL.revokeObjectURL(url);
+    small.width = small.height = 0;
   };
+  const small = document.createElement("canvas");
+  small.width = SMALL.w;
+  small.height = SMALL.h;
+  const ctx = small.getContext("2d", { willReadFrequently: true })!;
+  const look = () => {
+    ctx.drawImage(video, 0, 0, SMALL.w, SMALL.h);
+    return ctx.getImageData(0, 0, SMALL.w, SMALL.h).data;
+  };
+  /** What the last picture looked like, and how many different ones there have been. */
+  let last: Uint8ClampedArray | null = null, looks = 0;
+  /** The moment last asked for, s. */
+  let asked = NaN;
+  /** Black is a picture that wasn't handed over, which says nothing about which one it is. */
+  const isNew = (now: Uint8ClampedArray) => now.some((v, i) => v !== last?.[i]) || now.every((v, i) => i % 4 === 3 || v <= 2);
   /** When the picture now showing starts, s, by the video's own clock: said by the browser each time it shows a new one. */
   let showing: number | null = null;
   const begin = async () => {
@@ -101,6 +126,8 @@ export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
     if (!video.videoWidth || !video.videoHeight || !(video.duration > 0)) throw new Error("no picture");
     await inTime(played, OPEN_MS, "playing");
     video.pause();
+    last = look();
+    asked = NaN;
   };
   try {
     const opened = begin().catch(async (e: unknown) => {
@@ -112,41 +139,47 @@ export async function openFilm(file: Blob, stop?: AbortSignal): Promise<Film> {
     close();
     throw e;
   }
-  let said = 0, quiet = 0, reopened = 0, came = () => {};
-  /** Where the last jump went, and how long its neighbour lasted, s. A phone films fewer pictures a second in dim light. */
-  let asked = NaN, lasts = 0;
-  const says = "requestVideoFrameCallback" in HTMLVideoElement.prototype;
+  let said = 0, reopened = 0, came = () => {};
+  /** Waits for a picture that never changed. Then the times the browser gave: any that fitted, and how many didn't. */
+  let forNothing = 0, honest = false, misfits = 0;
   const listen = () => void video.requestVideoFrameCallback((_, about) => { showing = about.mediaTime; said += 1; came(); listen(); });
-  if (says) listen();
-  const seek = async (s: number, each: number) => {
-    const was = showing, before = said;
-    await inTime(heard(video, "seeked", () => { video.currentTime = s; }), SEEK_MS, "jumping");
-    // Chromium and Safari's engine both say which picture is showing after every jump, the same one or not (seen on each
-    // of 231 jumps), so once one of them has spoken there's little left to wait for.
-    const right = () => showing !== null && covers(showing, s, Math.max(each, lasts));
-    for (let left = says && quiet < NEVER_SAID ? LATE_MS : SETTLE_MS; !right() && left > 0; ) {
-      if (said > before) left = Math.min(left, BETTER_MS);
-      const from = performance.now();
-      await Promise.race([new Promise<void>((ok) => { came = ok; }), wait(left)]);
-      left -= performance.now() - from;
-    }
-    quiet = right() || said > before ? 0 : quiet + 1;
-    // Two jumps no more than one picture apart that landed on two pictures landed on neighbours.
-    if (was !== null && showing !== null && showing !== was && Math.abs(s - asked) < each * 1.1) lasts = Math.min(Math.abs(showing - was), LONGEST_S);
+  if ("requestVideoFrameCallback" in HTMLVideoElement.prototype) listen();
+  const seek = async (s: number, each: number): Promise<number> => {
+    const was = showing, before = said, here = s === asked;
     asked = s;
+    await inTime(heard(video, "seeked", () => { video.currentTime = s; }), SEEK_MS, "jumping");
+    for (let from = performance.now(), moved = false; ; ) {
+      const now = look(), told = said > before && showing !== null, fits = told && covers(showing!, s, each);
+      honest ||= fits;
+      const again = honest && told && showing === was;
+      if (!moved && isNew(now)) {
+        moved = true;
+        looks += 1;
+        from = performance.now();
+      }
+      last = now;
+      const most = moved ? (!told || fits || misfits >= OFTEN ? 0 : BETTER_MS) : here ? 0 : again ? BETTER_MS : LATE_MS / (1 + forNothing);
+      const left = most - (performance.now() - from);
+      if (left <= 0) {
+        if (moved && told && !fits) misfits += 1;
+        if (!moved && !again && !here) forNothing += 1;
+        return looks;
+      }
+      await Promise.race([new Promise<void>((ok) => { came = ok; }), wait(Math.min(left, LOOK_MS))]);
+    }
   };
   return {
     video, close,
     goTo: async (ms, each) => {
       try {
-        await seek(ms / 1000, each / 1000);
+        return await seek(ms / 1000, each / 1000);
       } catch (e) {
         if (reopened >= REOPENS) throw new ClipError("stuck", e);
         reopened += 1;
         // Opened afresh and asked once more, keeping everything read so far. A phone that has been locked can leave a jump
         // that never lands, and Safari's engine gives up on some videos part-way through one. It did open, so it's never
         // said that it can't be played.
-        await begin().then(() => seek(ms / 1000, each / 1000)).catch((e: unknown) => { throw new ClipError("stuck", e); });
+        return await begin().then(() => seek(ms / 1000, each / 1000)).catch((e: unknown) => { throw new ClipError("stuck", e); });
       }
     },
   };

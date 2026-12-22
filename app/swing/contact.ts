@@ -71,10 +71,11 @@ const LEAST = 6;
 export type NoContact = "still" | "unheard" | "unseen" | "twice" | "mark";
 export type Refused = { /** The sound that was picked at first, ms. */ heard: number; why: NoContact };
 /**
- * `t` is the racket's own sound, ms. `others` when somebody else was in the pictures: whose hand is swinging can't be
- * said then, so nothing was settled, and it's for alone.ts to leave the swing out and count it.
+ * `t` is the racket's own sound, ms. `unsettled` when somebody else was in the pictures, so whose hand is swinging can't
+ * be said, or when the browser showed the same picture every time, so a hand that didn't move says nothing. It's then
+ * for alone.ts to leave the swing out and say why.
  */
-export type Settled = { heard: number; t: number; others?: true } | Refused;
+export type Settled = { heard: number; t: number; unsettled?: true } | Refused;
 
 /** The sounds that could be the racket for a hit picked at `heard`, earliest first. `all` in time order. */
 export function soundsRound(all: readonly Sound[], heard: number): Sound[] {
@@ -175,13 +176,15 @@ function plainlyRacket(few: readonly Pose[], sound: number, hand: Hand, aspect: 
 }
 
 /**
- * The body at a moment, ms, null when nobody is in the picture, or "others" when somebody else is too. Keep what it
- * reads: the same moments are asked for again.
+ * The body at a moment, ms, null when nobody is in the picture, or "others" when somebody else is too. `look` is the same
+ * for pictures that looked exactly alike (tracker.ts). Keep what it reads: the same moments are asked for again.
  */
-export type PoseAt = (ms: number) => Promise<Pose | null | "others">;
+export type PoseAt = (ms: number) => Promise<Seen | null | "others">;
+type Seen = Pose & { look?: number };
+const allAlike = (seen: readonly Seen[]) => seen.length > 2 && seen.every((s) => s.look !== undefined && s.look === seen[0].look);
 
-async function posesRound(t: number, poseAt: PoseAt, only?: readonly number[]): Promise<Pose[] | "others"> {
-  const poses: Pose[] = [], all = lookAt(t);
+async function posesRound(t: number, poseAt: PoseAt, only?: readonly number[]): Promise<Seen[] | "others"> {
+  const poses: Seen[] = [], all = lookAt(t);
   for (const ms of only ? only.map((i) => all[i]) : all) {
     const pose = await poseAt(ms);
     if (pose === "others") return pose;
@@ -199,11 +202,11 @@ export async function settle(all: readonly Sound[], heard: number, { hand, aspec
   for (const s of soundsRound(all, heard)) {
     const kind = wallAfter(s, all) ? "wallAfter" : "alone";
     const at = seenAt(s.t, fps), few = await posesRound(at, poseAt, FIRST);
-    if (few === "others") return { heard, t: s.t, others: true };
+    if (few === "others" || allAlike(few)) return { heard, t: s.t, unsettled: true };
     if (!said.size && plainlyRacket(few, s.t, hand, aspect, PLAIN[kind])) return { heard, t: s.t };
     // With nobody in any of those there is no hit to measure, whoever walks in before or after.
     const poses = few.length ? await posesRound(at, poseAt) : few;
-    if (poses === "others") return { heard, t: s.t, others: true };
+    if (poses === "others") return { heard, t: s.t, unsettled: true };
     const what = handSays(poses, s.t, hand, aspect, EARLIEST[kind]);
     if (what === "racket") return { heard, t: s.t };
     said.add(what);
@@ -222,7 +225,7 @@ export async function settleMark(mark: number, { hand, aspect, poseAt }: Film): 
     return poses === "others" ? poses : handSays(poses, t, hand, aspect, EARLIEST.wallAfter); // no wall to be fooled by
   };
   const what = await at(mark);
-  if (what === "others") return { heard: mark, t: mark, others: true };
+  if (what === "others") return { heard: mark, t: mark, unsettled: true };
   if (what === "racket") return { heard: mark, t: mark };
   if (what === "unseen") return { heard: mark, why: "unseen" };
   // Nothing fast at the mark: is there a swing just after it, or just before?
@@ -237,7 +240,7 @@ export async function settleMark(mark: number, { hand, aspect, poseAt }: Film): 
  * have been tried, and how many there are likely to be.
  */
 export async function contacts(all: readonly Sound[], heard: readonly number[], film: Film, most = Infinity, onTry: (nth: number, of: number) => void = () => {}): Promise<{ hits: number[]; refused: Refused[] }> {
-  const got: { i: number; t: number; others?: true }[] = [], refused: Refused[] = [], left = new Set(heard.keys());
+  const got: { i: number; t: number; unsettled?: true }[] = [], refused: Refused[] = [], left = new Set(heard.keys());
   let wanted = spread([...heard.keys()], Math.min(most, heard.length));
   while (wanted.length) {
     for (const [n, near] of wanted.entries()) {
@@ -256,7 +259,7 @@ export async function contacts(all: readonly Sound[], heard: readonly number[], 
         }
       }
     }
-    const lone = wallsAlone(all, got.flatMap((x) => (x.others ? [] : [x.t]))), walls = got.filter((x) => lone.includes(x.t));
+    const lone = wallsAlone(all, got.flatMap((x) => (x.unsettled ? [] : [x.t]))), walls = got.filter((x) => lone.includes(x.t));
     for (const x of walls) refused.push({ heard: got.splice(got.indexOf(x), 1)[0].t, why: "unheard" });
     wanted = walls.map((x) => x.i);
   }

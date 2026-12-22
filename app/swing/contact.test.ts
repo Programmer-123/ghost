@@ -176,6 +176,13 @@ test("somebody else in the picture isn't a refused sound: the swing goes on to a
   assert.equal([...film.read].filter((k) => k > 3000 * 0.06 && k < 7000 * 0.06).length, 1);
 });
 
+test("a browser stuck on one picture isn't a hand that didn't move: the swing goes on to alone.ts", async () => {
+  const film = filmed({}), stuck: Film = { ...film, poseAt: async (ms) => { const p = await film.poseAt(ms); return p && p !== "others" ? { ...p, look: 7 } : p; } };
+  const all = drive(2000), heard = all[0].t;
+  assert.deepEqual(await settle(all, heard, stuck), { heard, t: heard, unsettled: true });
+  assert.deepEqual(await settle(all, heard, film), { heard, why: "still" });
+});
+
 test("with no sounds to go by, the coach's marks are settled instead and kept where they were put", async () => {
   const film = filmed({ hits: [2000] });
   assert.deepEqual(await contacts([], [1990], film), { hits: [1990], refused: [] });
@@ -234,7 +241,7 @@ test("a mark made by hand is kept beside the hit and sent back when the swing is
   for (const mark of [1960, 2000, 2030]) assert.deepEqual(await settleMark(mark, film), { heard: mark, t: mark });
   for (const mark of [1800, 2150, 2200]) assert.deepEqual(await settleMark(mark, film), { heard: mark, why: "mark" });
   assert.deepEqual(await settleMark(2000, filmed({ gone: 0 })), { heard: 2000, why: "unseen" });
-  assert.deepEqual(await settleMark(2000, filmed({ others: [0, 9000] })), { heard: 2000, t: 2000, others: true });
+  assert.deepEqual(await settleMark(2000, filmed({ others: [0, 9000] })), { heard: 2000, t: 2000, unsettled: true });
 });
 
 test("a slowed-down video: the sound is refused, and the coach's own mark is kept", async () => {

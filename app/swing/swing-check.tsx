@@ -21,7 +21,7 @@ import { DOWNLOAD_MB, isReady } from "./files";
 import { ENOUGH, METRICS, NEVER, metric, whyNot, type Hand, type MetricId, type Pose, type Summary, type Told } from "./measure";
 import { LOOSE, cutShort, dropBodies, getBody, markReading, putBody, type Kept, type Side } from "./store";
 import { tiltOf } from "./tilt";
-import { ClipError, Stopped, closeTracker, readClip, type Clip, type Step } from "./tracker";
+import { ClipError, MOST_HITS, Stopped, closeTracker, readClip, type Clip, type Step } from "./tracker";
 import { TROUBLE } from "./trouble";
 
 const DISPLAY = "ghost-swing-display";
@@ -186,7 +186,8 @@ function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
       if (clip.heldBack) throw new ClipError("others");
       // Every number is from the pictures the numbers need. The rest, read round one swing, only draw that swing.
       const body = measure(clip, clip.poses), { shown } = measure(clip, clip.played);
-      onKept({ body: shown?.t === body.shown?.t ? { ...body, shown } : body, frame: clip.frame!, left: clip.leftOut.length });
+      const frozen = clip.leftOut.filter((o) => o.why === "same").length;
+      onKept({ body: shown?.t === body.shown?.t ? { ...body, shown } : body, frame: clip.frame!, left: clip.leftOut.length - frozen, ...(frozen && { frozen }) });
       onReading(false);
     } catch (e) {
       // Stopped by the button, or by leaving, which is said when they come back.
@@ -215,6 +216,11 @@ function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
           {kept.left === 1 ? "1 swing was" : `${kept.left} swings were`} left out, because the tracker may have followed somebody else. Keep everyone but the player out of the picture.
         </p>
       )}
+      {kept && !busy && !!kept.frozen && (
+        <p className="text-[15px] leading-relaxed text-(--soft)">
+          {kept.frozen === 1 ? "1 swing was" : `${kept.frozen} swings were`} left out, because this browser got stuck on one picture at the hit. It isn&apos;t how it was filmed. Opening the video again may read {kept.frozen === 1 ? "it" : "them"}.
+        </p>
+      )}
       {busy && (
         <div className="grid aspect-4/5 place-content-center gap-3 border px-6 text-center">
           <Label role="status">{stepWords(step)}</Label>
@@ -223,7 +229,7 @@ function ClipSide({ side, hand, kept, cut, onReading, onKept }: SideProps) {
       )}
       {!kept && !busy && (
         <p className="text-[15px] leading-relaxed text-(--soft)">
-          {side === "before" ? "Their video from before the fix." : "Their video since, filmed from the same spot as the first."} Film about ten swings from the side, at normal speed and not in slow motion. Up to {12} hits are measured.
+          {side === "before" ? "Their video from before the fix." : "Their video since, filmed from the same spot as the first."} Film 15 to 20 swings from the side, at normal speed and not in slow motion. Up to {MOST_HITS} hits are measured.
         </p>
       )}
       {kept && !busy && !kept.body.view && kept.body.swings.length > 0 && <p className="text-[15px] leading-relaxed text-(--soft)">Open this video again to compare it. It was read before the page checked where a video was filmed from.</p>}
@@ -321,7 +327,7 @@ function Swing({ kept, side, onTold }: { kept: Kept; side: Side; onTold: (told: 
       ) : (
         <p className="text-[15px] leading-relaxed text-(--soft)">
           {body.swings.length < ENOUGH.swings
-            ? `Too few swings to give a number: ${body.swings.length} could be read. It takes ${ENOUGH.swings}, and at least ${FEWEST} in each video to call a change. About ten is right.`
+            ? `Too few swings to give a number: ${body.swings.length} could be read. It takes ${ENOUGH.swings}, and at least ${FEWEST} in each video to call a change. 15 to 20 is right.`
             : `Nothing could be read clearly from this video. ${FILM_IT}`}
         </p>
       )}
@@ -425,7 +431,7 @@ function Compared({ before, after, tilt, counts }: { before: Body; after: Body; 
               </p>
             </div>
           )}
-          {few && !unlike && <p className="text-[14px] leading-relaxed text-(--soft)">Each video needs at least {FEWEST} swings that can be read before a change is called, because swings differ from each other anyway. Film about ten each time.</p>}
+          {few && !unlike && <p className="text-[14px] leading-relaxed text-(--soft)">Each video needs at least {FEWEST} swings that can be read before a change is called, because swings differ from each other anyway. Film 15 to 20 each time.</p>}
         </div>
       </div>
       <details className="border-t">

@@ -64,13 +64,13 @@ export async function clips(root, engine) {
   const dir = path.join(root, "out/journeys/clips");
   await mkdir(dir, { recursive: true });
   const [ext, how] = CODEC[engine];
-  const make = async (name, hits, seconds, picture, filter) => {
+  const make = async (name, hits, seconds, picture, change = []) => {
     const file = path.join(dir, `${name}.${ext}`);
     if (await stat(file).catch(() => null)) return file;
     const sound = path.join(dir, `${name}-${engine}.wav`);
     await writeFile(sound, room(hits, seconds));
     const part = path.join(dir, `making-${process.pid}-${name}.${ext}`);
-    await run([...picture, "-i", sound, "-t", String(seconds), ...(filter ? ["-vf", filter] : []), ...how, part]);
+    await run([...picture, "-i", sound, "-t", String(seconds), ...change, ...how, part]);
     await rename(part, file);
     return file;
   };
@@ -79,7 +79,8 @@ export async function clips(root, engine) {
     // One hit near the start and 15 pictures a second, the fewest the body check reads: the tracker takes seconds a picture
     // without a graphics chip. The page measures nothing unless the player's hand moves fast until the hit, so the picture
     // is turned round on the player's own hips for two pictures and back just before it, which moves the hand across them.
-    make("a-swing-15", [0.5], 2, ["-loop", "1", "-framerate", "15", "-i", path.join(root, "public/coach/example-swing.jpg")], "crop=1000:912:70:0,hflip=enable='between(t,0.3,0.45)'"),
+    // It also drifts by two dots a picture, because a hit whose pictures are all the same one is left out.
+    make("a-swing-moving", [0.5], 2, ["-loop", "1", "-framerate", "15", "-i", path.join(root, "public/coach/example-swing.jpg")], ["-vf", "crop=1000:912:58+2*n:0,hflip=enable='between(t,0.3,0.45)'"]),
   ]);
   return { film, body };
 }
