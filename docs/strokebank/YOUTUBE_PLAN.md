@@ -111,6 +111,8 @@ and 105 inside one clip. Both sides of a pair belong in the same split.
     - `footwork` and `footwork_main` on a card say which moving to and from the ball it trains (split step, getting to
       the ball, lunge, recovery, ghosting) and whether that is what the drill is mostly for. Coaches file these drills
       under any stroke or none, so DRILLBOOK.md lists them first for each sport.
+    - No text on a card may sound as if it came from a video (`strokebank.drillwords`: video, clip, channel, on screen and
+      the like, whatever they mean there). Code finds them, Claude rewords them, code checks the answer.
     - `link` names the drills that train each cue card's fix, or none -> cue_drills.json.
     - `audit` (strokebank.drillcheck) asks blind whether a drill is in the captions it came from (half the time it is
       not), whether two drills on one card are the same exercise (mixed with pairs from two cards), and whether a linked
