@@ -179,7 +179,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
     if (route.to === "shots") return <Suspense><ShotsApp back={loose} /></Suspense>;
     if (route.to === "live") {
       const setup = route.setup !== undefined ? decodeSetup(route.setup) : undefined;
-      return setup === null ? <BadLink /> : <Suspense><LiveApp key={hash} linked={setup} /></Suspense>;
+      return setup === null ? <BadLink /> : <Suspense><LiveApp key={hash} linked={setup} back={loose} /></Suspense>;
     }
     if (route.to === "filming") return <Suspense><Filming key={route.about} about={route.about} onLeave={() => (window.history.length > 1 ? window.history.back() : go(loose.href))} /></Suspense>;
     if (route.to === "swing" && !route.id) {

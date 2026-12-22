@@ -102,7 +102,7 @@ function Menu({ players, waiting, mine, seen, inside, onClose }: Omit<Props, "du
             <Line href="#/swing">Compare two swings</Line>
             <Line href="#/shots">Find the backhands in a video</Line>
             <Line href="#/ghosting">Ghosting, called out loud</Line>
-            <Line href="#/live">Live cues while you swing</Line>
+            <Line href="#/live">Practise with live cues</Line>
             <Line href="#/filming">Where to put the phone</Line>
           </Group>
           <Group title={BRAND}>
