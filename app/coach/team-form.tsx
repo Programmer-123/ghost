@@ -54,7 +54,7 @@ export function TeamForm({ coach, from, onSave }: { coach: string; /** The team 
         <div className="flex min-w-0 flex-col gap-9">
           <Part title="One fix for everyone, if you have one">
             <p className="text-[14px] leading-relaxed text-(--soft)">Leave it empty and each player sends you a video as well, for you to answer one at a time.</p>
-            <FixFields court={d.sport === "squash"} fix={d} onFix={set} missing={missing} ids={ids} tucked />
+            <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} tucked />
           </Part>
           <Part title="Count again in">
             <Segments aria-label="Weeks until the re-test" className="[&>*]:flex-1">

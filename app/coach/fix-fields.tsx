@@ -1,13 +1,13 @@
 "use client";
 
-// The one fix, wherever a coach sets it: on the form, or in a reply to a video. Squash has a list to start from; the
-// words are always theirs.
+// The one fix, wherever a coach sets it: on the form, or in a reply to a video. Most shots have a list to start from;
+// the words are always theirs.
 
-import type { ReactNode } from "react";
-import { Summary } from "@/components/ghost/blocks";
+import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Label } from "./bits";
-import { FIXES } from "./fixes";
+import type { Card } from "./cues";
+import { Faults, useCards } from "./faults";
 import { LIMITS, type Plan } from "./plan";
 
 export const FIELD = "h-12! px-3.5! text-[16px]!"; // 16 px, or an iPhone zooms the page when the field is tapped
@@ -43,8 +43,8 @@ export const needWords = (missing: string | null, id: string, words: string) =>
 
 type Fix = Pick<Plan, "fix" | "cue" | "drill">;
 type Props = {
-  /** Squash, which has a list of fixes. */
-  court: boolean;
+  /** The shot, which says what there is to pick from. */
+  aim: Plan["aim"];
   fix: Fix;
   onFix: (f: Partial<Fix>) => void;
   ids: { cue: string; drill: string };
@@ -55,40 +55,36 @@ type Props = {
   optional?: boolean;
 };
 
-export function FixFields({ court, fix, onFix, ids, missing, tucked = false, optional = false }: Props) {
-  const list = (
-    <div role="group" aria-label="Fixes to start from" className="flex flex-col border">
-      {FIXES.map((f) => (
-        <button
-          key={f.id}
-          type="button"
-          aria-pressed={fix.fix === f.id}
-          onClick={() => onFix({ fix: f.id, cue: f.cue, drill: f.drill })}
-          className="flex min-h-12 items-center justify-between gap-3 border-t px-3.5 py-2.5 text-left text-[15px] text-(--soft) transition-colors first:border-t-0 hover:text-foreground aria-pressed:bg-(--accent) aria-pressed:text-foreground"
-        >
-          {f.title}
-          <span aria-hidden className={cn("size-2 shrink-0 border", fix.fix === f.id ? "border-(--ghost) bg-(--ghost)" : "border-(--line-strong)")} />
-        </button>
-      ))}
-    </div>
-  );
+export function FixFields({ aim, fix, onFix, ids, missing, tucked = false, optional = false }: Props) {
+  const cards = useCards(aim);
+  const [last, setLast] = useState<Card | null>(null);
+  // The card they picked, until they pick another or change the shot. Opened again later, it is the one whose words these are.
+  const chosen = cards?.find((c) => c.id === last?.id) ?? cards?.find((c) => c.cue === fix.cue);
+  const choose = (c: Card) => {
+    setLast(c);
+    // A drill that came with another card goes with it. One the coach typed stays, unless this card brings its own.
+    const theirs = !cards?.some((o) => o.drill && o.drill === fix.drill);
+    onFix({ fix: c.fix, cue: c.cue, drill: c.drill || (theirs ? fix.drill : "") });
+  };
+  // Another shot: words picked for the last one, and not touched since, go with it.
+  const stale = Boolean(last && cards?.length && !cards.some((c) => c.id === last.id) && fix.cue === last.cue);
+  useEffect(() => {
+    if (stale && last) onFix({ fix: null, cue: "", ...(last.drill && fix.drill === last.drill ? { drill: "" } : {}) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the shot changes under it
+  }, [stale]);
   return (
     <>
       {optional && <p className="text-[14px] leading-relaxed text-(--soft)">Leave this empty to decide once you&apos;ve seen their video.</p>}
-      {court && !tucked && list}
+      {cards && cards.length > 0 && <Faults cards={cards} chosen={chosen} onPick={choose} tucked={tucked || Boolean(fix.cue)} />}
       <Field id={ids.cue} label="What you'll say to them">
         <textarea id={ids.cue} rows={2} value={fix.cue} maxLength={LIMITS.cue} placeholder="One short cue, in your words" className={AREA} onChange={(e) => onFix({ cue: e.target.value })} {...(missing === ids.cue ? { "aria-invalid": true, "aria-describedby": `${ids.cue}-need` } : {})} />
-        {needWords(missing, ids.cue, court ? "Pick a fix, or write your own cue." : "Write the one thing to work on.")}
+        {needWords(missing, ids.cue, "Write the one thing to work on.")}
+        {chosen?.when && fix.cue === chosen.cue && <span className="text-[14px] leading-relaxed text-(--soft)">When it fits: {lower(chosen.when)}</span>}
       </Field>
-      {court && tucked && (
-        <details>
-          <Summary>Start from a fix</Summary>
-          <div className="pt-1 pb-3">{list}</div>
-        </details>
-      )}
       <Field id={ids.drill} label="How to practise it (optional)">
         <textarea id={ids.drill} rows={3} value={fix.drill} maxLength={LIMITS.drill} className={AREA} onChange={(e) => onFix({ drill: e.target.value })} />
       </Field>
     </>
   );
 }
+const lower = (s: string) => `${s[0].toLowerCase()}${s.slice(1)}${/[.!?]$/.test(s) ? "" : "."}`;

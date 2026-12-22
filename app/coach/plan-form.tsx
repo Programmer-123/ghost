@@ -107,7 +107,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
           </Part>
 
           <Part title="The one fix">
-            <FixFields court={d.sport === "squash"} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote} />
+            <FixFields aim={aim} fix={d} onFix={set} missing={missing} ids={ids} optional={d.remote} />
           </Part>
 
           <Part title="Count again in">
