@@ -38,11 +38,12 @@ The three rules (`measure.ts`):
 | `files.ts`, `tracker-files.json` | Downloading the tracker, keeping it on the phone, carrying on after a dropped connection |
 | `video.ts` | Finding one picture in a video, and making sure it is the one asked for |
 | `pictures.ts` | Which pictures have to be read |
+| `contact.ts` | Which sound was the racket, and the moment to measure the body at |
 | `alone.ts` | Whether somebody else was in the picture, and which swings go because of it |
 | `trouble.ts` | Every way it can fail, and what the coach is told |
 | `store.ts` | The body checks kept on this phone |
 
-**Hits.** The clip's sound is read with `app/film/listen.ts` a stretch at a time and the hits found with `app/film/hits.ts`, up to 12 spread through the clip. This comes before any download, so a clip that can't be measured costs nothing. A clip whose sound can't be read in stretches (not a phone's own MP4 or MOV) has to be loaded whole for its sound, and over 100 MB that isn't tried.
+**Hits.** The clip's sound is read with `app/film/listen.ts` a stretch at a time and the hits found with `app/film/hits.ts`, and each is then settled as the racket's own sound or refused (**The moment of the hit**, below), up to 12 real ones spread through the clip. The hearing comes before any download, so a clip that can't be measured costs nothing. A clip whose sound can't be read in stretches (not a phone's own MP4 or MOV) has to be loaded whole for its sound, and over 100 MB that isn't tried.
 
 **Pictures.** Up to 36 pictures could be read round each hit: 1 s before to 0.1 s after at 30 a second, plus the hit's own picture and its two neighbours. Most don't matter, so `pictures.ts` runs `measure.ts` with very different stand-in bodies in the pictures not read yet, and stops when none of them can change any number. The numbers are the ones reading every picture would give, for anything worked out inside `readSwing`. **Anything worked out from `Clip.poses` outside it sees only those few pictures**, so a rule about speed, such as telling a slowed-down clip by how fast the hand moves, misfires there: keep it inside `readSwing`, or read without a hand. `readClip` with no `hand` reads every picture, and `most: 4` reads four hits spread through the clip. Each picture is copied to a canvas (long side 1280 at most) and read on its own (MediaPipe IMAGE mode).
 
@@ -50,7 +51,7 @@ The three rules (`measure.ts`):
 
 **The right picture.** A video can say it has finished seeking before the new picture is there, and then the picture before gets read. `video.ts` waits until the browser says which picture it is showing (`requestVideoFrameCallback`). Safari's engine copies only black from a video that isn't on the page, so it sits there as a dot while it's read, and black pictures get their own message.
 
-**Somebody else in the picture.** The tracker is asked for two people, only to know when there are two: the first one it gives is the same as when it's asked for one. A swing is left out when any of its pictures shows two, or when the hips jump further than a person can move (0.25 torso lengths plus 8 a second). The whole clip is held back when a fifth of its swings go and two people were seen, or a third on jumps alone. It often sees only one of two people, so a clip that passes is not proof the player was alone.
+**Somebody else in the picture.** The tracker is asked for two people, only to know when there are two: the first one it gives is the same as when it's asked for one. A swing is left out when any of its pictures shows two (settling its sound stops there, and it is never called a refused sound), or when the hips jump further than a person can move (0.25 torso lengths plus 8 a second). The whole clip is held back when a fifth of its swings go and two people were seen, or a third on jumps alone. It often sees only one of two people, so a clip that passes is not proof the player was alone.
 
 **The tracker** is Google's MediaPipe Pose Landmarker **heavy** (Apache 2.0, code and model). `scripts/build-coach-site.mjs` downloads the model once, checks its fingerprint, keeps it in `node_modules/.cache` (never in git) and puts it in `out/coach/tracker/` in 8 pieces: Cloudflare serves no file over 25 MiB and ignores a request for part of one, so a dropped connection costs one piece, not the lot. The first body check downloads about 35 MB. It is kept in the browser's Cache Storage (`KEPT_IN` in `files.ts`), and a private window or a full phone downloads it again each time and says so.
 
@@ -70,11 +71,12 @@ What is kept: each clip's numbers, the swing drawn and one frame, in this browse
 
 ## The moment of the hit
 
-`contact.ts`. **Not live until `tracker.ts` calls it.** The sound alone (`app/film/hits.ts`) picked the front wall instead of the racket on 8 of 21 forehands filmed from behind, and measured the body 81 to 121 ms late. It also picked claps and dropped balls. So the hand is asked as well: **the sound gives the time, the hand says which sound was the racket.**
+`contact.ts`, called by `tracker.ts` before the pictures are chosen. What it reads is handed on, so no picture is read twice. The sound alone (`app/film/hits.ts`) picked the front wall instead of the racket on 8 of 21 forehands filmed from behind, and measured the body 81 to 121 ms late. It also picked claps and dropped balls. So the hand is asked as well: **the sound gives the time, the hand says which sound was the racket.**
 
 - For each hit, every sharp sound within 400 ms is tried, earliest first, on 14 pictures the page mostly reads anyway.
 - The hand's fast stretch ends at the hit, from the side and from behind. (It is *fastest* 50 to 130 ms before, and from behind it is nearly still at the hit, so its top speed says nothing useful.) If the stretch ends beside the sound, that's the racket. If it was over well before, that's the wall. If there was none, nobody hit anything.
-- When it can't tell, the hit is refused with a reason (`NO_CONTACT`), and another one is read in its place.
+- When it can't tell, the hit is refused with a reason (`Refused`), the nearest one not tried yet is read in its place, and the page says how many sounds were left out. If every sound was refused because no hand was swinging, it says the video may be slowed down.
+- A body kept before this has no `refused` and isn't compared with anything: it may have been measured at the wall.
 - With no sound, the coach's own mark is kept unless the hand clearly comes through at another time (`settleMark`).
 
 Checked by eye, picture by picture, on 71 forehands and 6 other sounds in five of aryan's clips (11 Dec, one player, one court, straight drives only):
@@ -89,9 +91,11 @@ Checked by eye, picture by picture, on 71 forehands and 6 other sounds in five o
 
 All 6 non-hits are refused. "Right" is the strings' own sound, 45 ms before to 25 ms after the hit seen by eye. The check clips weren't untouched: one rule (`EARLIEST.wallAfter`) was added after an earlier version refused 2 hits in 2557-b, and 5381 and 5382 had been seen to fail before the last tuning, which used only the first two clips. Moving every picture by up to 12 ms changed nothing with the heavy tracker. With the full one (first three clips) it was one real hit refused in three of six tries, and none wrong.
 
-**Cost:** 159 pictures more than the page reads today over those 77 sounds, nearly all at the six it refused. Reading a false hit costs about 36, so refusing one early saves more than it spends.
+**Cost:** 14% more pictures over the five clips (1,652 to 1,886 at up to 12 hits each), and 9% for four hits. It is next to nothing on a clean clip (293 to 297 on 2557-a) and most where many sounds are refused (334 to 456 on 5381, whose claps and dropped balls were measured as swings before).
 
 **Sound's travel time.** Sound takes 2.9 ms a metre. From behind, at about 4 m, the hit is heard 11 ms after the camera took the picture, as it should be. `seenAt` takes off 5 m's worth and puts back the half picture the page's clock is early by. The settled moment is then within 6 ms of the eye from behind (middle swing, worst 17), and 24 to 33 ms early on the side clips, whose sound runs ahead of their picture by up to 45 ms (probably from re-encoding; it drifts through the clip). Working the distance out from the player's height was no better, so it isn't done. Filming one clip from 3 m and the other from 8 m moves the middle knee by 0.6 to 2.8° and the lean by 0.3° or less, well under their floors.
+
+**A correction for sound that runs ahead of the picture was tried and left out.** The hand's own stop could give each clip an offset (the middle over its hits). It brings the side clips from 24 to 33 ms early to 3 to 6, but not one number got clearly better: the middle knee was 3.2, 2.0 and 1.4° off the by-eye one on 5380, 5381 and 5382, and is 0.0, 3.6 and 1.4° off with it; the lean 1.0, 0.0 and 0.4°, and 0.0, 1.2 and 0.1°. All are far under their floors. And the hand's stop is 11 ms after the hit seen from the side and 24 ms before it seen from behind, on the very same swings, so it would need to know where the camera stood, and would move with the player's follow-through, which is something a fix can change.
 
 **The same swing from two sides, and by two trackers** (21 forehands filmed from the side and from behind at once, at the hit seen by eye). Half the swings differ by less than the first number, 9 in 10 by less than the second:
 
