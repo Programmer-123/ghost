@@ -158,7 +158,8 @@ export function torsoOf(pts: readonly V[]): number {
 export function sidesOf(hand: Hand, pts: readonly V[], forward: -1 | 0 | 1): Sides {
   const r = hand === "right";
   const ankles = [LM.lAnkle, LM.rAnkle] as const;
-  // The front foot is the one further forward. With no forward to go on, the opposite foot to the hand (a forehand).
+  // The front foot is the one further forward. With no forward to go on, the opposite foot to the hand (a forehand):
+  // a guess, so nothing that depends on it is read then.
   let front: number = r ? LM.lAnkle : LM.rAnkle;
   if (forward) front = (pts[LM.lAnkle].x - pts[LM.rAnkle].x) * forward > 0 ? LM.lAnkle : LM.rAnkle;
   const left = front === LM.lAnkle;
@@ -184,6 +185,9 @@ function readOne(id: MetricId, pose: Pose, pts: readonly V[], s: Sides, forward:
   const shoulderMid = mid(pts[LM.lShoulder], pts[LM.rShoulder]), hipMid = mid(pts[LM.lHip], pts[LM.rHip]);
   switch (id) {
     case "knee": {
+      // Which leg is in front comes from the way the hit goes. Guessing it from the playing hand reads the back knee on
+      // every backhand.
+      if (!forward) return { why: "view" };
       if (!need(s.frontHip, s.frontKnee, s.frontAnkle)) return { why: "unseen" };
       if (!flatEnough([s.frontHip, s.frontKnee], [s.frontKnee, s.frontAnkle])) return { why: "plane" };
       return { value: between(sub(pts[s.frontHip], pts[s.frontKnee]), sub(pts[s.frontAnkle], pts[s.frontKnee])) * -1 + 180 };

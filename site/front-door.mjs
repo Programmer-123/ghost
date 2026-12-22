@@ -1,8 +1,10 @@
 // Runs on Cloudflare before a page is sent, and not for scripts, styles, fonts or pictures (run_worker_first in
 // wrangler.jsonc). A browser keeps saved players apart for http, https and www, so there is one way in: https, no www.
-// It keeps no record of anyone. Payments answer under /api/pay/, once they are switched on (pay/offers.json).
+// It keeps no record of anyone. Under /api/keep/ is the store a signed-in coach's players are saved in, locked. Payments
+// answer under /api/pay/, once they are switched on (pay/offers.json).
 
 import address from "./address.json" with { type: "json" };
+import { keep, storeOf } from "./keep/keep.mjs";
 import { pay } from "./pay/pay.mjs";
 
 const HOME = new URL(address.new);
@@ -16,6 +18,7 @@ export default {
       url.host = HOME.host;
       return Response.redirect(url.href, 301); // a browser puts the part after # back on by itself, so a plan survives
     }
+    if (url.pathname.startsWith("/api/keep/")) return keep(request, () => storeOf(env)); // answers its own mistakes, and no page comes this way
     if (url.pathname.startsWith("/api/pay/")) {
       const answer = await pay(request, env);
       if (answer) return answer;
