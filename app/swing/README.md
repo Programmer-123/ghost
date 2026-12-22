@@ -141,7 +141,7 @@ Measured on the same 71 forehands, sound not used, against the moment seen by ey
 - **The numbers:** the front knee moves by 0° / 2° / 5° (middle, 9 in 10, worst; 28 swings) and the lean by 0° / 1° / 3° (50), under their 10° floors. A few swings gain or lose a number, which moved 5381's middle knee by 7°.
 - **It can't see the ball.** Scooping the ball up off the floor and a loose swing between points can be settled like a hit, and so can the follow-through when it is asked about more than 250 ms after a hit. The caller has to show these to the coach.
 - **Only drives, one player.** A hand that comes through level, or rises through the ball, is `unclear`: on 165 practice tennis forehands (THETIS, 19 a second, from the front) it settled 1. A volley, a serve and a real drop have never been tried.
-- **Slow hands, made up by stretching the same swings in time:** 1.5 times slower, 65% settled and 2% of those over 50 ms out, worst 113. Twice as slow, 37% settled and 10% over, worst 203. A soft shot found this way can be listed, but shouldn't be measured.
+- **Slow hands, made up by stretching the same swings in time:** 1.5 times slower, 65% settled and 2.5% of those over 50 ms out, worst 113. Twice as slow, 37% settled and 10% over, worst 203. A soft shot found this way can be listed, but shouldn't be measured.
 
 ## What was checked
 
