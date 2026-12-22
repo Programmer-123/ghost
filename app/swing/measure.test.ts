@@ -308,6 +308,8 @@ test("numbers read the way a coach says them", () => {
   assert.equal(show("knee", 41.6), "42°");
   assert.equal(show("ready", 734), "730 ms");
   assert.deepEqual([showBy("knee", 3.6), showBy("knee", -3.6), showBy("knee", -0.3), showBy("knee", 0)], ["+4°", "−4°", "0°", "0°"]);
+  // 47.6 to 50.3 is shown as 48° and 50°, so it moved by 2° and not 3°.
+  assert.equal(moved({ id: "elbowOut", before: 47.6, after: 50.3, by: 2.7, real: false, p: 1 }), "+2°");
 });
 
 test("nothing is called with fewer than six readable swings on either side, and six are enough", () => {
@@ -321,9 +323,9 @@ test("nothing is called with fewer than six readable swings on either side, and 
 });
 
 test("a number held back is never compared, even in a body saved while it was shown", () => {
-  assert.deepEqual(METRICS.map((m) => m.id), ["knee", "bodyLean"]);
+  assert.deepEqual(METRICS.map((m) => m.id), ["knee", "bodyLean", "elbowOut"]);
   const old = (v: number) => [...summarise(swingsWith([40, 41, 39, 40])), { ...summarise(swingsWith([40, 41, 39, 40]))[0], id: "armAway" as const, middle: v, values: [v, v, v, v] }];
-  assert.deepEqual(changed(old(20), old(60)).map((c) => c.id).sort(), ["bodyLean", "knee"]);
+  assert.ok(changed(old(20), old(60)).every((c) => c.id !== "armAway"));
 });
 
 /** Swings of one player in a row, `ms` apart, as one clip. */
@@ -441,6 +443,29 @@ test("a clip knows where it was filmed from, and which side the playing arm was 
   // Two views either side of straight in front are close together, not a whole turn apart.
   assert.ok(Math.abs(Math.abs(viewOf([...swings(85), ...swings(95)], "right")!.turn) - 180) < 0.01);
   assert.equal(viewOf([], "right"), undefined);
+});
+
+test("the elbow is read from behind on the racket arm's side, as the angle to the body's side, and from nowhere else", () => {
+  // The upper arm `out` degrees from straight down, towards their front and right, which is across the picture from there.
+  const armed = (out: number, deg = -140) => {
+    const a = (out * Math.PI) / 180, r = (-140 * Math.PI) / 180;
+    return turned(player().map((q) => ({ ...q, w: q.w!.map((w, i, all): Spot3 => (i === LM.rElbow ? [all[LM.rShoulder][0] + 0.15 * Math.sin(a) * Math.cos(r), all[LM.rShoulder][1] + 0.15 * Math.cos(a), all[LM.rShoulder][2] - 0.15 * Math.sin(a) * Math.sin(r)] : w)) })), deg);
+  };
+  const read = (clips: Pose[][], hand: "right" | "left" = "right") => { const { poses, hits } = inARow(clips); return bodyOf(poses, hits, hand, 1, 60, false); };
+  const elbow = (b: Body) => b.summary.find((s) => s.id === "elbowOut")!;
+  // The same angle in the round, with no camera in it.
+  const real = (q: Pose) => { const [s, e, h] = [LM.rShoulder, LM.rElbow, LM.rHip].map((i) => q.w![i]), u = [0, 1, 2].map((k) => e[k] - s[k]), v = [0, 1, 2].map((k) => h[k] - s[k]); return (Math.acos((u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / Math.hypot(...u) / Math.hypot(...v)) * 180) / Math.PI; };
+  for (const out of [25, 45, 65]) {
+    const b = read([armed(out), armed(out), armed(out)]);
+    assert.ok(Math.abs(b.view!.turn + 50) < 0.1 && Math.abs(elbow(b).middle! - real(armed(out)[60])) < 3, `${out}: ${elbow(b).middle}, really ${real(armed(out)[60])}, from ${b.view!.turn}`);
+    // A left-hander in a mirror, from behind on their left.
+    const left = read([armed(out), armed(out), armed(out)].map(mirrored), "left");
+    assert.ok(Math.abs(elbow(left).middle! - elbow(b).middle!) < 0.01);
+    // Behind on the other side, or taken for the other hand, it's the wrong arm or hidden.
+    assert.equal(elbow(read([armed(out), armed(out), armed(out)].map(mirrored))).why, "behind");
+  }
+  for (const deg of [0, -90, -60, 90, 180]) assert.deepEqual([elbow(read([armed(45, deg), armed(45, deg), armed(45, deg)])).middle, elbow(read([armed(45, deg), armed(45, deg), armed(45, deg)])).why], [null, "behind"], `${deg}`);
+  assert.equal(whyNot("elbowOut", "behind"), "the hitting arm can only be read from behind them, on their racket arm's side");
 });
 
 test("two videos filmed from different places are never called a change, and say why", () => {
