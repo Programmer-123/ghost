@@ -34,6 +34,13 @@ const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: No
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
 
+/** Everything this browser keeps in pictures for these players goes with them: the swings and the body checks. */
+const forget = (gone: readonly Plan[]) => {
+  const ids = gone.map((p) => p.id);
+  void dropStills(ids);
+  void dropBodies(ids);
+};
+
 /** The page has been replaced since this phone opened it, or the signal went. */
 function NotLoaded() {
   return (
@@ -111,7 +118,7 @@ export function CoachApp() {
     if (route.to === "new-team") {
       const save = (t: Team) => {
         const real = { ...store, plans: store.plans.filter((p) => !p.sample) }; // as the first real player does
-        void dropStills(store.plans.filter((p) => p.sample).map((p) => p.id));
+        forget(store.plans.filter((p) => p.sample));
         setStore({ ...putTeam(real, t), coach: t.coach || store.coach });
         go(`/team/${t.id}`);
       };
@@ -120,7 +127,7 @@ export function CoachApp() {
     const team = route.to === "team" ? teams.find((t) => t.id === route.id) : undefined;
     if (team) {
       const drop = () => {
-        void dropStills(membersOf(store, team.id).map((p) => p.id));
+        forget(membersOf(store, team.id));
         setStore(dropTeam(store, team.id));
         go("/players");
       };
@@ -142,7 +149,7 @@ export function CoachApp() {
             const closed = same ? putPlan(store, { ...from, ended: true }) : store;
             // The last re-test is this fix's first count, so the swing that went with it is this one's before.
             if (same) void getStill(from.id, "after").then((s) => s && putStill(p.id, "before", s));
-            if (!p.sample) void dropStills(store.plans.filter((o) => o.sample).map((o) => o.id));
+            if (!p.sample) forget(store.plans.filter((o) => o.sample));
             setStore({ ...putPlan(closed, p), coach: p.coach || store.coach });
             go(`/p/${p.id}`);
           }}
@@ -178,8 +185,7 @@ export function CoachApp() {
           news={route.to === "player" ? route.news : 0}
           onDrop={() => {
             setStore(dropPlan(store, plan.id));
-            void dropStills([plan.id]);
-            void dropBodies([plan.id]);
+            forget([plan]);
             go(plan.team ? `/team/${plan.team.id}` : "/players");
           }}
         />
@@ -190,7 +196,7 @@ export function CoachApp() {
     return <Players store={store} now={now} onStore={setStore} onClearSamples={clearSamples} />;
   };
   const clearSamples = () => {
-    void dropStills(store.plans.filter((p) => p.sample).map((p) => p.id));
+    forget(store.plans.filter((p) => p.sample));
     setStore({ ...store, plans: store.plans.filter((p) => !p.sample) });
   };
   const lookRound = () => setStore({ ...EMPTY_STORE, coach: store.coach, plans: samplePlans(Date.now(), store.coach) });
