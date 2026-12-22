@@ -8,13 +8,15 @@ One fix for one player, counted before and after. This is the page a coach is sh
 
 **Answering a video:** the coach opens the clip the player sent on WhatsApp, stops on a frame, draws on it in orange (what they did) and cyan (do this), adds one cue, and sends back a picture and the plan. The clean frame becomes the "before" swing on the result picture, and a frame from the re-test the "after".
 
+**Your results:** every fix that has been counted again goes into one total, up or down, with how many were never re-tested. From three re-tests there is a picture to post, with no names on it. It says how many rose by more than luck usually gives, and never why.
+
 Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tennis, golf and any other sport use the coach's own words, such as "Within 10 yards of the flag".
 
 ## What it says, and doesn't
 
 - Every number is **COUNTED BY HAND** and labelled so. Nothing here is measured by a camera and no angle or speed is shown.
 - "Up by more than luck usually gives" is a two-sided Fisher test at 5% (`verdict` in `plan.ts`), and only runs on two counts at the same target. It says the count moved. It doesn't say the fix moved it: for that, **Compare with another shot** counts a shot the coach isn't teaching at both ends.
-- What a coach draws on a frame is the coach's own opinion. Ghost measures nothing in the video and says nothing about it.
+- What a coach draws on a frame is the coach's own opinion. The page measures nothing in the video and says nothing about it.
 - The five sample players are made up. They are tagged MOCK wherever they show, including on a shared result or reply and its picture. The example swing (`public/coach/example-swing.jpg`, and `reply-example.jpg` made from it with this page) is aryan, shown with their OK.
 
 ## How it works with no server
@@ -25,6 +27,7 @@ A player's video is sent in the coach's own chat with them, never through this p
 
 | File | Job |
 |---|---|
+| `brand.ts` | The name people see, Regroove. "Ghost" stays in the code, in stored keys and in links, which must keep opening |
 | `plan.ts` | What a plan is, the links, the verdict, who needs the coach today |
 | `words.ts` | Every sentence and message |
 | `fixes.ts`, `sample.ts` | Starting cues for squash, and the made-up players |
@@ -35,12 +38,15 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `stills.ts`, `use-stills.ts` | The frames kept on the coach's phone |
 | `copy.ts`, `keep-copy.tsx` | Saving every player as one file, and bringing one back |
 | `result.tsx`, `picture.ts` | The before and after, and the pictures a coach sends |
+| `record.ts`, `record-page.tsx`, `record-picture.ts` | Every re-test added up, as a page and a picture to post |
 
 ## Running it
 
 `npm run dev`, then http://localhost:3000/coach.
 
 `npm run build:coach` packs the same page as a plain website in `out/coach/`, for any static host. `.github/workflows/coach-site.yml` puts it on GitHub Pages after each merge that changes it. GitHub doesn't allow a business to run on Pages, so it needs its own address before anyone pays. `npm run build:coach -- --single` puts everything in one file, `out/coach.html`, to look at: it says on the page that it is a preview, because links made in it have no address to open. Only `page.tsx` may import `next/*`; the script stops if anything else does.
+
+`node scripts/coach-art.mjs` makes the picture a link shows in a chat, the tab icon and the Home Screen icon. Run it again if the name changes.
 
 Tests, from the repo root:
 

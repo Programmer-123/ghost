@@ -23,7 +23,7 @@ export function useStill(id: string, slot: Slot): [Kept, Dispatch<SetStateAction
 /** Keeps a picture as it is changed: each change straight away or, while one is still being saved, the newest as soon as
  *  that is done. So a phone that reloads or closes the page loses nothing. */
 export function useKeptAs(id: string, slot: Slot, still: Kept) {
-  const owed = useRef<(() => Promise<void>) | null>(null);
+  const owed = useRef<(() => Promise<unknown>) | null>(null);
   const saving = useRef(false);
   useEffect(() => {
     if (still === null) owed.current = null; // dropped on purpose
