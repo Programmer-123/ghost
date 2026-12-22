@@ -42,6 +42,7 @@ export function TeamScreen({ team, store, book, now, from, onDrop, onSave }: { t
   const name = team.team.name;
   const session = sessionOf(book, team.id);
   const live = isLive(session, now) ? tallyOf(store, session) : null;
+  const over = live && live.done.length > 0 && live.left.length === 0;
   const due = dueDay(onIt, now);
   const row = (p: Plan) => <PlayerRow key={p.id} plan={p} now={now} href={`#/p/${p.id}`} fresh={p.id === from} twin={hasTwin(members, p)} />;
   return (
@@ -57,10 +58,10 @@ export function TeamScreen({ team, store, book, now, from, onDrop, onSave }: { t
       </header>
 
       <section aria-label="A session" className="flex flex-col gap-3 border-y py-5 sm:flex-row sm:items-center sm:gap-6">
-        <LinkButton variant={live ? "default" : "outline"} href={`#/team/${team.id}/session`} className="h-14 sm:px-7!">
-          {live ? `Carry on, ${live.done.length} of ${live.here} counted` : "Run a session"}
+        <LinkButton variant={live ? "default" : "outline"} href={`#/team/${team.id}/session${over ? "/end" : ""}`} className="h-14 sm:px-7!">
+          {over ? "See what it came to" : live ? `Carry on, ${live.done.length} of ${live.here} counted` : "Run a session"}
         </LinkButton>
-        <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">{live ? "Your session is still going." : "Everyone here counts now. It says who hits, who taps and who's next."}</p>
+        <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">{over ? "Everyone in your session has counted." : live ? "Your session is still going." : "Everyone here counts now. It says who hits, who taps and who's next."}</p>
       </section>
       <TwinAsk team={team} store={store} book={book} onSave={onSave} />
 

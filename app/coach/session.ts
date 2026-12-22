@@ -5,7 +5,7 @@
 // it. No React, so session.test.ts can run it.
 
 import { LONG_MS, MOST_COURTS, typed, type Book, type Session, type Setup } from "./book";
-import { LIMITS, TEST_BALLS, asTeam, clean, clock, daysBetween, joined, nextRetest, planOf, putPlan, rate, sameAim, sameName, stateOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { LIMITS, TEST_BALLS, asTeam, clean, clock, daysBetween, joined, nextRetest, planOf, putPlan, rate, sameAim, sameName, stateOf, type Count, type Hand, type Kind, type Plan, type Store, type Team } from "./plan";
 import { ENOUGH, headline, totalOf, type Total } from "./record";
 import { day, sportOf } from "./words";
 
@@ -52,7 +52,7 @@ export const isLive = (s: Session | undefined, now: number): s is Session => Boo
 export function setupOf(b: Book, s: Store, t: Team): Setup {
   const last = sessionOf(b, t.id)?.lanes.length;
   const kept = b.setups.find((x) => x.team === t.id);
-  return kept ?? { team: t.id, courts: last ?? (peopleOf(s, t).length > 3 ? 2 : 1), off: [], names: [] };
+  return kept ?? { team: t.id, courts: last ?? (peopleOf(s, t).length > 3 ? 2 : 1), off: [], names: [], left: [] };
 }
 
 /** Names put on the list. One that is there already is ticked instead. */
@@ -81,11 +81,11 @@ export function deal<T>(all: readonly T[], courts: number): T[][] {
 }
 
 /** Somebody's plan on this team's shot: the one they have, with what the team is asked for now, or a new one. */
-const planFor = (t: Team, { plan, last, name }: Person): Plan => (plan ? asTeam(plan, t) : joined(t, name, last?.hand ?? "right"));
+const planFor = (t: Team, { plan, last, name }: Person, hand: Hand = "right"): Plan => (plan ? asTeam(plan, t) : joined(t, name, last?.hand ?? hand));
 
 /** The people ticked become players and are put on courts. */
 export function begin(s: Store, t: Team, setup: Setup): { store: Store; session: Session } | null {
-  const plans = tickedOf(s, t, setup).map((p) => planFor(t, p));
+  const plans = tickedOf(s, t, setup).map((p) => planFor(t, p, setup.left.includes(p.name) ? "left" : "right"));
   if (plans.length === 0) return null;
   return { store: plans.reduce(putPlan, s), session: { team: t.id, at: clock(), lanes: deal(plans.map((p) => p.id), setup.courts), later: [] } };
 }
@@ -147,11 +147,11 @@ export function turnUp(st: Store, s: Session, id: string): Session {
 }
 
 /** Players who weren't in the session, by the keys peopleOf gives them or as names typed in. */
-export function bringIn(st: Store, t: Team, s: Session, { key, text = "" }: { key?: string; text?: string }): { store: Store; session: Session; who: Plan[] } {
+export function bringIn(st: Store, t: Team, s: Session, { key, text = "", hand }: { key?: string; text?: string; hand?: Hand }): { store: Store; session: Session; who: Plan[] } {
   const names = namesIn(text);
   const them = peopleOf(st, t, names).filter((p) => (key ? p.key === key : names.some((n) => sameName(n, p.name))));
   let [store, session] = [st, s];
-  const who = them.map((p) => planFor(t, p)).filter((p) => !isHere(s, p.id));
+  const who = them.map((p) => planFor(t, p, hand)).filter((p) => !isHere(s, p.id));
   for (const p of who) {
     store = putPlan(store, p);
     session = turnUp(store, session, p.id);

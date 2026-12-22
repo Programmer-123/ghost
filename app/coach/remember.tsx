@@ -18,7 +18,7 @@ export function Remember({ reminder, said, className }: { reminder: Reminder; sa
       <p className="text-[16px] leading-relaxed text-pretty">
         {said} <span className="whitespace-nowrap">{day(reminder.on)}.</span> <span className="text-(--soft)">Nothing here can remind you, so let your phone.</span>
       </p>
-      <Button type="button" variant="outline" onClick={() => setHow(openInCalendar(calendarText(reminder, Date.now()), `${BRAND_FILE}-count-again`))} className="h-auto! min-h-12 self-start py-2.5 whitespace-normal! max-sm:w-full">
+      <Button type="button" variant="outline" onClick={() => setHow(openInCalendar(calendarText(reminder, Date.now()), `${BRAND_FILE}-count-again`))} className="h-auto! min-h-12! self-start py-2.5 whitespace-normal! max-sm:w-full">
         <CalendarPlus aria-hidden /> Put it in my calendar
       </Button>
       <p role="status" className="text-[14px] leading-relaxed text-(--soft) empty:hidden">

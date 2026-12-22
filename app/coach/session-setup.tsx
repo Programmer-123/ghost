@@ -5,6 +5,7 @@
 // nothing.
 
 import { useId, useState } from "react";
+import { flushSync } from "react-dom";
 import { ArrowLeft, Check } from "lucide-react";
 import { Segment, Segments } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
@@ -16,6 +17,19 @@ import { hasTwin, type Store, type Team } from "./plan";
 import { addNames, begin, deal, namesIn, peopleOf, placeWords, sessionOf, setupOf, tallyOf } from "./session";
 import { go } from "./use-page";
 import { capital, day, joinedAt } from "./words";
+
+/** A button that is somebody's name, as they write it. */
+export const NAME = "h-auto! min-h-12! gap-2 py-2 text-[15px]! tracking-normal! whitespace-normal! normal-case! wrap-anywhere";
+
+/** A tick box in the page's own black and white. Its label goes round it, and has to be `relative`. */
+export const Tick = ({ checked, onChange }: { checked: boolean; onChange: () => void }) => (
+  <>
+    <input type="checkbox" checked={checked} onChange={onChange} className="peer sr-only" />
+    <span aria-hidden className="grid size-6 shrink-0 place-items-center border border-(--line-strong) text-transparent peer-checked:border-foreground peer-checked:bg-foreground peer-checked:text-background peer-focus-visible:outline peer-focus-visible:outline-offset-3">
+      <Check className="size-4" />
+    </span>
+  </>
+);
 
 type Props = { team: Team; store: Store; book: Book; onSave: (s: Store, b: Book) => void };
 
@@ -33,7 +47,7 @@ function splitWords(n: number, courts: number, place: { one: string; many: strin
 }
 
 export function SessionSetup({ team, store, book, onSave }: Props) {
-  const ids = { names: useId(), courts: useId() };
+  const ids = { names: useId(), left: useId() };
   const [text, setText] = useState("");
   const [said, setSaid] = useState("");
   const [empty, setEmpty] = useState(false);
@@ -45,6 +59,8 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
   const place = placeWords(team);
   const last = sessionOf(book, team.id);
   const was = last && tallyOf(store, last);
+  // Which side of the court the box is on goes by the hand, so a new name has one. In another sport the captain's words do.
+  const fresh = team.aim.on === "court" ? people.filter((p) => !p.plan && !p.last && !setup.off.includes(p.key)) : [];
   const keep = (next: Setup) => {
     setEmpty(false);
     onSave(store, putSetup(book, next));
@@ -57,14 +73,22 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
     setSaid([got.added.length ? `Added ${listed(got.added)}.` : "", got.had.length ? `${listed(got.had)} ${got.had.length === 1 ? "was" : "were"} on the list.` : ""].filter(Boolean).join(" ") || "No names in that.");
   };
   const start = () => {
-    const all = addNames(store, team, setup, text).setup; // whatever is still in the box counts too
+    const { setup: all, added } = addNames(store, team, setup, text); // whatever is still in the box counts too
+    if (added.length && team.aim.on === "court") {
+      flushSync(add); // on the list first, so the captain can say who is left-handed
+      const ask = document.getElementById(ids.left);
+      ask?.scrollIntoView({ block: "center" });
+      return ask?.querySelector("button")?.focus({ preventScroll: true });
+    }
     const made = begin(store, team, all);
     if (!made) {
       setEmpty(true);
       return document.getElementById(ids.names)?.focus();
     }
-    onSave(made.store, putSession(dropSetup(book, team.id), made.session));
+    flushSync(() => onSave(made.store, putSession(dropSetup(book, team.id), made.session)));
     go(`/team/${team.id}/session`);
+    window.scrollTo({ top: 0, behavior: "instant" }); // the courts are at the address this page was at
+    document.querySelector("main")?.focus({ preventScroll: true });
   };
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-9 px-(--ghost-gutter) pt-2">
@@ -90,10 +114,7 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
                 {people.map((p) => (
                   <li key={p.key} className="border-b">
                     <label className="relative flex min-h-14 cursor-pointer items-center gap-3 py-2">
-                      <input type="checkbox" checked={!setup.off.includes(p.key)} onChange={() => tick(p.key)} className="peer sr-only" />
-                      <span aria-hidden className="grid size-6 shrink-0 place-items-center border border-(--line-strong) text-transparent peer-checked:border-foreground peer-checked:bg-foreground peer-checked:text-background peer-focus-visible:outline peer-focus-visible:outline-offset-3">
-                        <Check className="size-4" />
-                      </span>
+                      <Tick checked={!setup.off.includes(p.key)} onChange={() => tick(p.key)} />
                       <span className="flex min-w-0 flex-col text-muted-foreground peer-checked:text-foreground">
                         <span className="text-[18px] leading-snug wrap-anywhere">{p.name || "No name"}</span>
                         {p.plan && hasTwin(members, p.plan) && <span className="text-[12.5px] text-(--soft)">Joined {joinedAt(p.plan)}</span>}
@@ -135,6 +156,22 @@ export function SessionSetup({ team, store, book, onSave }: Props) {
               </span>
             </div>
           </Field>
+          {fresh.length > 0 && (
+            <Part title="Anyone left-handed?">
+              <div id={ids.left} role="group" aria-label="Left-handed" className="flex flex-wrap gap-2">
+                {fresh.map((p) => {
+                  const left = setup.left.includes(p.name);
+                  return (
+                    <Button key={p.key} type="button" variant="outline" aria-pressed={left} onClick={() => keep({ ...setup, left: left ? setup.left.filter((n) => n !== p.name) : [...setup.left, p.name] })} className={NAME}>
+                      {p.name}
+                      {left && <Check aria-hidden />}
+                    </Button>
+                  );
+                })}
+              </div>
+              <p className="text-[14px] leading-relaxed text-(--soft)">It decides which side of the court they aim at. Everyone you don&apos;t tap is right-handed.</p>
+            </Part>
+          )}
         </div>
         <div className="flex min-w-0 flex-col gap-8">
           <Part title={`How many ${place.many}?`}>

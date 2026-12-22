@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_BOOK, LONG_MS, became, forgetTeam, nowOf, parseBook, putSession, putSetup, typed, type Book, type Session } from "./book";
 import { DAY_MS, EMPTY_STORE, LIMITS, addCount, clock, firstOf, joined, planOf, putPlan, putTeam, stamp, takeIn, theirNext, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
-import { addNames, begin, countIn, courtsOf, deal, dueDay, firstNames, goLater, isLive, kindNow, leave, movedOf, namesIn, nextUp, peopleOf, placeWords, redeal, sessionMessage, setupOf, tallyOf, tickedOf, turnUp, typedCount, type Court } from "./session";
+import { addNames, begin, bringIn, countIn, courtsOf, deal, dueDay, firstNames, goLater, isHere, isLive, kindNow, leave, movedOf, namesIn, nextUp, peopleOf, placeWords, redeal, sessionMessage, setupOf, tallyOf, tickedOf, turnUp, typedCount, type Court } from "./session";
 
 const NOW = clock();
 const team: Team = { id: "team0001", team: { id: "team0001", name: "Imperial squash" }, made: NOW, coach: "Alex", player: "", hand: "right", aim: { on: "court", stroke: "forehand", shot: "straight-drive", size: "standard" }, fix: null, cue: "", drill: "", gap: 2, other: "", counts: [], remote: true, noVideo: true };
 const base = putTeam(EMPTY_STORE, team);
 const NAMES = ["Ana", "Ben", "Cy", "Dee", "Eli", "Flo", "Gus"];
-const run = (n: number, courts: number, t = team) => begin(putTeam(EMPTY_STORE, t), t, { team: t.id, courts, off: [], names: NAMES.slice(0, n) })!;
+const run = (n: number, courts: number, t = team) => begin(putTeam(EMPTY_STORE, t), t, { team: t.id, courts, off: [], names: NAMES.slice(0, n), left: [] })!;
 const named = (s: Store, name: string) => s.plans.find((p) => p.player === name)!;
 const put = (s: Store, name: string, hit: number, kind: Kind = "first", at = NOW, of = kind === "practice" ? 20 : 40) => takeIn(s, addCount(named(s, name), { at, kind, hit, of }));
 const show = (c: Court) => c.turns.map((t) => `${t.hits.player}/${t.taps?.player ?? "alone"}`);
@@ -40,7 +40,7 @@ test("everyone in the team can be ticked, whichever shot they were on, and a nam
   assert.equal(ben.length, 2, "a new plan for the new shot, and the old one kept");
   assert.equal(ben[1].hand, "left");
   assert.equal(all.store.plans.filter((p) => p.player === "Ana" && !p.ended).length, 1);
-  assert.equal(begin(base, team, { team: team.id, courts: 3, off: [], names: [] }), null);
+  assert.equal(begin(base, team, { team: team.id, courts: 3, off: [], names: [], left: [] }), null);
 });
 
 test("they're dealt out evenly, and everyone hits once and taps once", () => {
@@ -108,6 +108,18 @@ test("somebody turns up late, somebody goes, and a court is lost", () => {
   assert.equal(courtsOf(late, redeal(late, two, 6)).flatMap((c) => c.all).length, 7);
 });
 
+test("a new name has the hand the captain gave it, and somebody known keeps their own", () => {
+  const old = { ...joined({ ...team, aim: { on: "court", stroke: "backhand", shot: "drop", size: "standard" } }, "Ben", "left"), counts: [] };
+  const { store, session } = begin(putPlan(base, old), team, { team: team.id, courts: 1, off: [], names: ["Ana", "Cy"], left: ["Cy", "Ben"] })!;
+  const hands = (st: Store) => courtsOf(st, session)[0].all.map((p) => [p.player, p.hand]);
+  assert.deepEqual(hands(store), [["Ben", "left"], ["Ana", "right"], ["Cy", "left"]]);
+  const more = bringIn(store, team, session, { text: "Dee, ana", hand: "left" });
+  assert.deepEqual(more.who.map((p) => [p.player, p.hand]), [["Dee", "left"]], "and somebody here already isn't added again");
+  assert.equal(isHere(more.session, more.who[0].id), true);
+  const known = putPlan(more.store, joined(team, "Eli", "right"));
+  assert.deepEqual(bringIn(known, team, more.session, { key: named(known, "Eli").id }).session.lanes[0].length, 5);
+});
+
 test("what they count comes from the rules everyone goes by, so a second session is a re-test", () => {
   const first = run(2, 1);
   const kinds = (s: Store, now: number) => s.plans.map((p) => kindNow(p, now));
@@ -166,7 +178,7 @@ test("the message has the team's number and nobody's own", () => {
 test("from three re-tests it says how the team moved, and never why", () => {
   const then = NOW - 14 * DAY_MS;
   const old = NAMES.slice(0, 4).reduce((s, name, i) => putPlan(s, { ...joined(team, name, "right"), made: then, counts: [{ at: then, kind: "first", hit: 10 + i, of: 40 }] }), base);
-  const { store, session } = begin(old, team, { team: team.id, courts: 2, off: [], names: [] })!;
+  const { store, session } = begin(old, team, { team: team.id, courts: 2, off: [], names: [], left: [] })!;
   assert.ok(store.plans.every((p) => kindNow(p, NOW) === "retest"));
   const say = (s: Store) => sessionMessage(team, session, tallyOf(s, session), movedOf(s, team, NOW), NOW, "u", false);
   const two = put(put(store, "Ana", 20, "retest"), "Ben", 20, "retest");
@@ -197,15 +209,15 @@ test("a place to hit from has the sport's own name", () => {
 });
 
 test("what the book keeps is read back, and anything broken is left out", () => {
-  const b: Book = { ...putSetup(putSession(EMPTY_BOOK, run(3, 2).session), { team: "team0001", courts: 3, off: ["abcd1234", "+sam"], names: ["Sam"] }), same: [["gone0001", "now00001"]], apart: [["sama0001", "samb0001"]] };
+  const b: Book = { ...putSetup(putSession(EMPTY_BOOK, run(3, 2).session), { team: "team0001", courts: 3, off: ["abcd1234", "+sam"], names: ["Sam", "Jo"], left: ["Jo"] }), same: [["gone0001", "now00001"]], apart: [["sama0001", "samb0001"]] };
   assert.deepEqual(parseBook(JSON.stringify(b)), b);
   for (const raw of [null, "", "{", "3", "null", "[]"]) assert.deepEqual(parseBook(raw), EMPTY_BOOK);
   const bad = parseBook(JSON.stringify({
-    setups: [{ team: "../x" }, { team: "team0001", courts: 99, off: [4, "<b>", "abcd1234"], names: ["", 3, "S\u202eam", "x".repeat(99)] }, 7],
+    setups: [{ team: "../x" }, { team: "team0001", courts: 99, off: [4, "<b>", "abcd1234"], names: ["", 3, "S\u202eam", "x".repeat(99)], left: ["nobody", "S am", 4] }, 7],
     sessions: [{ team: "team0001", at: "x", lanes: [] }, { team: "team0002", at: 1e12, lanes: [["abcd1234", "abcd1234", 4], ["abcd1234", "efgh5678"], "x"], later: ["nobody01", "efgh5678"] }],
     same: [["abcd1234"], ["abcd1234", "abcd1234"], "x"], apart: "x",
   }));
-  assert.deepEqual(bad.setups, [{ team: "team0001", courts: 6, off: ["abcd1234"], names: ["S am", "x".repeat(LIMITS.name)] }]);
+  assert.deepEqual(bad.setups, [{ team: "team0001", courts: 6, off: ["abcd1234"], names: ["S am", "x".repeat(LIMITS.name)], left: ["S am"] }]);
   assert.deepEqual(bad.sessions.map((s) => [s.lanes, s.later]), [[[["abcd1234"], ["efgh5678"], []], ["efgh5678"]]]);
   assert.deepEqual([bad.same, bad.apart], [[], []]);
   assert.deepEqual(forgetTeam(b, "team0001").sessions, []);

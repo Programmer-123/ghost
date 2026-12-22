@@ -323,7 +323,7 @@ export function parseRoute(hash: string): Route {
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
   if (a === "team" && b && c === "session") {
     const on = (["at", "count", "code", "end"] as const).find((x) => x === d) ?? "courts";
-    return { to: "session", id: b, on, ...(e ? { who: e } : {}), ...(on === "count" ? { kind: KINDS.find((k) => k === f) ?? "practice" } : {}) };
+    return { to: "session", id: b, on, ...(e ? { who: e } : {}), ...(on === "count" ? { kind: KINDS.find((k) => k === f) } : {}) };
   }
   if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };
   if (a === "new") return { to: "new", ...(b ? { from: b } : {}) };

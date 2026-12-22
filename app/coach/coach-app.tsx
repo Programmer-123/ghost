@@ -72,7 +72,7 @@ export function CoachApp() {
 
   // A new screen starts at its top.
   useEffect(() => {
-    window.scrollTo(0, 0);
+    window.scrollTo({ top: 0, behavior: "instant" }); // the stylesheet's smooth scroll stops halfway when the screen changes
     main.current?.focus({ preventScroll: true });
   }, [hash]);
 

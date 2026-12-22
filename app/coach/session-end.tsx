@@ -16,6 +16,7 @@ import { ENOUGH, LINE_WORDS, clearWords, headline, whoWords } from "./record";
 import { Slopes } from "./record-page";
 import { Remember } from "./remember";
 import { dueDay, isLive, movedOf, placeWords, sessionMessage, tallyOf } from "./session";
+import { Tick } from "./session-setup";
 import { TwinAsk } from "./twin-ask";
 import { go, useLink } from "./use-page";
 import { day, who } from "./words";
@@ -62,7 +63,7 @@ export function SessionEnd({ team, store, book, now, session, onSave }: Props) {
                 <span className={cn(mono.value, "text-(--you)")}>
                   {tally.hit} of {tally.of}
                 </span>{" "}
-                in, {n === 1 ? "from one player" : `all ${n} together`}.
+                in, {n === 1 ? "from one player" : n === 2 ? "both together" : `all ${n} together`}.
               </p>
               <span>
                 <ByHand />
@@ -107,8 +108,8 @@ export function SessionEnd({ team, store, book, now, session, onSave }: Props) {
               <h2 className="text-[clamp(24px,6.4vw,30px)] leading-[1.15] text-balance">Tell the team.</h2>
               <SendBox text={sessionMessage(team, session, tally, moved, now, url, naming)} label="Send it to the team" />
               {left.length > 0 && (
-                <label className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px] leading-snug">
-                  <input type="checkbox" checked={naming} onChange={(e) => setNaming(e.target.checked)} className="size-5 shrink-0 accent-white" />
+                <label className="relative flex min-h-11 cursor-pointer items-center gap-3 text-[15px] leading-snug">
+                  <Tick checked={naming} onChange={() => setNaming(!naming)} />
                   Say who&apos;s still to count
                 </label>
               )}
@@ -121,7 +122,7 @@ export function SessionEnd({ team, store, book, now, session, onSave }: Props) {
 
       <footer className="mt-auto flex flex-wrap items-center gap-x-6 gap-y-2 border-t pt-5">
         {live && (
-          <LinkButton variant={left.length ? "default" : "outline"} href={`#/team/${team.id}/session`} className="h-14 max-sm:w-full sm:px-7!">
+          <LinkButton variant="outline" href={`#/team/${team.id}/session`} className="h-14 max-sm:w-full sm:px-7!">
             Back to the {place.many}
           </LinkButton>
         )}

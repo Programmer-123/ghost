@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft } from "lucide-react";
-import { Segment, Segments, Summary, Tag } from "@/components/ghost/blocks";
+import { Segment, Segments, Summary } from "@/components/ghost/blocks";
 import { Button, Input } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
@@ -16,12 +16,12 @@ import { MOST_COURTS, putSession, type Book, type Session } from "./book";
 import { Code } from "./code";
 import { CountScreen } from "./count";
 import { FIELD, Field, needWords } from "./fix-fields";
-import { addCount, ballsFor, clock, dropOpen, encode, firstOf, planOf, putPlan, takeIn, tapped, type Count, type Kind, type Plan, type Route, type Store, type Team } from "./plan";
+import { addCount, ballsFor, clock, dropOpen, encode, firstOf, planOf, putPlan, takeIn, tapped, type Count, type Hand, type Kind, type Plan, type Route, type Store, type Team } from "./plan";
 import { qrOf } from "./qr";
 import { screenCode } from "./screen-code";
 import { bringIn, countIn, courtsOf, goLater, isHere, isLive, kindNow, leave, namesIn, nextUp, peopleOf, placeWords, redeal, sessionOf, tallyOf, typedCount, type Court } from "./session";
 import { SessionEnd } from "./session-end";
-import { SessionSetup } from "./session-setup";
+import { NAME, SessionSetup } from "./session-setup";
 import { TwinAsk } from "./twin-ask";
 import { go, swap, useLink } from "./use-page";
 import { capital, countWords, shotWords, targetWords, who } from "./words";
@@ -100,7 +100,6 @@ function Courts({ team, store, book, now, session, onSave, just }: Running & { /
             store={store}
             now={now}
             base={sessionAt(team.id)}
-            just={just}
             lead={open.length === 1}
             onType={put}
             onTakeOut={takeOut}
@@ -147,7 +146,7 @@ function Courts({ team, store, book, now, session, onSave, just }: Running & { /
 
 type Actions = { onType: (p: Plan, hit: number, of: number) => void; onTakeOut: (p: Plan, c: Count) => void; onLater: (p: Plan) => void; onLeave: (p: Plan) => void };
 
-function CourtNow({ court, place, store, now, base, just, lead, onType, onTakeOut, onLater, onLeave }: { court: Court; place: string; store: Store; now: number; base: string; just?: string; /** The only one still going, so its button is the screen's main one. */ lead: boolean } & Actions) {
+function CourtNow({ court, place, store, now, base, lead, onType, onTakeOut, onLater, onLeave }: { court: Court; place: string; store: Store; now: number; base: string; /** The only one still going, so its button is the screen's main one. */ lead: boolean } & Actions) {
   const { n, all, turns, done } = court;
   const [typing, setTyping] = useState<{ id: string; row: boolean } | null>(null);
   const [sure, setSure] = useState<string | null>(null);
@@ -189,7 +188,6 @@ function CourtNow({ court, place, store, now, base, just, lead, onType, onTakeOu
         </h2>
         {last && (
           <span className="flex min-w-0 items-baseline gap-2.5 text-[16px]">
-            {last.plan.id === just && <Tag tone="you">JUST IN</Tag>}
             <span className="min-w-0 truncate">{who(last.plan)}</span>
             <span className={cn(mono.value, "text-(--you)")}>
               {last.count.hit}/{last.count.of}
@@ -227,7 +225,7 @@ function CourtNow({ court, place, store, now, base, just, lead, onType, onTakeOu
         </>
       ) : (
         <p id={`${id}-now`} tabIndex={-1} className={cn(DISPLAY, "text-[clamp(48px,14vw,64px)] leading-[1.02] outline-none")}>
-          {all.length === 1 ? "Done." : `All ${all.length} done.`}
+          {all.length === 1 ? "Done." : all.length === 2 ? "Both done." : `All ${all.length} done.`}
         </p>
       )}
 
@@ -264,7 +262,7 @@ function CourtNow({ court, place, store, now, base, just, lead, onType, onTakeOu
   );
 }
 
-const WAY = "h-auto! min-h-14 min-w-0 px-1.5! py-2 text-center leading-snug whitespace-normal!";
+const WAY = "h-auto! min-h-14! min-w-0 px-1.5! py-2 text-center leading-snug whitespace-normal!";
 
 /** The three ways to get one player's count in. */
 function Ways({ plan, kind, tapped, base, lead, onType }: { plan: Plan; kind: Kind; tapped: number; base: string; lead: boolean; onType: () => void }) {
@@ -346,7 +344,8 @@ function More({ team, store, session, onSave }: { team: Team; store: Store; sess
   const [empty, setEmpty] = useState(false);
   const place = placeWords(team);
   const away = peopleOf(store, team).filter((p) => !p.plan || !isHere(session, p.plan.id));
-  const add = (what: { key?: string; text?: string }) => {
+  const court = team.aim.on === "court"; // where the hand decides which side they aim at
+  const add = (what: { key?: string; text?: string; hand?: Hand }) => {
     const got = bringIn(store, team, session, what);
     if (got.who.length === 0) {
       const known = namesIn(what.text ?? "").length > 0;
@@ -364,7 +363,7 @@ function More({ team, store, session, onSave }: { team: Team; store: Store; sess
         {away.length > 0 && (
           <div role="group" aria-label="In the team, and not here yet" className="flex flex-wrap gap-2">
             {away.map((p) => (
-              <Button key={p.key} type="button" variant="outline" onClick={() => add({ key: p.key })} className="h-auto! min-h-12 py-2 whitespace-normal! normal-case! wrap-anywhere">
+              <Button key={p.key} type="button" variant="outline" onClick={() => add({ key: p.key })} className={NAME}>
                 {p.name || "No name"}
               </Button>
             ))}
@@ -374,11 +373,11 @@ function More({ team, store, session, onSave }: { team: Team; store: Store; sess
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            add({ text });
+            if (!court) add({ text });
           }}
-          className="flex items-end gap-2.5"
+          className="flex flex-col gap-3"
         >
-          <Field id={id} label="A new name" className="flex-1">
+          <Field id={id} label="A new name">
             <Input
               id={id}
               value={text}
@@ -393,9 +392,19 @@ function More({ team, store, session, onSave }: { team: Team; store: Store; sess
               {...(empty ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {})}
             />
           </Field>
-          <Button type="submit" variant="outline" className="h-12">
-            Add
-          </Button>
+          {court ? (
+            <div className="flex gap-2">
+              {(["right", "left"] as const).map((hand) => (
+                <Button key={hand} type="button" variant="outline" onClick={() => add({ text, hand })} className={cn(WAY, "flex-1")}>
+                  Add, {hand}-handed
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <Button type="submit" variant="outline" className="h-14">
+              Add
+            </Button>
+          )}
         </form>
         {needWords(empty ? id : null, id, "Type a name first.")}
         <p role="status" className="text-[15px] leading-relaxed wrap-anywhere text-(--soft) empty:hidden">
@@ -455,7 +464,7 @@ function SessionCount({ team, store, book, now, session, plan, kind, onSave }: R
               </span>{" "}
               {who(hits)} hits{taps ? <>. Give {who(taps)} the phone.</> : <> next.</>}
             </p>
-            <Button onClick={() => swap(`${base}/count/${hits.id}/${then}`)} className="h-auto! min-h-16 py-3 whitespace-normal! wrap-anywhere">
+            <Button onClick={() => swap(`${base}/count/${hits.id}/${then}`)} className="h-auto! min-h-16! py-3 text-[14px]! whitespace-normal! wrap-anywhere">
               {tapped(s, hits.id, then) ? `Carry on with ${who(hits)}` : `Count ${who(hits)}`}
             </Button>
             <Button variant="outline" onClick={quit} className="h-14">

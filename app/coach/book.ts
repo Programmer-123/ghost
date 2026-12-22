@@ -10,7 +10,7 @@ export const MOST_COURTS = 6;
 export const LONG_MS = 12 * 3_600_000;
 
 /** Who is here, while it's still being put together. Everyone in the team is ticked until they're in `off`. */
-export type Setup = { team: string; courts: number; /** A player's plan, or `typed` for a name with none yet. */ off: string[]; /** Names typed in, not players yet. */ names: string[] };
+export type Setup = { team: string; courts: number; /** A player's plan, or `typed` for a name with none yet. */ off: string[]; /** Names typed in, not players yet. */ names: string[]; /** Those of them who play left-handed. The rest are shown as right-handed, so nobody is guessed at quietly. */ left: string[] };
 /** A session: each court's players in the order they were dealt, and who asked to go later. */
 export type Session = { team: string; at: number; lanes: string[][]; later: string[]; /** Put away by the captain, before its time was up. */ over?: true };
 export type Pair = [string, string];
@@ -44,7 +44,7 @@ function readSetup(v: unknown): Setup[] {
   if (!isId(o.team)) return [];
   const names = list(o.names).slice(0, MOST.people).map((n) => clean(n, LIMITS.name)).filter(Boolean);
   const off = list(o.off).slice(0, 2 * MOST.people).filter((k): k is string => isId(k) || (typeof k === "string" && k.startsWith("+") && k.length <= LIMITS.name + 1));
-  return [{ team: o.team, courts: courts(o.courts), off: once(off), names: once(names) }];
+  return [{ team: o.team, courts: courts(o.courts), off: once(off), names: once(names), left: once(list(o.left).slice(0, MOST.people).flatMap((n) => names.find((x) => x === n) ?? [])) }];
 }
 
 function readSession(v: unknown): Session[] {

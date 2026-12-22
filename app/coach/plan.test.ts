@@ -182,6 +182,19 @@ test("the address picks the screen", () => {
   assert.deepEqual(to("#nonsense"), { to: "home" });
 });
 
+test("the address of a session, and what a broken one falls back to", () => {
+  const at = (rest: string) => parseRoute(`#/team/team0001/session${rest}`);
+  const session = { to: "session", id: "team0001" };
+  assert.deepEqual(at(""), { ...session, on: "courts" });
+  assert.deepEqual(at("/at/abcd1234"), { ...session, on: "at", who: "abcd1234" });
+  assert.deepEqual(at("/count/abcd1234/retest"), { ...session, on: "count", who: "abcd1234", kind: "retest" });
+  assert.deepEqual(at("/code"), { ...session, on: "code" });
+  assert.deepEqual(at("/code/abcd1234"), { ...session, on: "code", who: "abcd1234" });
+  assert.deepEqual(at("/end"), { ...session, on: "end" });
+  assert.equal((at("/count/abcd1234/zz") as { kind?: string }).kind, undefined, "and with no kind, the courts are shown");
+  assert.deepEqual(at("/nonsense"), { ...session, on: "courts" });
+});
+
 test("the address of a team, a team's link and the video counter", () => {
   assert.deepEqual(parseRoute("#team=abc-_1"), { to: "join", code: "abc-_1" });
   assert.deepEqual(parseRoute("#/team/team0001/new/abcd1234"), { to: "team", id: "team0001", from: "abcd1234" });
