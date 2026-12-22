@@ -239,7 +239,7 @@ export const JOURNEYS = {
     assert.match(everything, /Dan/);
   },
 
-  /** A player who films it: three balls found by their sound, marked, and sent to the coach as a count. */
+  /** A player who films it: three hits found by their sound, marked, and sent to the coach as a count. */
   async film({ phone, clips, small }) {
     const { film } = await clips;
     const p = await phone("player", { at: OLD.now, small });
@@ -249,7 +249,7 @@ export const JOURNEYS = {
     await p.look();
     await p.btn(/filmed it/).click();
     await p.page.locator("input[type=file]").first().setInputFiles(film);
-    await p.btn("Go through 3 balls").click({ timeout: 45_000 });
+    await p.btn("Go through 3 hits").click({ timeout: 45_000 });
     await p.look();
     for (const [n, mark] of ["In", "Out", "In"].entries()) {
       await p.says(`Ball ${n + 1} of 3`);
