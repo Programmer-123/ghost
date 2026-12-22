@@ -8,7 +8,7 @@ import { MoreHorizontal, Undo2 } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
-import { NotKept } from "../coach/not-kept";
+import { useNotKept } from "../coach/use-page";
 import { capital } from "../coach/words";
 import { useWakeLock } from "../ghost/target/on-court";
 import { MOST_POINTS, other, scoreOf } from "./match";
@@ -29,6 +29,7 @@ type Props = {
 export function Court({ now, onTap, onFinish, onLeave, onPoints }: Props) {
   const { m } = now;
   const wake = useWakeLock(true);
+  const losing = useNotKept() !== ""; // a private tab, or a full phone
   const [aside, setAside] = useState<"more" | "who" | null>(null); // what the buttons are lent to for a moment
   const names = namesIn(m), score = scoreOf(m), asks = askOf(now), n = m.points.length;
   const ask = aside === "who" ? "who" : asks;
@@ -47,12 +48,11 @@ export function Court({ now, onTap, onFinish, onLeave, onPoints }: Props) {
         <div className="flex min-h-11 items-center justify-between gap-4">
           <span className="flex flex-wrap gap-x-3">
             {m.sample && <Tag tone="mock">MOCK</Tag>}
-            <Tag tone="muted">{wake === "on" ? "SCREEN STAYS ON" : "SCREEN MAY SLEEP"}</Tag>
+            {losing ? <span role="alert" className="text-[13px] leading-snug text-destructive">This browser isn&apos;t saving. Send the match before you close it.</span> : <Tag tone="muted">{wake === "on" ? "SCREEN STAYS ON" : "SCREEN MAY SLEEP"}</Tag>}
           </span>
-          <Close onClick={onLeave} label="Close. Every point so far is kept." />
+          <Close onClick={onLeave} label={losing ? "Close. This browser isn't saving." : "Close. Every point so far is kept."} />
         </div>
         <h1 className="sr-only">{matchName(m)}</h1>
-        <NotKept />
         <Board m={m} />
         {/* Here from the start and read out whole, or a screen reader misses the first point and then says bare numbers. */}
         <p aria-live="polite" aria-atomic="true" className="sr-only">
@@ -78,7 +78,7 @@ export function Court({ now, onTap, onFinish, onLeave, onPoints }: Props) {
             <Key onClick={() => setAside("who")} disabled={asks === "over"}>I missed a point</Key>
             <Key onClick={onPoints} disabled={!n}>Put a point right</Key>
             <Key onClick={onFinish} disabled={!n}>Finish here</Key>
-            <Key onClick={onLeave} note="Every point is kept">Leave it for now</Key>
+            <Key onClick={onLeave} note={losing ? undefined : "Every point is kept"}>Leave it for now</Key>
             <Key main onClick={() => setAside(null)}>Back to the match</Key>
           </Keys>
         ) : ask === "over" ? (
