@@ -405,7 +405,7 @@ export function FindFrame({ action, children, from = null, example, onKeep }: Fi
             disabled={!long}
             onChange={(e) => seek(Number(e.target.value))}
             aria-valuetext={`${time.toFixed(1)} seconds`}
-            className="ghost-swing-range h-11! flex-1"
+            className="ghost-swing-range h-11! flex-1 [&::-webkit-slider-thumb]:mt-3!"
             style={{ "--fill": `${long ? (100 * time) / long : 0}%` } as React.CSSProperties}
           />
           <span className={cn(look.value, "w-12 shrink-0 text-right text-[13px] text-(--soft)")}>{seconds(time)}</span>

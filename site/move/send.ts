@@ -17,8 +17,9 @@ const WAIT_MS = 20_000;
 const saved = readSaved(get);
 const hash = () => ownHash(window.location.hash);
 const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
-const coach = saved.store.plans.length > 0;
-const what = coach ? `Your ${count(saved.store.plans.length, "player is", "players are")}` : "Your counts are";
+const players = saved.store.plans.length;
+const coach = players + (saved.store.teams?.length ?? 0) > 0;
+const what = players ? `Your ${count(players, "player is", "players are")}` : coach ? "Your team is" : "Your counts are";
 
 /** The copy a coach can save by hand, and the first thing passed across. */
 async function copy(): Promise<string> {
@@ -85,7 +86,7 @@ function stuck() {
 
 function start() {
   if (get(MOVED_KEY) || !anySaved(saved)) return window.location.replace(NEW_SITE + hash());
-  show("Ghost is now Regroove.", `It's at ${HOST} now. ${what} still saved here. Tap once to bring ${coach && saved.store.plans.length === 1 ? "that player" : "them"} with you.`, button(coach ? "Bring my players" : "Bring my counts", bring), without());
+  show("Ghost is now Regroove.", `It's at ${HOST} now. ${what} still saved here. Tap once to bring ${players === 1 ? "that player" : coach && !players ? "it" : "them"} with you.`, button(coach && !players ? "Bring my team" : coach ? "Bring my players" : "Bring my counts", bring), without());
 }
 window.addEventListener("hashchange", () => window.location.reload()); // another old link, opened in this same tab
 start();

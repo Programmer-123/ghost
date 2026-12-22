@@ -6,6 +6,10 @@ One fix for one player, counted before and after. This is the page a coach is sh
 2. **Between lessons** the player opens the coach's link, counts 20 balls twice a week, and sends the number back.
 3. **Two weeks later** they count the same 40 again. The result page and picture show the first count beside the re-test. The same gap again gives a second check, to see if it stuck.
 
+**A whole team at once:** a captain or a coach names the team, picks the shot everyone counts, and gets one link, a code to scan and a picture for a noticeboard. Anyone who opens it types a first name and has their own page. Their counts come back in links, and the team's page lists who has counted and, from three re-tests, whether the team moved. A fix set for the whole team means nobody is asked for a video.
+
+**Filming instead of tapping:** wherever a player counts, they can film the balls and mark them afterwards, on one phone or several, with or without an Apple Watch. That part lives in [`../film`](../film/README.md) and also opens on its own at `#/film`.
+
 **Answering a video:** the coach opens the clip the player sent on WhatsApp, stops on a frame, draws on it in orange (what they did) and cyan (do this), adds one cue, and sends back a picture and the plan. The clean frame becomes the "before" swing on the result picture, and a frame from the re-test the "after".
 
 **Your results:** every fix that has been counted again goes into one total, up or down, with how many were never re-tested. From three re-tests there is a picture to post, with no names on it. It says how many rose by more than luck usually gives, and never why.
@@ -23,6 +27,8 @@ Squash shots draw the target on a court (`../ghost/target/court-view.tsx`). Tenn
 
 A plan and its counts travel inside the link, after the `#`, which a browser never sends to the site (`encode` and `decode` in `plan.ts`). The coach's players are kept in their own browser and the player's plan in theirs. So a cleared browser or a new phone loses them, and two devices don't sync. Safari also clears a page nobody has tapped for seven days ([its rules](https://webkit.org/tracking-prevention/)). Two things bring players back: the last link a player sent holds that player whole, and **Keep a copy** on the players screen saves everyone, with their swing pictures, as one file. There is no login, no cookie and no tracking.
 
+A team works the same way, so it has the same limits. A player is on the captain's list once the captain has opened the link that player sent, on the phone or laptop that holds the team. A player whose phone was cleared joins again as a new entry unless they open the last link they sent. A long team name and a long cue make a denser code to scan; the site has its own small code maker (`qr.ts`), so nothing about a team goes to another website.
+
 A player's video is sent in the coach's own chat with them, never through this page. The page plays it from the coach's phone, copies the one frame they pick, and keeps that frame in the phone's own storage (IndexedDB) until the player is removed. The site's security policy blocks it from sending anything anywhere.
 
 | File | Job |
@@ -32,6 +38,10 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `words.ts` | Every sentence and message |
 | `fixes.ts`, `sample.ts` | Starting cues for squash, and the made-up players |
 | `home.tsx`, `players.tsx`, `plan-form.tsx`, `player.tsx` | The coach's side |
+| `team-form.tsx`, `team.tsx` | Setting a team up, and the captain's page for it |
+| `join.tsx` | What a player sees from the team's link |
+| `shot-fields.tsx` | Which shot and what counts as In, for a player or a team |
+| `qr.ts`, `poster.ts` | The code to scan, and the picture for a noticeboard |
 | `player-link.tsx`, `count.tsx` | The player's side, and the counter both use |
 | `reply.tsx`, `stage.tsx`, `fix-fields.tsx` | Answering a video: find the frame, draw on it, say the one thing |
 | `frame.ts` | The sums behind zooming, dragging, stepping and drawing |
@@ -44,7 +54,7 @@ A player's video is sent in the coach's own chat with them, never through this p
 
 `npm run dev`, then http://localhost:3000/coach.
 
-`npm run build:coach` packs the same page as a plain website in `out/coach/`, for any static host. `.github/workflows/coach-site.yml` puts it on GitHub Pages after each merge that changes it. GitHub doesn't allow a business to run on Pages, so it needs its own address before anyone pays. `npm run build:coach -- --single` puts everything in one file, `out/coach.html`, to look at: it says on the page that it is a preview, because links made in it have no address to open. Only `page.tsx` may import `next/*`; the script stops if anything else does.
+`npm run build:coach` packs the same page as a plain website in `out/coach/`, for any static host. `.github/workflows/coach-site.yml` puts it on GitHub Pages after each merge that changes it. GitHub doesn't allow a business to run on Pages, so it needs its own address before anyone pays. `npm run build:coach -- --single` puts everything in one file, `out/coach.html`, to look at: it says on the page that it is a preview, because links made in it have no address to open. Only `page.tsx` may import `next/*`; the script stops if anything else does. The film counter is a file of its own that the page fetches when it's opened, so the first visit stays small.
 
 `node scripts/coach-art.mjs` makes the picture a link shows in a chat, the tab icon and the Home Screen icon. Run it again if the name changes.
 

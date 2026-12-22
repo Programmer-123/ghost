@@ -46,3 +46,12 @@ test("only a part of our own page is followed", () => {
   assert.equal(ownHash("#plan=abc"), "#plan=abc");
   for (const v of ["https://elsewhere.example", "/../x", "javascript:alert(1)", 7, null, undefined]) assert.equal(ownHash(v), "");
 });
+
+test("a captain's team comes along, even before anyone has joined it", () => {
+  const team = { ...real[0], id: "team0001", player: "", counts: [], team: { id: "team0001", name: "Firsts" } };
+  const came: Store = { ...EMPTY_STORE, teams: [team] };
+  const saved = readSaved((k) => (k === PLANS_KEY ? JSON.stringify(came) : null));
+  assert.equal(anySaved(saved), true);
+  assert.equal(allHere(EMPTY_STORE, saved.store), false);
+  assert.ok(allHere(addPlayers(of(real), saved.store), saved.store));
+});

@@ -10,47 +10,21 @@ import { Segment, Segments, Summary } from "@/components/ghost/blocks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { SHOTS } from "../ghost/target/shots";
-import { Aim, DISPLAY, LinkButton } from "./bits";
+import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
-import { GAPS, LIMITS, SIZE_IDS, START_GAP, TEST_BALLS, carryOver, clean, clock, newId, type Plan, type Size } from "./plan";
-import { FILM_SWINGS, capital, tapeWords } from "./words";
+import { GAPS, LIMITS, START_GAP, TEST_BALLS, carryOver, clean, clock, newId, type Plan } from "./plan";
+import { ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
+import { FILM_SWINGS, capital } from "./words";
 
-const SPORTS = ["squash", "tennis", "golf", "other"] as const;
-type Sport = (typeof SPORTS)[number];
-
-/** Starting points in the sports with no court picture: a shot, and what counts as in. All theirs to reword. */
-const EXAMPLES: Record<Exclude<Sport, "squash">, { shot: string; target: string }[]> = {
-  tennis: [
-    { shot: "first serve", target: "In the service box, wide half" },
-    { shot: "backhand cross-court", target: "Past the service line, on the far side" },
-    { shot: "second serve return", target: "Over the net and past the service line" },
-  ],
-  golf: [
-    { shot: "7-iron", target: "Within 10 yards of the flag" },
-    { shot: "driver", target: "Between the two markers" },
-    { shot: "pitch from 40 yards", target: "Within 5 yards of the flag" },
-  ],
-  other: [
-    { shot: "badminton low serve", target: "In, and within a foot of the short line" },
-    { shot: "padel lob", target: "Past the service line, off the back glass" },
-  ],
-};
-
-type Draft = Omit<Plan, "id" | "made" | "counts" | "aim"> & { sport: Sport; stroke: "forehand" | "backhand"; shot: (typeof SHOTS)[number]["id"]; size: Size; ownShot: string; ownTarget: string };
+type Draft = Omit<Plan, "id" | "made" | "counts" | "aim"> & ShotDraft;
 
 function draftOf(p: Plan | undefined, coach: string, next: boolean): Draft {
-  const court = p?.aim.on === "court" ? p.aim : null;
-  const words = p?.aim.on === "words" ? p.aim : null;
   return {
     coach: p?.coach || coach, player: p?.player ?? "", hand: p?.hand ?? "right",
-    sport: words ? "other" : "squash", stroke: court?.stroke ?? "forehand", shot: court?.shot ?? "straight-drive", size: court?.size ?? "standard",
-    ownShot: words?.shot ?? "", ownTarget: words?.target ?? "",
+    ...shotDraftOf(p),
     fix: next ? null : (p?.fix ?? null), cue: next ? "" : (p?.cue ?? ""), drill: next ? "" : (p?.drill ?? ""), gap: p?.gap ?? START_GAP, other: p?.other ?? "", remote: p?.remote ?? false,
   };
 }
-const aimOf = (d: Draft): Plan["aim"] =>
-  d.sport === "squash" ? { on: "court", stroke: d.stroke, shot: d.shot, size: d.size } : { on: "words", shot: clean(d.ownShot, LIMITS.shot), target: clean(d.ownTarget, LIMITS.aim) };
 
 type Props = { coach: string; /** The player's last plan (`next`), or the one being reworded. */ from?: Plan; next?: boolean; onSave: (p: Plan) => void };
 
@@ -69,7 +43,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
     e.preventDefault();
     const player = clean(d.player, LIMITS.name);
     const cue = clean(d.cue, LIMITS.cue);
-    const gap = !player ? ids.player : aim.on === "words" && !aim.shot ? ids.shot : aim.on === "words" && !aim.target ? ids.target : !cue && !d.remote ? ids.cue : null;
+    const gap = !player ? ids.player : shotGap(aim, ids) ?? (!cue && !d.remote ? ids.cue : null);
     setMissing(gap);
     if (gap) return document.getElementById(gap)?.focus();
     const reword = from && !next;
@@ -88,13 +62,14 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
       counts: reword ? from.counts : from ? carryOver(from, aim) : [],
       ...(d.remote ? { remote: true } : {}),
       ...(from?.sample ? { sample: true } : {}),
+      ...(from?.team ? { team: from.team } : {}),
+      ...(d.remote && reword && from.noVideo ? { noVideo: true } : {}),
     });
   };
   const gone = (id: string) => (missing === id ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {});
   const need = (id: string, words: string) => needWords(missing, id, words);
 
   const name = clean(d.player, LIMITS.name);
-  const tape = tapeWords({ aim });
   return (
     <form onSubmit={save} noValidate className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-9 px-(--ghost-gutter) pt-6">
       <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none text-balance")}>{next && from ? `${from.player}'s next fix.` : from ? "Change the words." : "Set up a player."}</h1>
@@ -112,65 +87,7 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
 
           {!locked && (
             <Part title="Shot and target">
-              <Segments aria-label="Sport" className="[&>*]:min-w-0! [&>*]:flex-1 [&>*]:px-2!">
-                {SPORTS.map((s) => (
-                  <Segment key={s} pressed={d.sport === s} onClick={() => set({ sport: s, fix: null, ...(d.fix ? { cue: "", drill: "" } : {}) })}>
-                    {s}
-                  </Segment>
-                ))}
-              </Segments>
-              {d.sport === "squash" ? (
-                <>
-                  <Segments aria-label="Which hand they play with" className="[&>*]:flex-1">
-                    {(["right", "left"] as const).map((h) => (
-                      <Segment key={h} pressed={d.hand === h} onClick={() => set({ hand: h })}>
-                        {h}-handed
-                      </Segment>
-                    ))}
-                  </Segments>
-                  <Segments aria-label="Side" className="[&>*]:flex-1">
-                    {(["forehand", "backhand"] as const).map((s) => (
-                      <Segment key={s} pressed={d.stroke === s} onClick={() => set({ stroke: s })}>
-                        {s}
-                      </Segment>
-                    ))}
-                  </Segments>
-                  <div role="group" aria-label="Shot" className="flex flex-wrap gap-2">
-                    {SHOTS.map((s) => (
-                      <Segment key={s.id} pressed={d.shot === s.id} onClick={() => set({ shot: s.id })} className="px-3.5!">
-                        {s.words}
-                      </Segment>
-                    ))}
-                  </div>
-                  <Aim plan={{ aim, hand: d.hand }} className="max-w-[460px] self-center pt-1" />
-                  <Segments aria-label="Size of the box" className="[&>*]:flex-1">
-                    {SIZE_IDS.map((s) => (
-                      <Segment key={s} pressed={d.size === s} onClick={() => set({ size: s })}>
-                        {s}
-                      </Segment>
-                    ))}
-                  </Segments>
-                  <p className="text-[14px] leading-relaxed text-(--soft)">{tape}</p>
-                </>
-              ) : (
-                <>
-                  <div role="group" aria-label="Shots to start from" className="flex flex-wrap gap-2">
-                    {EXAMPLES[d.sport].map((x) => (
-                      <Segment key={x.shot} pressed={d.ownShot === x.shot && d.ownTarget === x.target} onClick={() => set({ ownShot: x.shot, ownTarget: x.target })} className="px-3.5!">
-                        {x.shot}
-                      </Segment>
-                    ))}
-                  </div>
-                  <Field id={ids.shot} label="Shot">
-                    <Input id={ids.shot} value={d.ownShot} maxLength={LIMITS.shot} autoComplete="off" placeholder="The shot, in your words" className={FIELD} onChange={(e) => set({ ownShot: e.target.value })} {...gone(ids.shot)} />
-                    {need(ids.shot, "Name the shot.")}
-                  </Field>
-                  <Field id={ids.target} label="What counts as in">
-                    <Input id={ids.target} value={d.ownTarget} maxLength={LIMITS.aim} autoComplete="off" placeholder="Where it has to finish" className={FIELD} onChange={(e) => set({ ownTarget: e.target.value })} {...gone(ids.target)} />
-                    {need(ids.target, "Say what counts, so you both judge it the same way.")}
-                  </Field>
-                </>
-              )}
+              <ShotFields d={d} onShot={set} onSport={(sport) => set({ sport, fix: null, ...(d.fix ? { cue: "", drill: "" } : {}) })} hand={d.hand} onHand={(hand) => set({ hand })} ids={ids} missing={missing} />
             </Part>
           )}
         </div>

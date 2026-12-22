@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { look } from "../ghost/look";
 import { BRAND } from "./brand";
 import { Aim, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
-import { PRACTICE_BALLS, TEST_BALLS, ballsFor, encode, firstOf, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
+import { PRACTICE_BALLS, TEST_BALLS, ballsFor, encode, filmsToo, firstOf, lastOf, nextRetest, practiceOf, theirNext, type Kind, type Plan } from "./plan";
 import { useLink } from "./use-page";
 import { FILM_SWINGS, FILM_WORDS, capital, coachName, countMessage, day, retestName } from "./words";
 
@@ -21,9 +21,11 @@ type Props = {
   sent: number;
   now: number;
   onStart: (kind: Kind) => void;
+  /** Counting it from their own video instead of tapping as they go. */
+  onFilm: (kind: Kind) => void;
 };
 
-export function PlayerLink({ plan, sent, now, onStart }: Props) {
+export function PlayerLink({ plan, sent, now, onStart, onFilm }: Props) {
   const link = useLink();
   const next = theirNext(plan, now);
   const test = next === "first" || next === "retest";
@@ -59,10 +61,10 @@ export function PlayerLink({ plan, sent, now, onStart }: Props) {
             <section className="flex flex-col gap-4">
               {plan.cue && <h2 className={cn(DISPLAY, "text-[30px] leading-tight")}>Send it to {coach}.</h2>}
               <SendBox text={countMessage(plan, latest, link("counts", encode(plan)))} label="Send my count" />
-              {plan.cue && plan.remote && latest.kind !== "practice" && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
+              {plan.cue && filmsToo(plan) && latest.kind !== "practice" && <p className="text-[14px] leading-relaxed text-(--soft)">Then send your video in the same chat.</p>}
             </section>
           )}
-          {test && <HowToFilm again={next === "retest"} />}
+          {test && filmsToo(plan) && <HowToFilm again={next === "retest"} />}
           <Aim plan={plan} />
           <PlanWords plan={plan} />
         </div>
@@ -70,10 +72,10 @@ export function PlayerLink({ plan, sent, now, onStart }: Props) {
           {next && (
             <section className="flex flex-col gap-5">
               <h2 className="text-[21px] leading-tight">
-                {next === "retest" ? `Time to count ${TEST_BALLS} again.` : test ? `Then count ${TEST_BALLS} balls.` : `${PRACTICE_BALLS} balls, twice a week.`}
+                {next === "retest" ? `Time to count ${TEST_BALLS} again.` : test ? (filmsToo(plan) ? `Then count ${TEST_BALLS} balls.` : `Count your first ${TEST_BALLS} balls.`) : `${PRACTICE_BALLS} balls, twice a week.`}
                 {!test && due !== null && <span className="text-(--soft)">{plan.remote ? ` ${retestName(plan)} around ${day(due)}.` : ` ${retestName(plan)} with ${coach} around ${day(due)}.`}</span>}
               </h2>
-              <p className="text-[15.5px] leading-relaxed text-(--soft)">Prop your phone up or give it to whoever is hitting with you. Tap In or Out for each ball. Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
+              <p className="text-[15.5px] leading-relaxed text-(--soft)">Tap In or Out for each ball as you go, or give your phone to whoever is hitting with you. Or film it, on one phone or several, and mark the balls after.{test && filmsToo(plan) && " That's a second clip, at normal speed."} Don&apos;t skip the bad ones: the number only helps if it&apos;s honest.</p>
               {firstOf(plan) && <CountsChart plan={plan} now={now} />}
             </section>
           )}
@@ -83,14 +85,19 @@ export function PlayerLink({ plan, sent, now, onStart }: Props) {
               <ByHand />
             </section>
           )}
-          <p className="text-[13px] leading-relaxed text-muted-foreground">Your counts stay on this phone until you send them. Keep the link: it brings you back here.</p>
+          <p className="text-[13px] leading-relaxed text-muted-foreground">Your counts stay on this phone until you send them. {plan.team ? "Your team's link brings you back here, on this phone." : "Keep the link: it brings you back here."}</p>
         </div>
       </div>
       {next && (
         <div className="sticky bottom-0 z-10 border-t bg-black px-(--ghost-gutter) pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-          <Button onClick={() => onStart(next)} className="h-14 w-full text-[12px]! sm:max-w-sm">
-            Count {ballsFor(next)} balls
-          </Button>
+          <div className="flex gap-2.5 sm:max-w-md">
+            <Button onClick={() => onStart(next)} className="h-14 min-w-0 flex-1 text-[12px]!">
+              Count {ballsFor(next)} balls
+            </Button>
+            <Button variant="outline" onClick={() => onFilm(next)} className="h-14 min-w-0 flex-1 text-[12px]!">
+              Count from video
+            </Button>
+          </div>
         </div>
       )}
     </>
