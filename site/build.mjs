@@ -79,7 +79,7 @@ async function oldSite() {
     writeFile(path.join(site, css), styles),
     writeFile(path.join(site, file), js),
     writeFile(path.join(site, "index.html"), mover("Ghost is now Regroove", "", file)),
-    cp(path.join(ROOT, "app/favicon.ico"), path.join(site, "favicon.ico")),
+    cp(path.join(ROOT, "public/coach/favicon.ico"), path.join(site, "favicon.ico")),
     ...["sora-latin.woff2", "sora-OFL.txt"].map((f) => cp(path.join(ROOT, "public/ghost/fonts", f), path.join(site, "fonts", f))),
   ]);
   console.log(`wrote out/old/, which sends everyone on to ${NEW}`);
