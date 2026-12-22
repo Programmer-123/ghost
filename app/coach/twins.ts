@@ -6,11 +6,10 @@
 // Joining never loses a count and never keeps one twice, whichever link comes first and however often it's opened.
 
 import { areApart, became, nowOf, type Book, type Pair } from "./book";
-import { DAY_MS, LIMITS, RETESTS, daysBetween, planOf, sameAim, sameName, takeIn, type Count, type Kind, type Plan, type Store } from "./plan";
+import { DAY_MS, LIMITS, RETESTS, daysBetween, hasTwin, planOf, takeIn, type Count, type Kind, type Plan, type Store } from "./plan";
 
-/** The same name, in the same team, on the same shot, both still going. */
-export const twins = (a: Plan, b: Plan) =>
-  a.id !== b.id && Boolean(a.player && a.team) && a.team!.id === b.team?.id && sameName(a.player, b.player) && sameAim(a.aim, b.aim) && !a.ended && !b.ended && !a.sample && !b.sample;
+/** One name twice in one team, by the rule that marks them on the team's list (hasTwin). */
+export const twins = (a: Plan, b: Plan) => Boolean(a.player && a.team) && a.team!.id === b.team?.id && !a.sample && !b.sample && hasTwin([a], b);
 
 const isTest = (k: Kind) => k !== "practice";
 /** The same balls. Nobody finishes two sets in a minute. And a first count or a re-test with the same score twice in a

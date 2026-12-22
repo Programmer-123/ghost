@@ -4,18 +4,9 @@
 
 import { useMemo } from "react";
 import type { Plan } from "./plan";
-import { qrOf, qrPath } from "./qr";
+import { qrPath } from "./qr";
+import { screenCode } from "./screen-code";
 import { coachName } from "./words";
-
-/** The most squares along one side that a phone reads off another phone's screen. Past it each square is under half a
- *  millimetre. Held to by code.test.ts and read back in a browser at this size; see README.md. */
-export const MOST_SQUARES = 93;
-/** The code for a link, or null when it would be too fine to scan off a screen. */
-export function screenCode(url: string): boolean[][] | null {
-  if (url.length > 900) return null; // no need to work out a code nobody could scan
-  const squares = qrOf(url);
-  return squares && squares.length <= MOST_SQUARES ? squares : null;
-}
 
 /** A code to scan, black on white with the white border a camera needs. */
 export function Code({ squares, label, className = "max-w-[280px]" }: { squares: boolean[][]; label: string; className?: string }) {

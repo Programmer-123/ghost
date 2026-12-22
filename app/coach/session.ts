@@ -5,7 +5,7 @@
 // it. No React, so session.test.ts can run it.
 
 import { LONG_MS, MOST_COURTS, typed, type Book, type Session, type Setup } from "./book";
-import { LIMITS, TEST_BALLS, clean, clock, daysBetween, joined, nextRetest, planOf, putPlan, rate, sameAim, sameName, stateOf, type Count, type Kind, type Open, type Plan, type Store, type Team } from "./plan";
+import { LIMITS, TEST_BALLS, asTeam, clean, clock, daysBetween, joined, nextRetest, planOf, putPlan, rate, sameAim, sameName, stateOf, tapped, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { ENOUGH, headline, totalOf, type Total } from "./record";
 import { day, sportOf } from "./words";
 
@@ -80,12 +80,8 @@ export function deal<T>(all: readonly T[], courts: number): T[][] {
   return lanes;
 }
 
-/** Somebody's plan on this team's shot: the one they have, with the fix that has since been set for the whole team, or
- *  a new one. */
-function planFor(t: Team, { plan, last, name }: Person): Plan {
-  if (plan) return plan.cue ? plan : { ...plan, fix: t.fix, cue: t.cue, drill: t.drill, ...(t.noVideo && plan.remote ? { noVideo: true } : {}) };
-  return joined(t, name, last?.hand ?? "right");
-}
+/** Somebody's plan on this team's shot: the one they have, with what the team is asked for now, or a new one. */
+const planFor = (t: Team, { plan, last, name }: Person): Plan => (plan ? asTeam(plan, t) : joined(t, name, last?.hand ?? "right"));
 
 /** The people ticked become players and are put on courts. */
 export function begin(s: Store, t: Team, setup: Setup): { store: Store; session: Session } | null {
@@ -162,7 +158,7 @@ export function redeal(st: Store, s: Session, courts: number): Session {
 // ---- sets half done -----------------------------------------------------------------------------------------------
 
 /** How many balls are tapped in and not finished for this player's next count. */
-export const ballsIn = (s: Store, b: Book, id: string, kind: Kind) => [...(s.open ? [s.open] : []), ...b.parked].find((o) => o.id === id && o.kind === kind && !(o as Open).other)?.marks.length ?? 0;
+export const ballsIn = (s: Store, b: Book, id: string, kind: Kind) => tapped(s, id, kind) || (b.parked.find((o) => o.id === id && o.kind === kind)?.marks.length ?? 0);
 
 /** Ready to tap for this player: whatever was half done for another is put down, and theirs picked up. */
 export function pickUp(s: Store, b: Book, id: string): { store: Store; book: Book } {
