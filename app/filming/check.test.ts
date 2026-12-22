@@ -46,10 +46,10 @@ test("each thing that spoils a clip is named", () => {
     ["nobody", losing(0.6, clip())],
     ["crowd", { ...clip(), held: "two" }],
     ["jumped", { ...clip(), held: "jump" }],
+    ["not-side", clip({ behind: true })],
     ["head", clip({ tall: 0.8, down: -0.05 })],
     ["feet", clip({ tall: 0.9, down: 0.2 })],
     ["hand", clip({ along: 0.95 })],
-    ["not-side", clip({ behind: true })],
     ["few", clip({ hits: HITS.slice(0, 4) })],
   ];
   for (const [fault, seen] of cases) assert.equal(says(seen), fault, `${fault}: ${JSON.stringify(factsOf(seen, "right"))}`);
@@ -86,6 +86,10 @@ test("a clip filmed too far away says how much nearer", () => {
   const fix = (tall: number) => verdictOf(factsOf(losing(0.2, clip({ tall })), "right")).fix;
   assert.match(fix(0.29), /about half as far away|a few steps nearer/);
   assert.match(fix(0.18), /less than half as far away/);
+});
+
+test("from behind with the feet out too, the side comes first: from there neither number can be read", () => {
+  assert.equal(says(clip({ behind: true, tall: 0.9, down: 0.2 })), "not-side");
 });
 
 test("the fix for the wrong side is the spot for that shot", () => {

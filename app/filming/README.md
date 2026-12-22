@@ -35,15 +35,15 @@ aryan's side-on squash forehands (clip 5382, 15 hits, 640x360 at 60 a second) an
 | Average brightness under 40 of 255, with pictures lost | Too dark. At 6% of the light the clip averaged 46 and lost 3 pictures in 100, at 3% it averaged 34 and lost 43. |
 | Under half the pictures have a body | Couldn't find you: nearer. |
 | The body check's own reader held the clip back: somebody else in it, or the body jumping about (`app/swing/alone.ts`) | Only you in the picture. |
+| Filmed from behind or in front | Neither number can be read: where to stand it for this shot. |
 | Head, feet or hitting hand outside the picture at half the hits, two at least | Which one, and how to move the phone. The rest is still used. |
-| Filmed from behind or in front | Lean can't be read: where to stand it for this shot. |
 | Fewer than 6 hits heard | Film about ten. |
 
 It looks at four swings spread through the clip, every picture round each. Run on 102 copies of the test clips (untouched, and spoiled as above), that gave the same answer as looking at every swing on 101. The last was filmed too far away: every one of the four had the tracker jumping about, so it says that instead, and still asks for the phone nearer.
 
 None of the untouched clips, and none of the copies that did no harm (dim, slightly blurred, hazy, hand-held), was wrongly stopped. The only complaint about them was "filmed from behind", on the ones that were.
 
-There is no rule for slow motion. Its hits usually can't be heard, and then the page says so and asks for normal speed. A rule on how fast the hand moved was tried and dropped: it called a real clip slowed down, because a bounce had been heard as a hit, and a lean or a knee reads the same in slow motion anyway.
+**Slow motion isn't caught yet.** An iPhone can save a slow motion clip as an ordinary one with the middle slowed down. Most of its hits can't be heard, and what is heard is often not the hit, so the pictures are of the wrong moment. A rule on how fast the hand moved was tried here and dropped: it called a real clip slowed down because a bounce had been heard as a hit. The body check is getting a test on the sound's pitch (`app/swing/slowed.ts`), which this should use once it's in. Until then the page asks for normal video.
 
 **Known misses:** somebody standing half behind the player is often not seen as a second person (2 of the 10 copies with one passed as something else). A clip can pass and still have a number that can't be read, so the page says which one and why.
 

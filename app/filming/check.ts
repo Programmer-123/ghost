@@ -107,10 +107,10 @@ export function factsOf(seen: Seen, hand: Hand): Facts {
 }
 
 /** What can be wrong, worst first. */
-export const FAULTS = ["dark", "far", "nobody", "crowd", "jumped", "head", "feet", "hand", "not-side", "few"] as const;
+export const FAULTS = ["dark", "far", "nobody", "crowd", "jumped", "not-side", "head", "feet", "hand", "few"] as const;
 export type FaultId = (typeof FAULTS)[number];
-/** Nothing in a clip with one of these should be believed. With any other, some of it still can be. */
-const STOPS: ReadonlySet<FaultId> = new Set(["dark", "far", "nobody", "crowd", "jumped"]);
+/** Nothing in a clip with one of these can be used. With any other, some of it still can be. */
+const STOPS: ReadonlySet<FaultId> = new Set(["dark", "far", "nobody", "crowd", "jumped", "not-side"]);
 
 const WRONG: Record<FaultId, (f: Facts) => boolean> = {
   dark: (f) => f.found < MOST && f.light !== null && f.light < DARK,
@@ -119,10 +119,10 @@ const WRONG: Record<FaultId, (f: Facts) => boolean> = {
   nobody: (f) => f.found < HALF,
   crowd: (f) => f.held === "two",
   jumped: (f) => f.held === "jump",
+  "not-side": (f) => f.view !== null && f.view !== "side",
   head: (f) => f.headOut,
   feet: (f) => f.feetOut,
   hand: (f) => f.handOut,
-  "not-side": (f) => f.view !== null && f.view !== "side",
   few: (f) => f.heard < ENOUGH_HITS,
 };
 /** The first thing wrong, or null. */
@@ -131,7 +131,7 @@ export const faultOf = (f: Facts): FaultId | null => FAULTS.find((id) => WRONG[i
 export type Verdict = {
   /** "blank" when nothing was wrong with the filming, but none of the numbers could be read. */
   fault: FaultId | "blank" | null;
-  /** Nothing in the clip should be believed. */
+  /** Nothing in the clip can be used. */
   stops: boolean;
   /** One sentence: what is wrong with the clip. */
   reason: string;
@@ -147,10 +147,10 @@ const SAID: Record<FaultId, (f: Facts, side: string) => [reason: string, fix: st
   crowd: () => ["Somebody else is in the picture, so it can't be sure who it's measuring.", "Film it again with only you in the picture."],
   // With every swing left out there is no size to go by, and being too small is as likely as something else in the picture.
   jumped: (f) => ["It kept jumping between you and something else in the picture.", f.size === null ? "Put the phone nearer, with only you in the picture." : "Film it again with only you in the picture, and wipe the lens first."],
+  "not-side": (f, side) => [`It was filmed from ${f.view === "front" ? "in front" : "behind"}, so your lean and your front knee can't be read.`, side],
   head: () => ["Your head is out of the picture at the hit.", "Tip the phone back a little, or move it back a step."],
   feet: () => ["Your feet are out of the picture at the hit, so your front knee can't be read.", "Move the phone back until there's floor showing below your feet."],
   hand: () => ["Your hitting hand is out of the picture at the hit.", "Point the phone so you're in the middle, with room either side."],
-  "not-side": (f, side) => [`It was filmed from ${f.view === "front" ? "in front" : "behind"}, so your lean can't be read.`, side],
   few: (f) => [`Only ${f.heard === 1 ? "one hit was" : `${f.heard} hits were`} heard. That's too few to tell a real change from an ordinary swing.`, "Film about ten swings."],
 };
 
