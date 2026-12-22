@@ -27,14 +27,14 @@ UK law wants the seller's name, address and email on the site. They are typed in
 |---|---|
 | Build command | `node site/build.mjs` |
 | Deploy command | `npx wrangler deploy` (already there) |
-| Production branch | `main` |
+| Production branch | `main`, with builds for other branches off |
 | Build variables | the seller's details above |
 
 Cloudflare builds with Node 24. The site has been built with Node 22 here.
 
 ## Moving, in order
 
-1. The web address is bought at Cloudflare. Put it in `address.json` as `"new": "https://example.co.uk/"` and in `wrangler.jsonc` as a route. Leave `moved` as `false`. The build stops if the two don't agree.
+1. Done: the web address is getregroove.com, bought at Cloudflare. It is in `address.json` as `new` and in `wrangler.jsonc` as a route, and the build stops if the two don't agree. `moved` is still `false`.
 2. Check the new address: the page, a link made on it, the terms, and that `/move/` says there is nothing to bring.
 3. Set `moved` to `true`. The "Coach site" workflow then replaces the old page with the one that sends people on.
 4. Keep the old address answering for good, because players keep links in their chats. If this repository goes private on a free GitHub account, Pages stops and the old address goes dead. Before that, put `out/old/` in a folder called `ghost` in a public repository called `programmer-123.github.io`, which answers at the same address.
