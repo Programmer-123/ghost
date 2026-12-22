@@ -28,6 +28,7 @@ It ends with 0 when all of it passed. A journey that fails says which words it w
 | a shared phone | Two people on one phone, and one name taken off it completely |
 | film | Three balls found by their sound in a video, marked, and kept as a count |
 | body check | The swing is found, its picture isn't black, and the body was read |
+| the way back | The name goes to the front page from every screen, the menu goes everywhere else, and neither loses a half filled form or a player's plan |
 | pages | Every page opens at two widths, and nothing the front page links to is missing |
 | address | The page says what it may load, its scripts are there, and a script that has gone answers "gone" |
 

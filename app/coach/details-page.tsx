@@ -5,7 +5,7 @@
 // number and the booking page and no more, because anyone could change it to show another club or another face.
 
 import { useCallback, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowLeft, Camera, Trash2 } from "lucide-react";
+import { Camera, Trash2 } from "lucide-react";
 import { Segment, Segments } from "@/components/ghost/blocks";
 import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ import { Reach, canReach } from "./by";
 import { typedBook, typedPhone, type Details } from "./details";
 import { FIELD, Field, needWords } from "./fix-fields";
 import { SQUARE, filling, panBy } from "./frame";
+import { Back } from "./menu";
 import { openPhoto, squareOf, type Picked } from "./photo";
 import { LIMITS, clean, inOtherNames, putDetails, yourName, type Store } from "./plan";
 import { Stage, Zoom, forget, spot, urlOf } from "./stage";
@@ -94,9 +95,7 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
   return (
     <form onSubmit={(e) => void save(e)} noValidate className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-9 px-(--ghost-gutter) pt-2">
       <header className="flex flex-col gap-3">
-        <a href={`#${back}`} className="ghost-inlineLink self-start">
-          <ArrowLeft aria-hidden className="size-4" /> {back.endsWith("/report") ? "Report" : back.endsWith("/result") ? "Result" : "Players"}
-        </a>
+        <Back href={`#${back}`}>{back.endsWith("/report") ? "Report" : back.endsWith("/result") ? "Result" : "Players"}</Back>
         <h1 className={cn(DISPLAY, "text-[clamp(40px,11vw,60px)] leading-none text-balance")}>Your details.</h1>
         <p className="max-w-[36em] text-[16px] leading-relaxed text-pretty text-(--soft)">These go on what you send your players. Fill in as much as you like.</p>
       </header>
@@ -150,7 +149,7 @@ function Form({ store, photo, back, onStore }: { store: Store; photo: Blob | nul
           <p className={SMALL}>Your number and booking page go to every player you send a link or a report to, and to anyone they pass it on to.</p>
         </div>
 
-        <section aria-label="What a player sees on a report" className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-6 lg:self-start">
+        <section aria-label="What a player sees on a report" className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-24 lg:self-start">
           <Label>What a player sees on a report</Label>
           <div className="ghost-hud relative flex flex-col gap-6 p-5 sm:p-7">
             <div className="flex min-w-0 items-center gap-4">

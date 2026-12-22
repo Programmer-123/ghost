@@ -8,6 +8,8 @@ One fix for one player, counted before and after. This is the page a coach is sh
 
 **A whole team at once:** a captain or a coach names the team, picks the shot everyone counts, and gets one link, a code to scan and a picture for a noticeboard. Anyone who opens it types a first name and has their own page. Their counts come back in links, and the team's page lists who has counted and, from three re-tests, whether the team moved. The captain says what they want back: just the count (what a new team starts on), one fix for everyone, or a video from each player to answer. Only the last one asks anybody to film for the coach.
 
+**Getting around:** the name at the top goes to the front page (`#/about`) from everywhere, on anyone's phone, and Menu beside it opens everything else over the screen, so nothing half done is lost (`menu.tsx`). A new part of the site that people open by itself gets a line there, and a screen that belongs to another starts with `Back`. The site journeys fail if any screen they look at has no way out.
+
 **Filming instead of tapping:** wherever a player counts, they can film the balls and mark them afterwards, on one phone or several, with or without an Apple Watch. That part lives in [`../film`](../film/README.md) and also opens on its own at `#/film`.
 
 **Answering a video:** the coach opens the clip the player sent on WhatsApp, stops on a frame, draws on it in orange (what they did) and cyan (do this), adds one cue, and sends back a picture and the plan. The clean frame becomes the "before" swing on the result picture, and a frame from the re-test the "after".
@@ -81,8 +83,9 @@ A player's video is sent in the coach's own chat with them, never through this p
 | `cues.ts`, `cues/`, `faults.tsx` | The list behind "What do you see?": pick a fault, get the cue and how to practise it. Squash, tennis, golf, badminton and cricket. Each sport is its own file, loaded when a coach opens the form. `cues/make.mjs` checks and writes them; run it on a folder of new cards |
 | `details.ts`, `details-page.tsx`, `by.tsx` | What a coach says about themselves: checking a number and an address, the screen for it, and how it shows to a player |
 | `photo.ts` | Making the picture a coach picks into a small square, and what goes behind a badge with nothing behind it |
-| `home.tsx`, `players.tsx`, `plan-form.tsx`, `player.tsx` | The coach's side. `home.tsx` is the page to send a coach; the plain address opens on [`app/front`](../front/README.md) until this phone has players |
+| `home.tsx`, `plan-form.tsx`, `player.tsx` | The coach's side. The form shows what changes from player to player and folds the rest, with its answer said in a line. `home.tsx` is the page to send a coach; the plain address opens on [`app/front`](../front/README.md) until this phone has players |
 | `team-form.tsx`, `team.tsx` | Setting a team up, and the captain's page for it |
+| `players.tsx` | Who needs the coach first, then who has still to start, then who is on track. Finished players fold away, and past eight there is a box to find one |
 | `join.tsx` | What a player sees from the team's link |
 | `count-link.tsx` | A player's count, opened by somebody it wasn't sent to |
 | `shot-fields.tsx` | Which shot and what counts as In, for a player or a team |

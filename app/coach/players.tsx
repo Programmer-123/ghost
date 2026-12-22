@@ -2,24 +2,30 @@
 
 // The coach's players, whoever needs something first at the top.
 
+import { useState } from "react";
 import { Plus } from "lucide-react";
-import { Tag, type Tone } from "@/components/ghost/blocks";
+import { Summary, Tag, type Tone } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
+import { YOU_COLOUR } from "../ghost/colours";
 import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
 import { CopyDue, KeepCopy } from "./keep-copy";
-import { firstOf, lastOf, membersOf, needsYou, peopleOf, rate, sortPlans, stateOf, teamsOf, type Plan, type State, type Store } from "./plan";
+import { firstOf, lastOf, membersOf, needsYou, peopleOf, rate, sortPlans, stateOf, teamsOf, type Count, type Plan, type State, type Store } from "./plan";
 import { asSet } from "./practice";
 import { headline, totalOf } from "./record";
 import { STATE_WORDS, joinedAt, lineFor, shotWords, who } from "./words";
+
+/** More players than this and there is a box to find one with. */
+const MANY = 8;
 
 const TONE: Record<State, Tone> = { fix: "plain", retest: "plain", look: "plain", quiet: "plain", start: "plain", practising: "muted", waiting: "muted", done: "muted" };
 
 /** A player's row: who, what they're on, where they are, and the number then and now. */
 export function PlayerRow({ plan, now, href, fresh = false, twin = false }: { plan: Plan; now: number; href?: string; /** Their count has just come in. */ fresh?: boolean; /** Somebody else here has the same name. */ twin?: boolean }) {
   const state = stateOf(plan, now);
-  const [first, last] = [firstOf(plan), lastOf({ ...plan, counts: plan.counts.filter(asSet) })]; // only counts that compare
+  const compare = plan.counts.filter((c) => !c.other && asSet(c)); // only counts at the coach's own target
+  const [first, last] = [firstOf(plan), lastOf({ ...plan, counts: compare })];
   const moved = first && last && first !== last;
   const inside = (
     <span className="flex items-center justify-between gap-4">
@@ -35,8 +41,9 @@ export function PlayerRow({ plan, now, href, fresh = false, twin = false }: { pl
           {lineFor(plan, now)}
         </span>
       </span>
+      {compare.length > 2 && <Spark counts={compare} />}
       {first && last && (
-        <span className={cn(mono.value, "shrink-0 text-right text-[19px] leading-none")}>
+        <span className={cn(mono.value, "shrink-0 text-right text-[19px] leading-none sm:min-w-[118px]")}>
           {moved && <span className="text-muted-foreground">{rate(first)} → </span>}
           <span className="text-(--you)">{rate(last)}%</span>
         </span>
@@ -46,16 +53,40 @@ export function PlayerRow({ plan, now, href, fresh = false, twin = false }: { pl
   return href ? <RowLink href={href}>{inside}</RowLink> : <div className="border-t py-4 last:border-b">{inside}</div>;
 }
 
+/** Their counts as a line, on a screen with room for one. It runs from 0 to 100, so a small change looks small. */
+function Spark({ counts }: { counts: readonly Count[] }) {
+  const [from, to] = [counts[0].at, counts[counts.length - 1].at];
+  const at = (c: Count) => [4 + ((c.at - from) / Math.max(1, to - from)) * 112, 36 - rate(c) * 0.32] as const;
+  const [x, y] = at(counts[counts.length - 1]);
+  return (
+    <svg aria-hidden viewBox="0 0 120 40" className="ml-auto hidden h-10 w-[120px] shrink-0 sm:block">
+      <path d="M4 36H116M4 4H116" stroke="var(--line)" />
+      <polyline points={counts.map((c) => at(c).join()).join(" ")} fill="none" stroke={YOU_COLOUR} strokeWidth={1.25} strokeLinejoin="round" opacity={0.8} />
+      <circle cx={x} cy={y} r={2.5} fill={YOU_COLOUR} />
+    </svg>
+  );
+}
+
 export function Players({ store, now, onStore, onClearSamples }: { store: Store; now: number; onStore: (s: Store) => void; onClearSamples: () => void }) {
   const teams = teamsOf(store);
+  const [find, setFind] = useState("");
   const plans = sortPlans(store.plans.filter((p) => !p.team), now); // a team's players are listed in it
   const waiting = store.plans.filter((p) => needsYou(stateOf(p, now))).length;
+  const wanted = find.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = plans.filter((p) => wanted.every((w) => `${who(p)} ${shotWords(p)}`.toLowerCase().includes(w)));
+  const is = (p: Plan) => stateOf(p, now);
+  const groups: [string, Plan[]][] = [
+    ["Needs you", found.filter((p) => needsYou(is(p)))],
+    ["Still to start", found.filter((p) => is(p) === "start")],
+    ["On track", found.filter((p) => is(p) === "practising" || is(p) === "waiting")],
+  ];
+  const done = found.filter((p) => is(p) === "done");
   const made = plans.some((p) => p.sample);
   const total = totalOf(store.plans, now);
   const players = peopleOf(store.plans);
   return (
     <div className="mx-auto w-full max-w-[1240px] flex-1 px-(--ghost-gutter) pt-6 pb-10">
-      <div className="flex max-w-[860px] flex-col gap-8">
+      <div className="flex flex-col gap-9">
         <header className="flex flex-wrap items-end justify-between gap-5">
           <div className="flex flex-col gap-2">
             <Label>{players === 1 ? "1 player" : `${players} players`}</Label>
@@ -95,12 +126,25 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
             })}
           </div>
         )}
-        {plans.length > 0 && (
-          <div className="flex flex-col">
-            {plans.map((p) => (
-              <PlayerRow key={p.id} plan={p} now={now} href={`#/p/${p.id}`} />
-            ))}
-          </div>
+        {plans.length > MANY && (
+          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} aria-label="Find a player" placeholder="Find a name or a shot" autoComplete="off" className="ghost-field h-12! px-3.5! text-[16px]!" />
+        )}
+        {groups.map(([title, of]) => of.length > 0 && (
+          <section key={title} className="flex flex-col gap-3">
+            <Label>{title}</Label>
+            <List of={of} now={now} />
+          </section>
+        ))}
+        {done.length > 0 && (
+          <details key={String(wanted.length > 0)} open={wanted.length > 0 || undefined}>
+            <Summary>{`Finished: ${done.length}`}</Summary>
+            <div className="pt-1">
+              <List of={done} now={now} />
+            </div>
+          </details>
+        )}
+        {plans.length > 0 && found.length === 0 && (
+          <p role="status" className="text-[15px] text-(--soft)">Nobody here by that name or on that shot.</p>
         )}
         {total.rows.length > 0 && (
           <section className="flex flex-col">
@@ -135,3 +179,11 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
     </div>
   );
 }
+
+const List = ({ of, now }: { of: readonly Plan[]; now: number }) => (
+  <div className="flex flex-col">
+    {of.map((p) => (
+      <PlayerRow key={p.id} plan={p} now={now} href={`#/p/${p.id}`} />
+    ))}
+  </div>
+);

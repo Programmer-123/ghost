@@ -4,7 +4,7 @@
 // buttons that send it, and the page the link opens. It says the count moved, never that the fix is what moved it.
 
 import { useCallback, useMemo } from "react";
-import { ArrowLeft, Plus, Send, X } from "lucide-react";
+import { Plus, Send, X } from "lucide-react";
 import { Segment, Segments } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
@@ -14,6 +14,7 @@ import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp, SendBox }
 import { BRAND_FILE } from "./brand";
 import { FirstDetails } from "./by";
 import { drawResult, fileOf, sendFile } from "./picture";
+import { Back } from "./menu";
 import { between as practiceBetween, encode, nameless, otherOf, retestsOf, type Plan, type Side } from "./plan";
 import { FindFrame, StillView, urlOf } from "./stage";
 import { dropStill, isLatest, putStill, type Still } from "./stills";
@@ -87,9 +88,7 @@ export function CardScreen({ plan, pick, onPlan }: { plan: Plan; /** Choosing on
     return (
       <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-6 px-(--ghost-gutter) pt-2 pb-12">
         <header className="flex flex-col gap-2">
-          <a href={`#${here}`} className="ghost-inlineLink self-start">
-            <ArrowLeft aria-hidden className="size-4" /> Result
-          </a>
+          <Back href={`#${here}`}>Result</Back>
           <h1 className={cn(DISPLAY, "text-[clamp(34px,9.4vw,56px)] leading-none text-balance")}>{pick === "before" ? "The swing before." : "The swing after."}</h1>
         </header>
         <FindFrame
@@ -113,9 +112,7 @@ export function CardScreen({ plan, pick, onPlan }: { plan: Plan; /** Choosing on
   }
   return (
     <div className="mx-auto grid w-full max-w-[1240px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-8 px-(--ghost-gutter) pt-2 pb-12 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:gap-x-20">
-      <a href={`#/p/${plan.id}`} className="ghost-inlineLink self-start justify-self-start lg:col-span-2">
-        <ArrowLeft aria-hidden className="size-4" /> {plan.player || "Back"}
-      </a>
+      <Back href={`#/p/${plan.id}`} className="justify-self-start lg:col-span-2">{plan.player || "Back"}</Back>
       <Card plan={shown} />
       <div className="flex flex-col gap-10">
         <section className="flex flex-col gap-3">
