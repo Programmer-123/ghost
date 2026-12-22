@@ -53,8 +53,9 @@ export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine:
     }
     onJoin(joined(team, player, hand ?? "right"));
   };
-  // What the captain has asked for since they joined reaches a player who doesn't have a fix of their own yet.
-  const back = (p: Plan) => onJoin(asTeam(p, team));
+  // What the captain has asked for since they joined reaches a player who doesn't have a fix of their own yet. Another
+  // name for the captain, or a new number, reaches everyone.
+  const back = (p: Plan) => onJoin({ ...asTeam(p, team), ...(team.coach ? { coach: team.coach } : {}), ...(team.by ? { by: team.by } : {}) });
   return (
     <div className="mx-auto grid w-full max-w-[1240px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-(--ghost-gutter) pt-6 pb-12 lg:grid-cols-2 lg:gap-x-20">
       <div className="flex min-w-0 flex-col gap-7">

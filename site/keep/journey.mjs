@@ -246,6 +246,35 @@ try {
   await laptop.sees("Great length on the last ten");
   step("a lesson report is on the laptop too, even when the phone was locked straight after the last word");
 
+  await phone.open("#/details");
+  await phone.page.getByLabel("A line under it").fill("Head coach, Test Club");
+  await phone.page.getByLabel("WhatsApp number").fill("+44 7700 900123");
+  const [badge] = await Promise.all([phone.page.waitForEvent("filechooser"), phone.tap("Choose a picture")]);
+  await badge.setFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer: await readFile(path.join(ROOT, "public/coach/example-swing.jpg")) });
+  await phone.page.getByAltText("Your photo or badge").waitFor();
+  await phone.tap("Save", { exact: true });
+  await laptop.open("#/details"); // open there already, and the photo turns up in it
+  for (let i = 0; i < 25 && !(await laptop.page.getByAltText("Your photo or badge").count()); i += 1) {
+    await laptop.look();
+    await laptop.page.waitForTimeout(200);
+  }
+  await laptop.page.getByAltText("Your photo or badge").waitFor();
+  await laptop.open("#/players");
+  await laptop.open("#/details");
+  assert.equal(await laptop.page.getByLabel("WhatsApp number").inputValue(), "+447700900123");
+  await laptop.sees("saved with your players");
+  await laptop.shot("17-details");
+  await laptop.tap("Take it off");
+  await laptop.tap("Save", { exact: true });
+  await phone.open("#/details");
+  for (let i = 0; i < 25 && (await phone.page.getByAltText("Your photo or badge").count()); i += 1) {
+    await phone.look();
+    await phone.page.waitForTimeout(200);
+  }
+  assert.equal(await phone.page.getByAltText("Your photo or badge").count(), 0, "the photo is still on the phone");
+  assert.ok(await phone.page.evaluate(() => localStorage.getItem("ghost.coach.plans.v1").includes("447700900123")));
+  step("the coach's own number and photo are on the laptop too, and the photo goes from both");
+
   server.down = true;
   await phone.open("#/p/player03/edit");
   await phone.page.getByLabel("What you'll say to them").fill("Watch it onto the strings");

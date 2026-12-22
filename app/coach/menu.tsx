@@ -94,6 +94,7 @@ function Menu({ players, waiting, account, mine, seen, inside, onClose }: Omit<P
                   <Line href="#/players" more={waiting > 0 ? need(waiting) : undefined}>Your players</Line>
                   <Line href="#/new">Set up a player</Line>
                   <Line href="#/new-team">Set up a team</Line>
+                  <Line href="#/details">Your details</Line>
                 </>
               )}
               {KEEPING && account && <AccountLine />}

@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { SENT } from "../keep/client";
-import { getStill, putStill, stillName, type Slot, type Still } from "./stills";
+import { PHOTO_NAME, getPhoto, getStill, putStill, stillName, type Slot, type Still } from "./stills";
 
 type Kept = Still | null | undefined;
 /** One kept picture: undefined while it is being read, null when there isn't one. */
@@ -24,6 +24,24 @@ export function useStill(id: string, slot: Slot): [Kept, Dispatch<SetStateAction
     };
   }, [id, slot]);
   return [still, setStill];
+}
+
+/** The coach's own photo: undefined while it is being read, null when there isn't one. `on` = it may go on what is being
+ *  shown, which it may not on a player who is in another coach's name. */
+export function usePhoto(on = true): Blob | null | undefined {
+  const [photo, setPhoto] = useState<Blob | null | undefined>(undefined);
+  useEffect(() => {
+    let here = true;
+    const read = () => void getPhoto().then((p) => here && setPhoto(p));
+    read();
+    const sent = (e: Event) => void ((e as CustomEvent<string>).detail === PHOTO_NAME && read()); // as above
+    window.addEventListener(SENT, sent);
+    return () => {
+      here = false;
+      window.removeEventListener(SENT, sent);
+    };
+  }, []);
+  return on ? photo : null;
 }
 
 /** Keeps a picture as it is changed: each change straight away or, while one is still being saved, the newest as soon as

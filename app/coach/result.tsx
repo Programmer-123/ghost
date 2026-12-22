@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { pageHref } from "../front/pages";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";
+import { FirstDetails } from "./by";
 import { drawResult, fileOf, sendFile } from "./picture";
 import { Back } from "./menu";
 import { between as practiceBetween, encode, nameless, otherOf, retestsOf, type Plan, type Side } from "./plan";
@@ -19,7 +20,7 @@ import { FindFrame, StillView, urlOf } from "./stage";
 import { dropStill, isLatest, putStill, type Still } from "./stills";
 import { go, useLink } from "./use-page";
 import { useKeep } from "../keep/client";
-import { usePicture, useStill } from "./use-stills";
+import { usePhoto, usePicture, useStill } from "./use-stills";
 import { VERDICT_WORDS, capital, outcome, resultMessage, retestName, shotWords, targetWords } from "./words";
 
 /** How long the longest word is: a name like Bartholomew has to fit a phone in one piece. */
@@ -76,9 +77,12 @@ export function CardScreen({ plan, pick, onPlan }: { plan: Plan; /** Choosing on
   const after = kept && !isLatest(kept, retests) ? null : kept;
   const signed = useKeep().signed;
   const link = useLink();
-  const shown = useMemo(() => (named ? plan : nameless(plan)), [plan, named]);
+  // A result can be posted anywhere, so the coach's number and booking page stay off it. Their line and photo go on the
+  // picture alone.
+  const shown = useMemo(() => ({ ...(named ? plan : nameless(plan)), by: plan.by?.line ? { line: plan.by.line } : undefined }), [plan, named]);
+  const photo = usePhoto(Boolean(plan.by));
   const swings = useMemo(() => (before && after ? { before, after } : null), [before, after]);
-  const make = useCallback(async () => fileOf(await drawResult(shown, swings), `${BRAND_FILE}-result`, Boolean(swings)), [shown, swings]);
+  const make = useCallback(async () => (photo === undefined ? null : fileOf(await drawResult(shown, swings, photo), `${BRAND_FILE}-result`, Boolean(swings || photo))), [shown, swings, photo]);
   const file = usePicture(make);
   const here = `/p/${plan.id}/result`;
   const sides = { before: { still: before, set: setBefore, name: "First count" }, after: { still: after, set: setAfter, name: retestName(plan, retests.length - 1) } };
@@ -152,6 +156,7 @@ export function CardScreen({ plan, pick, onPlan }: { plan: Plan; /** Choosing on
             // eslint-disable-next-line @next/next/no-img-element -- drawn on this phone, which no server can resize
             <img src={urlOf(file)} alt="The picture you'll send: the first count beside the re-test" className="w-full max-w-[360px] border" />
           )}
+          <FirstDetails plan={plan} photo={photo} from="result" />
           <Button type="button" onClick={() => file && sendFile(file)} disabled={!file} className="h-14 max-sm:w-full sm:self-start sm:px-7!">
             <Send aria-hidden /> Send the picture
           </Button>
