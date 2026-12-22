@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { calendarText, fold, playerReminder, teamReminder } from "./calendar";
 import { screenCode, MOST_SQUARES } from "./screen-code";
+import { decodeList, encodeList } from "./list-link";
 import { DAY_MS, decode, encode, type Count, type Plan, type Team } from "./plan";
 
 const T0 = new Date(2026, 11, 8, 19, 30).getTime();
@@ -67,7 +68,7 @@ test("long lines are folded at 75 bytes, and never through a letter", () => {
 test("a team's name can't break the file or add to it", () => {
   const nasty = "A\\B; C,\r\nEND:VEVENT\nBEGIN:VEVENT\u0000 🎾";
   const team = { ...plan(), id: "team0001", player: "", counts: [], team: { id: "team0001", name: nasty } } as Team;
-  const text = calendarText(teamReminder(team, T0 + 14 * DAY_MS, `${site}team=abc`, false), T0);
+  const text = calendarText(teamReminder(team, T0 + 14 * DAY_MS, `${site}team=abc`, null), T0);
   const lines = text.replace(/\r\n[ \t]/g, "").split("\r\n");
   assert.equal(lines.filter((l) => l === "END:VEVENT").length, 1);
   assert.equal(plain(read(text).get("SUMMARY")!), "A\\B; C,\nEND:VEVENT\nBEGIN:VEVENT  🎾: count 40 again");
@@ -75,6 +76,36 @@ test("a team's name can't break the file or add to it", () => {
   assert.match(plain(read(text).get("DESCRIPTION")!), /#team=abc$/);
   const bad = calendarText({ uid: "x", on: T0, title: "t", notes: ["n"], url: "javascript:alert(1)" }, T0);
   assert.doesNotMatch(bad, /javascript|URL:/);
+});
+
+const squad = { ...plan(), id: "team0001", player: "", counts: [], team: { id: "team0001", name: "Imperial juniors" } } as Team;
+const kids = ["Zoë", "Tom", "Priya"].map((player, i) => plan({ id: `play000${i}`, player, team: squad.team }));
+
+test("a team's reminder made again is the same event, newer, whatever day it's for now", () => {
+  const made = (now: number, on: number, listed: number | null) => read(calendarText(teamReminder(squad, on, `${site}team=abc`, listed), now));
+  const [one, two, plainer] = [made(T0, T0 + 14 * DAY_MS, T0), made(T0 + 2 * DAY_MS, T0 + 16 * DAY_MS, T0 + 2 * DAY_MS), made(T0 + 2 * DAY_MS + 1000, T0 + 16 * DAY_MS, null)];
+  assert.equal(one.get("UID"), two.get("UID"));
+  assert.equal(two.get("UID"), plainer.get("UID"), "without the names is the same event too, so they go where a calendar updates");
+  const order = [one, two, plainer].map((f) => Number(f.get("SEQUENCE")));
+  assert.ok(order.every(Number.isInteger) && order[0] < order[1] && order[1] < order[2], `${order}`);
+  assert.ok(order[2] < 2 ** 31);
+  assert.notEqual(one.get("UID"), read(calendarText(teamReminder({ ...squad, id: "team0002" }, T0, site, T0), T0)).get("UID"));
+});
+
+test("no player's name is in what a calendar shows, and the one without names has none in its link either", () => {
+  const names = calendarText(teamReminder(squad, T0 + 14 * DAY_MS, `${site}list=${encodeList(squad, kids, T0)}`, T0), T0);
+  const none = calendarText(teamReminder(squad, T0 + 14 * DAY_MS, `${site}team=${encode(squad)}`, null), T0);
+  for (const text of [names, none]) {
+    const f = read(text);
+    assert.equal(f.get("SUMMARY"), "Imperial juniors: count 40 again");
+    for (const { player } of kids) assert.doesNotMatch([...f.values()].map(plain).join("\n"), new RegExp(`\\b${player}\\b`));
+  }
+  const code = (text: string) => /#(?:list|team)=([\w-]+)$/.exec(plain(read(text).get("DESCRIPTION")!))![1];
+  assert.deepEqual(decodeList(code(names))?.plans.map((p) => p.player), ["Zoë", "Tom", "Priya"]);
+  assert.match(plain(read(names).get("DESCRIPTION")!), /names and counts from 8 Dec in it.* keep it to yourself/);
+  assert.equal(decodeList(code(none)), null);
+  assert.deepEqual([decode(code(none))?.player, decode(code(none))?.counts], ["", []]);
+  assert.match(plain(read(none).get("DESCRIPTION")!), /bring back the copy you kept/);
 });
 
 test("a player's count goes in a code a phone can read off a screen, until its link is too long", () => {

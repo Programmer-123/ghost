@@ -118,7 +118,7 @@ export function SessionEnd({ team, store, book, now, session, onSave }: Props) {
               <p className="text-[14px] leading-relaxed text-(--soft)">No player&apos;s own count is in it.</p>
             </section>
           )}
-          {due !== null && <RememberTeam team={team} store={store} on={due} className="border-t pt-6" />}
+          {due !== null && <RememberTeam team={team} store={store} book={book} now={now} on={due} className="border-t pt-6" />}
         </div>
       </div>
 
