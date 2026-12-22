@@ -285,6 +285,8 @@ export type Route =
   /** Drawing on a frame of their video. */
   | { to: "reply"; id: string }
   | { to: "count"; id: string; kind: Kind; other: boolean }
+  /** Two videos measured on this phone: a player's (`id`), or any two. */
+  | { to: "swing"; id?: string }
   | { to: "plan" | "counts" | "result" | "join"; code: string };
 
 export function parseRoute(hash: string): Route {
@@ -297,12 +299,14 @@ export function parseRoute(hash: string): Route {
   if (a === "players") return { to: "players" };
   if (a === "record") return { to: "record" };
   if (a === "film") return { to: "film" };
+  if (a === "swing") return { to: "swing" };
   if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
   if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };
   if (a === "new") return { to: "new", ...(b ? { from: b } : {}) };
   if (a === "p" && b && c === "count") return { to: "count", id: b, kind: KINDS.find((k) => k === d) ?? "practice", other: e === "other" };
   if (a === "p" && b && c === "result") return { to: "card", id: b, ...(d === "before" || d === "after" ? { pick: d } : {}) };
   if (a === "p" && b && c === "reply") return { to: "reply", id: b };
+  if (a === "p" && b && c === "swing") return { to: "swing", id: b };
   if (a === "p" && b && c === "edit") return { to: "new", edit: b };
   if (a === "p" && b) return { to: "player", id: b, news: c === "new" ? Math.min(LIMITS.counts, Number.parseInt(d ?? "", 10) || 0) : 0 };
   return { to: "home" };

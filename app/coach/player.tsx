@@ -3,7 +3,7 @@
 // One player, for the coach: what to do next first, then every count, then the plan as the player sees it.
 
 import { useState } from "react";
-import { ArrowLeft, Pencil, Trash2, Video } from "lucide-react";
+import { ArrowLeft, Pencil, PersonStanding, Trash2, Video } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
@@ -140,6 +140,9 @@ export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: num
             </LinkButton>
           </>
         )}
+        <LinkButton variant="ghost" href={`${here}/swing`} className="px-0!">
+          <PersonStanding aria-hidden /> Body check
+        </LinkButton>
         <LinkButton variant="ghost" href={`${here}/edit`} className="px-0!">
           <Pencil aria-hidden /> Change the words
         </LinkButton>

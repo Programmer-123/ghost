@@ -1,0 +1,339 @@
+"use client";
+
+// Body check: two videos of the same player, before and after a fix, read on this phone. Each hit in a video is found by
+// its sound and the body measured at the moment of the hit; the page shows the two swings lined up at contact, the
+// few numbers that changed by more than the player's own swings vary, and, for a player with counts, the count beside
+// them. It says what moved. It never says the change made the count go up, or that the fix made the change.
+
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Video } from "lucide-react";
+import { Segment, Segments, Summary as Disclosure, Tag } from "@/components/ghost/blocks";
+import { Button } from "@/components/ghost/controls";
+import { mono } from "@/components/ghost/mono";
+import { cn } from "@/lib/utils";
+import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
+import { BONES, bodyOf, lineUp, shownOf, type Body } from "./body";
+import { compare, show, showBy, wordFor, type Change } from "./compare";
+import { METRICS, NEVER, WHY, metric, type Hand } from "./measure";
+import { ClipError, frameAt, readClip, type Step } from "./tracker";
+import { getBody, putBody, type Kept, type Side } from "./store";
+
+const DISPLAY = "ghost-swing-display";
+const COLOUR: Record<Side, string> = { before: YOU_COLOUR, after: GHOST_COLOUR };
+const NAME: Record<Side, string> = { before: "Before", after: "After" };
+
+function Label({ className, ...props }: React.ComponentProps<"span">) {
+  return <span {...props} className={cn(mono.label, "text-muted-foreground", className)} />;
+}
+
+/** The honesty line every body number sits under. */
+export const MeasuredTag = () => <Tag tone="you">MEASURED FROM VIDEO</Tag>;
+
+type Props = {
+  /** Whose: a player's plan id, or the loose compare. */
+  id: string;
+  /** The playing hand, when the plan knows it. */
+  hand?: Hand;
+  title: string;
+  back: { href: string; label: string };
+  /** The count before and after, when the player has both, to set beside the swing. */
+  counts?: { before: string; after: string } | null;
+  /** Shown under the title. */
+  children?: ReactNode;
+};
+
+export function SwingCheck({ id, hand: known, title, back, counts, children }: Props) {
+  const [hand, setHand] = useState<Hand>(known ?? "right");
+  const [kept, setKept] = useState<Record<Side, Kept | null> | null>(null);
+  useEffect(() => {
+    let live = true;
+    void Promise.all([getBody(id, "before"), getBody(id, "after")]).then(([before, after]) => live && setKept({ before, after }));
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  if (!kept) return null;
+  const set = (side: Side, k: Kept) => {
+    setKept((s) => (s ? { ...s, [side]: k } : s));
+    void putBody(id, side, k);
+  };
+  const both = kept.before && kept.after ? { before: kept.before, after: kept.after } : null;
+  return (
+    <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-8 px-(--ghost-gutter) pt-2 pb-14">
+      <header className="flex flex-col gap-3">
+        <a href={back.href} className="ghost-inlineLink self-start">
+          <ArrowLeft aria-hidden className="size-4" /> {back.label}
+        </a>
+        <h1 className={cn(DISPLAY, "text-[clamp(34px,9.4vw,56px)] leading-none text-balance")}>{title}</h1>
+        {children}
+        {!known && (
+          <Segments aria-label="Which hand they play with" className="max-w-xs [&>*]:flex-1">
+            {(["right", "left"] as const).map((h) => (
+              <Segment key={h} pressed={hand === h} onClick={() => setHand(h)}>
+                {h === "right" ? "Right-handed" : "Left-handed"}
+              </Segment>
+            ))}
+          </Segments>
+        )}
+      </header>
+
+      {both && <Changes before={both.before.body} after={both.after.body} counts={counts ?? null} />}
+
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-10 md:grid-cols-2 md:gap-x-14">
+        {(["before", "after"] as const).map((side) => (
+          <ClipSide key={side} side={side} hand={hand} kept={kept[side]} onKept={(k) => set(side, k)} />
+        ))}
+      </div>
+
+      <HowItWorks />
+    </div>
+  );
+}
+
+// ---- one video ------------------------------------------------------------------------------------------------------
+
+function stepWords(s: Step | null): string {
+  if (!s) return "Starting";
+  if (s.stage === "load") return s.share < 1 ? `Getting the body tracker ready, ${Math.round(s.share * 100)}%` : "Starting the body tracker";
+  if (s.stage === "listen") return "Finding each hit by its sound";
+  return `Reading swing ${s.hit} of ${s.of}`;
+}
+const TROUBLE: Record<ClipError["why"], string> = {
+  tracker: "The body tracker didn't start. Check you're online for the first go (it's about 30 MB, once), then try again.",
+  video: "This browser can't open that video. Try it on your phone, or a copy that has been sent on WhatsApp.",
+  "no-hits": "No hits could be heard in this video, so there's nothing to measure. A clip with the sound on, of real balls being hit, works best.",
+};
+
+function ClipSide({ side, hand, kept, onKept }: { side: Side; hand: Hand; kept: Kept | null; onKept: (k: Kept) => void }) {
+  const [step, setStep] = useState<Step | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [trouble, setTrouble] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const inputId = useId();
+  const open = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    setTrouble(null);
+    setStep(null);
+    try {
+      const clip = await readClip(file, setStep);
+      const body = bodyOf(clip.poses, clip.hits, hand, clip.aspect, clip.fps, clip.byHand);
+      const frame = await frameAt(file, body.shown?.t ?? clip.hits[0]);
+      onKept({ body, frame });
+    } catch (e) {
+      setTrouble(e instanceof ClipError ? TROUBLE[e.why] : TROUBLE.video);
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = "";
+    }
+  };
+  return (
+    <section className="flex min-w-0 flex-col gap-4" aria-labelledby={`${inputId}-h`}>
+      <div className="flex items-baseline justify-between gap-3 border-b pb-2">
+        <h2 id={`${inputId}-h`} className="text-[21px] leading-tight" style={{ color: COLOUR[side] }}>
+          {NAME[side]}
+        </h2>
+        {kept && <Label>{swingsWords(kept.body)}</Label>}
+      </div>
+      <input ref={input} id={inputId} type="file" accept="video/*" className="sr-only" tabIndex={-1} onChange={(e) => void open(e.target.files?.[0])} />
+      {kept && !busy && <Swing kept={kept} side={side} />}
+      {busy && (
+        <div role="status" className="grid aspect-4/5 place-items-center border px-6 text-center">
+          <Label>{stepWords(step)}</Label>
+        </div>
+      )}
+      {!kept && !busy && (
+        <p className="text-[15px] leading-relaxed text-(--soft)">
+          {side === "before" ? "Their video from before the fix." : "Their video since."} Up to {12} hits are measured, so a clip of about ten swings is right.
+        </p>
+      )}
+      {trouble && (
+        <p role="alert" className="text-[15px] leading-relaxed text-destructive">
+          {trouble}
+        </p>
+      )}
+      <Button type="button" variant={kept ? "outline" : "default"} disabled={busy} onClick={() => input.current?.click()} className="h-14 max-sm:w-full sm:self-start sm:px-7!">
+        <Video aria-hidden /> {kept ? "Use another video" : `Open the ${side} video`}
+      </Button>
+    </section>
+  );
+}
+
+const swingsWords = (b: Body) => (b.byHand ? "1 swing" : `${b.swings.length} ${b.swings.length === 1 ? "swing" : "swings"}`);
+
+/** The frame the numbers sit closest to, with the body drawn on it, and the clip's numbers. */
+function Swing({ kept, side }: { kept: Kept; side: Side }) {
+  const url = useMemo(() => URL.createObjectURL(kept.frame), [kept.frame]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const { body } = kept;
+  const shown = shownOf(body);
+  return (
+    <div className="flex flex-col gap-4">
+      <figure className="relative border">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a frame from a video on this phone */}
+        <img src={url} alt={`The ${side} swing at the hit, with the body the tracker found drawn on it`} className="block w-full" />
+        {body.shown && (
+          <svg aria-hidden viewBox={`0 0 ${body.aspect} 1`} preserveAspectRatio="none" className="absolute inset-0 size-full">
+            {BONES.map(([a, b]) => {
+              const p = body.shown!.points;
+              if (p[a].v < 0.3 || p[b].v < 0.3) return null;
+              return <line key={`${a}-${b}`} x1={p[a].x * body.aspect} y1={p[a].y} x2={p[b].x * body.aspect} y2={p[b].y} stroke={COLOUR[side]} strokeWidth={0.004} strokeLinecap="round" />;
+            })}
+          </svg>
+        )}
+      </figure>
+      {shown.length ? (
+        <dl className="flex flex-col">
+          {shown.map((s) => (
+            <div key={s.id} className="flex items-baseline justify-between gap-4 border-b py-2.5 text-[15px]">
+              <dt className="text-(--soft)">{metric(s.id).name}</dt>
+              <dd className={cn(mono.value, "shrink-0")}>
+                {show(s.id, s.middle!)}
+                {s.spread !== null && s.read > 1 && <span className="text-muted-foreground"> ± {show(s.id, s.spread)}</span>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="text-[15px] leading-relaxed text-(--soft)">Nothing could be read clearly from this video. Film side on, the whole body in the picture, in good light.</p>
+      )}
+    </div>
+  );
+}
+
+// ---- the two together -----------------------------------------------------------------------------------------------
+
+function Changes({ before, after, counts }: { before: Body; after: Body; counts: { before: string; after: string } | null }) {
+  const changes = useMemo(() => compare(before.summary, after.summary), [before, after]);
+  const real = changes.filter((c) => c.real);
+  const quiet = changes.filter((c) => !c.real);
+  const missing = METRICS.filter((m) => !changes.some((c) => c.id === m.id));
+  const single = before.byHand || after.byHand || before.swings.length < 3 || after.swings.length < 3;
+  return (
+    <section className="ghost-hud flex flex-col gap-8 p-6 sm:p-10" aria-label="What changed">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-14">
+        <LinedUp before={before} after={after} />
+        <div className="flex flex-col gap-6">
+          <div className="flex flex-wrap items-center gap-3">
+            <Label>What changed at the hit</Label>
+            <MeasuredTag />
+          </div>
+          {real.length ? (
+            <ul className="flex flex-col gap-5">
+              {real.slice(0, 3).map((c) => (
+                <BigChange key={c.id} c={c} />
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[17px] leading-relaxed text-pretty">
+              Nothing moved by more than their swings normally vary{changes.length ? "" : ", or nothing could be read in both videos"}.
+            </p>
+          )}
+          {counts && (
+            <div className="flex flex-col gap-2 border-t pt-5">
+              <Label>Their count, same target</Label>
+              <p className={cn(mono.value, "text-[22px]")}>
+                <span style={{ color: YOU_COLOUR }}>{counts.before}</span> → <span style={{ color: GHOST_COLOUR }}>{counts.after}</span>
+              </p>
+              <p className="text-[14px] leading-relaxed text-(--soft)">
+                {real.length ? "The swing changed and so did the count. That's worth showing them, but it doesn't prove one caused the other." : "The count is from your taps; the swing numbers are from the videos."}
+              </p>
+            </div>
+          )}
+          {single && <p className="text-[14px] leading-relaxed text-(--soft)">With fewer than three swings in a video there&apos;s no spread to go on, so only changes bigger than the tracker&apos;s own error are called.</p>}
+        </div>
+      </div>
+      <details className="border-t">
+        <Disclosure>Every number, both videos</Disclosure>
+        <div className="flex flex-col pb-2">
+          {[...real.slice(3), ...quiet].map((c) => (
+            <Row key={c.id} c={c} />
+          ))}
+          {missing.map((m) => {
+            const why = after.summary.find((s) => s.id === m.id)?.why ?? before.summary.find((s) => s.id === m.id)?.why ?? "unseen";
+            return (
+              <div key={m.id} className="flex flex-col gap-1 border-b py-3 text-[15px]">
+                <span>{m.name}</span>
+                <span className="text-[13.5px] leading-relaxed text-muted-foreground">Not shown: {m.id === "ready" ? WHY[why] : `the ${partOf(m.id)} ${WHY[why]}`}.</span>
+              </div>
+            );
+          })}
+        </div>
+      </details>
+    </section>
+  );
+}
+
+const partOf = (id: string) => ({ knee: "front leg", elbow: "hitting arm", armAway: "hitting arm", lean: "body", ahead: "hand and front foot", ready: "hand" })[id] ?? "body";
+
+function BigChange({ c }: { c: Change }) {
+  const m = metric(c.id);
+  return (
+    <li className="flex flex-col gap-1">
+      <span className="text-[15px] text-(--soft)">{m.name}</span>
+      <span className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <span className={cn(DISPLAY, "text-[clamp(34px,9vw,52px)] leading-none")}>
+          <span style={{ color: YOU_COLOUR }}>{show(c.id, c.before)}</span>
+          <span className="text-muted-foreground"> → </span>
+          <span style={{ color: GHOST_COLOUR }}>{show(c.id, c.after)}</span>
+        </span>
+        <span className="text-[16px]">{wordFor(c)}</span>
+      </span>
+    </li>
+  );
+}
+
+function Row({ c }: { c: Change }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 border-b py-3 text-[15px]">
+      <span className="flex flex-col">
+        <span>{metric(c.id).name}</span>
+        <span className="text-[13.5px] text-muted-foreground">{c.real ? wordFor(c) : "within their normal spread"}</span>
+      </span>
+      <span className={cn(mono.value, "shrink-0 text-right")}>
+        {show(c.id, c.before)} → {show(c.id, c.after)} <span className="text-muted-foreground">({showBy(c.id, c.by)})</span>
+      </span>
+    </div>
+  );
+}
+
+/** The two bodies at the hit, hips on top of each other and the same size, facing the same way. */
+function LinedUp({ before, after }: { before: Body; after: Body }) {
+  const bodies = ([["before", before], ["after", after]] as const).flatMap(([side, b]) => (b.shown ? [{ side, pts: lineUp(b.shown.points, b.aspect, b.shown.forward) }] : []));
+  if (!bodies.length) return null;
+  const all = bodies.flatMap((b) => b.pts.filter((_, i) => BONES.some(([x, y]) => x === i || y === i)));
+  const pad = 0.4;
+  const minX = Math.min(...all.map((p) => p.x)) - pad, maxX = Math.max(...all.map((p) => p.x)) + pad;
+  const minY = Math.min(...all.map((p) => p.y)) - pad, maxY = Math.max(...all.map((p) => p.y)) + pad;
+  return (
+    <figure className="flex flex-col gap-3">
+      <svg role="img" aria-label="The two swings at the hit, laid over each other: before in orange, after in cyan" viewBox={`${minX} ${-maxY} ${maxX - minX} ${maxY - minY}`} className="aspect-4/5 w-full border">
+        {bodies.map(({ side, pts }) =>
+          // A part the tracker couldn't see at the hit isn't drawn, rather than drawn where it guessed.
+          BONES.filter(([a, b]) => pts[a].v >= 0.3 && pts[b].v >= 0.3).map(([a, b]) => (
+            <line key={`${side}-${a}-${b}`} x1={pts[a].x} y1={-pts[a].y} x2={pts[b].x} y2={-pts[b].y} stroke={COLOUR[side]} strokeWidth={0.016} strokeLinecap="round" opacity={side === "before" ? 0.9 : 1} />
+          )),
+        )}
+      </svg>
+      <figcaption className="flex flex-wrap gap-x-5 gap-y-1 text-[13.5px] text-(--soft)">
+        <span><span style={{ color: YOU_COLOUR }}>—</span> before</span>
+        <span><span style={{ color: GHOST_COLOUR }}>—</span> after</span>
+        <span>At the hit, hips lined up, same size, facing right. Parts the tracker couldn&apos;t see aren&apos;t drawn.</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+function HowItWorks() {
+  return (
+    <details className="border-t">
+      <Disclosure>How this is measured</Disclosure>
+      <div className="flex max-w-[68ch] flex-col gap-3 pb-4 text-[15px] leading-relaxed text-(--soft)">
+        <p>Each hit is found by its sound. A body tracker made by Google runs on this phone and finds the joints in the pictures round each one. Nothing is uploaded.</p>
+        <p>A number is only read where both body parts it joins face across the camera, and it holds still either side of the hit. Each video&apos;s number is the middle of its swings, and a change is only called when it&apos;s bigger than their own swings vary and than the tracker gets wrong on the same swing.</p>
+        <p>One phone can&apos;t see {NEVER.join(", ")}, so none of those are here. The hitting elbow&apos;s bend was tried and left out: the same player&apos;s swings varied too much to trust it.</p>
+        <p>Early version: checked on one squash player&apos;s filmed forehands and a public set of tennis players&apos; swings, not yet against a lab. Treat it as a second pair of eyes, not the final word.</p>
+      </div>
+    </details>
+  );
+}

@@ -20,16 +20,19 @@ import { Players } from "./players";
 import { Record } from "./record-page";
 import { Reply } from "./reply";
 import { CardScreen, ResultLink } from "./result";
-import { EMPTY_STORE, TEST_BALLS, addCount, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, sameAim, stateOf, takeIn, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { EMPTY_STORE, TEST_BALLS, addCount, firstOf, retestOf, ballsFor, countOf, decode, dropPlan, dropTeam, encode, gained, isTeam, lastOf, membersOf, merge, needsYou, parseRoute, planOf, putPlan, putTeam, sameAim, stateOf, takeIn, teamsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { samplePlans } from "./sample";
 import { TeamScreen } from "./team";
 import { TeamForm } from "./team-form";
 import { dropStills, getStill, putStill } from "./stills";
+import { LOOSE, dropBodies } from "../swing/store";
 import { go, swap, useHash, useLink, useMine, useNow, usePlayers } from "./use-page";
 import { askWords, coachName, countMessage, planMessage, shotWords, sportOf, who } from "./words";
 
 // Only a player who films is sent the part that reads videos.
 const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: NotLoaded })));
+// The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
+const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
 
 /** The page has been replaced since this phone opened it, or the signal went. */
 function NotLoaded() {
@@ -88,6 +91,15 @@ export function CoachApp() {
     if (hash === null || route.to === "counts") return "code" in route && !opened ? <BadLink /> : null;
     if (route.to === "plan") return opened ? <Practice plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
+    if (route.to === "swing" && !route.id) {
+      return (
+        <Suspense>
+          <SwingCheck id={LOOSE} title="Compare two swings." back={{ href: "#", label: "Back" }}>
+            <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Open a video from before and one from after. Each hit is found by its sound and the body measured at the moment of the hit, on this phone.</p>
+          </SwingCheck>
+        </Suspense>
+      );
+    }
     if (route.to === "result") return opened ? <ResultLink plan={opened} /> : <BadLink />;
     if (route.to === "join") {
       const join = (p: Plan) => {
@@ -138,6 +150,23 @@ export function CoachApp() {
       );
     }
     if (plan && route.to === "card") return <CardScreen key={plan.id} plan={plan} pick={route.pick} />;
+    if (plan && route.to === "swing") {
+      const first = firstOf(plan), last = retestOf(plan);
+      return (
+        <Suspense>
+          <SwingCheck
+            key={plan.id}
+            id={plan.id}
+            hand={plan.hand}
+            title={`${who(plan)}'s swing.`}
+            back={{ href: `#/p/${plan.id}`, label: who(plan) }}
+            counts={first && last ? { before: `${first.hit}/${first.of}`, after: `${last.hit}/${last.of}` } : null}
+          >
+            <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">Their video from before the fix, and one since. Each hit is found by its sound and the body measured at the moment of the hit, on this phone.</p>
+          </SwingCheck>
+        </Suspense>
+      );
+    }
     if (plan && route.to === "reply") return <Reply key={plan.id} plan={plan} onPlan={(p) => setStore(putPlan(store, p))} />;
     if (plan && route.to === "count") return <CoachCount key={hash} plan={plan} kind={route.kind} other={route.other} store={store} onStore={setStore} />;
     if (plan) {
@@ -150,6 +179,7 @@ export function CoachApp() {
           onDrop={() => {
             setStore(dropPlan(store, plan.id));
             void dropStills([plan.id]);
+            void dropBodies([plan.id]);
             go(plan.team ? `/team/${plan.team.id}` : "/players");
           }}
         />
