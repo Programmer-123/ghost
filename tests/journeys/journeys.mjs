@@ -410,7 +410,7 @@ export const JOURNEYS = {
   async pages({ phone, base }) {
     const [p, tiny] = await Promise.all([phone("visitor"), phone("small phone", { small: true })]);
     for (const v of [p, tiny]) {
-      for (const to of ["", "#/new", "#/new-team", "#/film", "#/filming", "#/swing", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
+      for (const to of ["", "#/new", "#/new-team", "#/film", "#/filming", "#/swing", "#/shots", "#/players", "#/record", "#/no-such-page"]) await v.open(to);
     }
     // The made-up player always says so.
     await p.open("");

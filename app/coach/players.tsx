@@ -168,6 +168,9 @@ export function Players({ store, now, onStore, onClearSamples }: { store: Store;
         <RowLink href="#/swing">
           <span className="text-[17px]">Compare two swings</span>
         </RowLink>
+        <RowLink href="#/shots">
+          <span className="text-[17px]">Find the backhands in a practice video</span>
+        </RowLink>
         <AddLink className="-mt-4" />
         {made && (
           <div className="flex flex-col items-start gap-3">

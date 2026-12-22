@@ -49,6 +49,7 @@ import { VERDICT_WORDS, askWords, capital, coachName, outcome, planMessage, shot
 const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: NotLoaded })));
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
+const ShotsApp = lazy(() => import("../shots/shots-app").then((m) => ({ default: m.ShotsApp })).catch(() => ({ default: NotLoaded })));
 
 const Filming = lazy(() => import("../filming/filming").then((m) => ({ default: m.Filming })).catch(() => ({ default: NotLoaded })));
 const ReportScreen = lazy(() => import("./report-page").then((m) => ({ default: m.ReportScreen })).catch(() => ({ default: NotLoaded })));
@@ -168,6 +169,7 @@ export function CoachApp({ at }: { /** The page this address is for. The static 
       };
       return <MyShot onStart={start} />;
     }
+    if (route.to === "shots") return <Suspense><ShotsApp back={loose} /></Suspense>;
     if (route.to === "filming") return <Suspense><Filming key={route.about} about={route.about} onLeave={() => (window.history.length > 1 ? window.history.back() : go(loose.href))} /></Suspense>;
     if (route.to === "swing" && !route.id) {
       return (

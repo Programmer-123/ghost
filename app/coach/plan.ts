@@ -353,6 +353,8 @@ export type Route =
   | { to: "app"; icon?: string }
   /** A player setting their own shot and target, with no coach. */
   | { to: "my-shot" }
+  /** A whole practice video sorted into forehands and backhands. */
+  | { to: "shots" }
   /** Where the phone goes for a sport and shot. `about` is app/filming/spots.ts's. */
   | { to: "filming"; about: string }
   /** Setting a team up, or changing the one with this `id`. */
@@ -391,6 +393,7 @@ export function parseRoute(hash: string): Route {
   if (a === "film") return { to: "film" };
   if (a === "app") return { to: "app" };
   if (a === "my-shot") return { to: "my-shot" };
+  if (a === "shots") return { to: "shots" };
   if (a === "filming") return { to: "filming", about: [b, c, d, e].join("/") };
   if (a === "gone") return { to: "gone" };
   if (a === "swing") return { to: "swing" };
