@@ -34,6 +34,9 @@ const FilmApp = lazy(() => import("../film/film-app").catch(() => ({ default: No
 // The body check brings the body tracker's code with it, so it too is only fetched when it's opened.
 const SwingCheck = lazy(() => import("../swing/swing-check").then((m) => ({ default: m.SwingCheck })).catch(() => ({ default: NotLoaded })));
 
+// So does checking that a video can be read.
+const Filming = lazy(() => import("../filming/filming").then((m) => ({ default: m.Filming })).catch(() => ({ default: NotLoaded })));
+
 /** The page has been replaced since this phone opened it, or the signal went. */
 function NotLoaded() {
   return (
@@ -91,6 +94,7 @@ export function CoachApp() {
     if (hash === null || route.to === "counts") return "code" in route && !opened ? <BadLink /> : null;
     if (route.to === "plan") return opened ? <Practice plan={opened} mine={mine} onMine={setMine} now={now} /> : <BadLink />;
     if (route.to === "film") return <Suspense><FilmApp onLeave={() => go("")} /></Suspense>;
+    if (route.to === "filming") return <Suspense><Filming key={route.about} about={route.about} onLeave={() => (window.history.length > 1 ? window.history.back() : go(""))} /></Suspense>;
     if (route.to === "swing" && !route.id) {
       return (
         <Suspense>

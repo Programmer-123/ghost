@@ -1,5 +1,40 @@
 # Filming a swing so it can be read
 
+- `#/filming` (or `#/filming/squash/right/backhand`): where the phone goes for that sport, hand and shot, and **Check a video**, which reads a clip on the phone and gives one reason and one fix.
+- The player's page (`app/coach/player-link.tsx`) shows the spot for their own shot and links to the check.
+
+| File | What it does |
+|---|---|
+| `spots.ts` | One spot for each sport, hand and shot. One, not a choice: the second video has to be filmed from the same place. |
+| `where.tsx` | The court from above, and a frame with a head line and a feet line. No drawn player. |
+| `check.ts` | What can be wrong with a clip, worst first, each with its reason and fix. Only the first one is ever shown. |
+| `clip-check.tsx`, `light.ts` | Reads the clip with the body check's own reader (`app/swing/tracker.ts`), and how bright it is. |
+| `level.ts` | Whether the phone was tipped between two videos. |
+
+## What was tested, and what each rule comes from (`check.ts`)
+
+aryan's side-on squash forehands (clip 5382, 15 hits, 640x360 at 60 a second) and three other clips were spoiled one way at a time and read again with the same tracker.
+
+| Spoiled by | What happened | Rule |
+|---|---|---|
+| Standing further away | Head to feet at 0.17 of the picture's longer side: at most 1 picture in 100 lost. At 0.14 to 0.15, 15 to 35 lost. At 0.10 to 0.13, 54 to 91. Smaller, nobody found. | Under 0.17 with pictures lost: go nearer. Asked for: about half the height of a sideways picture. |
+| Somebody else in the picture | The tracker follows the nearer one. A front knee of 40° read as 10° and as 7°, called as real changes. | Somebody else seen in 1 swing in 5, or the hips jumping across the picture in 1 in 3: film again. |
+| Feet out of the picture | Knee not read. Lean within 3°. Nothing made up. | Say the knee is lost, keep the rest. |
+| Head out | Fewer readings of everything. | Say so, keep the rest. |
+| Filmed from behind | Lean can't be read. | Say so, and where to stand it. |
+| Phone tipped | Lean wrong by the same number of degrees. | `level.ts`, and "Stand it up straight". |
+| Dim to 6% of the light | 3 pictures in 100 lost, no false change. | None. |
+| Dim to 3% | 43 in 100 lost. | Average brightness under 40 of 255, with pictures lost: more light. |
+| Blur, a slow shutter, haze, a hand-held phone | No false change until the picture was far more blurred than a real one. | None. |
+| Next court's noise, a quiet or muffled recording | Same hits found. | None. |
+| Slow motion | Hits not found, or the hand far too slow (every real clip passed 4.6 shoulder-to-hip lengths a second). | Under 2.5: film at normal speed. |
+
+The rules were then run on 22 copies of clip 5382 with light, blur, haze or shake that did no harm, and on seven clips nobody had spoiled. The only complaint was "filmed from behind", on the five that were.
+
+**Known misses:** somebody standing half behind the player is often not seen as a second person. A clip can also pass and still have a number that can't be read; the page then says which one and why.
+
+**Not tested:** any player but aryan, tennis, golf, a real iPhone, a low phone tilted up at the player (worked out, not filmed: it bends the lean by a few degrees near the picture's edges, so the frame shows the player in the middle), and whether people follow the picture.
+
 ## Was the phone tipped between two videos? (`level.ts`)
 
 A lean is measured against the picture's own upright. Lean the phone over and the lean moves by the same amount. On aryan's side-on forehands (clip 5382, 15 hits), tipping the picture gave this:

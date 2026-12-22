@@ -5,9 +5,10 @@
 // hand-held phone, noise from the next court) are left alone. README, "What was tested".
 //
 // It never promises that better filming makes every number readable: one phone can't see everything from one place.
-// No React and no browser calls, so filming.test.ts can run it.
+// No React and no browser calls, so check.test.ts can run it.
 
-import { LM, forwardOf, median, nearest, torsoOf, type Hand, type Pose, type Spot } from "../swing/measure";
+import { TO_CALL } from "../swing/compare";
+import { LM, around, forwardOf, median, nearest, torsoOf, type Hand, type Pose, type Spot } from "../swing/measure";
 
 /** What was looked at in a clip. */
 export type Seen = {
@@ -15,7 +16,7 @@ export type Seen = {
   poses: readonly Pose[];
   /** Times of pictures that were looked at and had nobody in them, ms. */
   lost: readonly number[];
-  /** Moments of the hits that were read, ms. Empty when none were heard. */
+  /** Moments of the hits that were read, ms. A clip with none never gets this far (app/swing/trouble.ts says why). */
   hits: readonly number[];
   /** The picture's width over its height. */
   aspect: number;
@@ -32,9 +33,9 @@ export type Facts = {
   found: number;
   /** Head to feet as a share of the picture's longer side, which is what the body tracker goes by. */
   size: number | null;
-  wide: boolean;
-  /** Share of the swings with somebody else in the picture, or where the body jumped from one person to another. */
+  /** Shares of the swings with somebody else in the picture, and where the body jumped across it. */
   crowd: number;
+  jumped: number;
   /** Shares of the swings with a foot, the head or the hitting hand outside the picture at the hit. */
   feetOut: number;
   headOut: number;
@@ -46,37 +47,45 @@ export type Facts = {
   light: number | null;
 };
 
-/** Under this share of the longer side the tracker loses the player on every clip tried; just over it, on some. */
-export const TOO_SMALL = 0.14, SMALL = 0.17;
+/** Under this share of the picture's longer side the tracker starts to lose the player. */
+export const SMALL = 0.17;
 /** What to aim for: big enough, with room for the swing. About half the height of a video filmed sideways. */
 export const GOOD_SIZE = 0.3;
-/** The slowest real swing measured passed 4.7 lengths a second. Video slowed four times or more doesn't get near it. */
+/** Share of the pictures a body has to be found in before losing some is no longer put down to a blurred moment. */
+const MOST = 0.9;
+/** The slowest clip tried moved at 4.6. Played four times slower, none gets near this. */
 export const SLOWEST_PACE = 2.5;
 /** The hips moved at most 0.025 of the picture between two pictures of a real swing. */
 export const JUMP = 0.08;
-/** Average brightness under which pictures lost the player. */
-export const DARK = 30;
-/** Swings needed in a video before a change is ever called. */
-export const FEWEST = 3;
+/** Average brightness where the tracker began to lose the player: 46 lost 3 pictures in 100, 34 lost 43. */
+export const DARK = 40;
+/** Shares of the swings with somebody else in the picture, and with a jump, that hold back a whole clip. The tracker finds
+ *  a second person in only some of the pictures they are in, and found nobody in clips of one player, so the first is low. */
+const CROWDED = 0.2, JUMPY = 1 / 3;
 const HALF = 0.5;
 
 const hips = (p: Pose) => ({ x: (p.p[LM.lHip].x + p.p[LM.rHip].x) / 2, y: (p.p[LM.lHip].y + p.p[LM.rHip].y) / 2 });
 const outside = (s: Spot) => s.y > 0.995 || s.y < 0.005 || s.x > 0.995 || s.x < 0.005;
+/** Ankles, heels and toes. */
 const FEET = [LM.lAnkle, LM.rAnkle, 29, 30, 31, 32] as const;
 
 export function factsOf(seen: Seen, hand: Hand): Facts {
-  const { poses, hits, aspect } = seen, looked = poses.length + seen.lost.length;
+  const { hits, aspect } = seen, looked = seen.poses.length + seen.lost.length;
   const wrist = hand === "right" ? LM.rWrist : LM.lWrist;
   const flat = (p: Pose) => p.p.map((s) => ({ x: s.x * aspect, y: -s.y }));
-  const at = hits.map((t) => ({ t, i: nearest(poses, t) })).filter(({ t, i }) => i >= 0 && Math.abs(poses[i].t - t) <= 80).map(({ i }) => i);
-  const share = (test: (p: Pose) => boolean) => (at.length ? at.filter((i) => test(poses[i])).length / at.length : 0);
-  const around = hits.map((h) => poses.filter((p) => p.t >= h - 1000 && p.t <= h + 110));
+  // Each swing's own pictures, and its picture at the hit when there is one.
+  const swings = hits.map((t) => around(seen.poses, t, hits));
+  const at = swings.flatMap((ps, k) => {
+    const i = nearest(ps, hits[k]);
+    return i >= 0 && Math.abs(ps[i].t - hits[k]) <= 80 ? [{ ps, i, p: ps[i] }] : [];
+  });
+  const share = (test: (p: Pose) => boolean) => (at.length ? at.filter(({ p }) => test(p)).length / at.length : 0);
 
   // Nose to the lower foot is about nine tenths of somebody standing. A foot outside the picture still has a guess.
-  const tall = at.map((i) => (Math.max(...FEET.map((f) => poses[i].p[f].y)) - poses[i].p[LM.nose].y) / 0.92 / Math.max(1, aspect));
-  const views = at.map((i): View => (forwardOf(poses, i, wrist, aspect, torsoOf(flat(poses[i]))) ? "side" : poses[i].p[LM.lShoulder].x < poses[i].p[LM.rShoulder].x ? "behind" : "front"));
+  const tall = at.map(({ p }) => (Math.max(...FEET.map((f) => p.p[f].y)) - p.p[LM.nose].y) / 0.92 / Math.max(1, aspect));
+  const views = at.map(({ ps, i, p }): View => (forwardOf(ps, i, wrist, aspect, torsoOf(flat(p))) ? "side" : p.p[LM.lShoulder].x < p.p[LM.rShoulder].x ? "behind" : "front"));
   const count = (v: View) => views.filter((x) => x === v).length;
-  const paces = around.flatMap((ps) => {
+  const paces = swings.flatMap((ps) => {
     let best = 0;
     for (let i = 0; i + 2 < ps.length; i += 1) {
       const a = ps[i], b = ps[i + 2], torso = torsoOf(flat(ps[i + 1]));
@@ -85,20 +94,18 @@ export function factsOf(seen: Seen, hand: Hand): Facts {
     }
     return best ? [best] : [];
   });
-  const crowded = around.filter((ps, k) => {
-    if (seen.others?.some((t) => t >= hits[k] - 1000 && t <= hits[k] + 110)) return true;
-    return ps.some((p, i) => {
-      if (!i || p.t - ps[i - 1].t > 150) return false;
-      const a = hips(ps[i - 1]), b = hips(p);
-      return Math.hypot(b.x - a.x, b.y - a.y) > JUMP;
-    });
-  });
+  const crowded = hits.filter((h) => seen.others?.some((t) => t >= h - 1050 && t <= h + 125));
+  const jumped = swings.filter((ps) => ps.some((p, i) => {
+    if (!i || p.t - ps[i - 1].t > 150) return false;
+    const a = hips(ps[i - 1]), b = hips(p);
+    return Math.hypot(b.x - a.x, b.y - a.y) > JUMP;
+  }));
   return {
     hits: hits.length,
-    found: looked ? poses.length / looked : 0,
+    found: looked ? seen.poses.length / looked : 0,
     size: tall.length ? median(tall) : null,
-    wide: aspect >= 1,
     crowd: hits.length ? crowded.length / hits.length : 0,
+    jumped: hits.length ? jumped.length / hits.length : 0,
     feetOut: share((p) => outside(p.p[LM.lAnkle]) || outside(p.p[LM.rAnkle])),
     headOut: share((p) => outside(p.p[LM.nose])),
     handOut: share((p) => outside(p.p[wrist])),
@@ -108,22 +115,24 @@ export function factsOf(seen: Seen, hand: Hand): Facts {
   };
 }
 
-/** What can be wrong, worst first. `stops`: nothing in the clip should be believed. Otherwise some of it still can be. */
-export const FAULTS = ["no-hits", "dark", "far", "nobody", "crowd", "slow", "head", "feet", "hand", "not-side", "few"] as const;
+/** What can be wrong, worst first. */
+export const FAULTS = ["dark", "far", "nobody", "crowd", "jumped", "slow", "head", "feet", "hand", "not-side", "few"] as const;
 export type FaultId = (typeof FAULTS)[number];
+/** Nothing in a clip with one of these should be believed. With any other, some of it still can be. */
+const STOPS: ReadonlySet<FaultId> = new Set(["dark", "far", "nobody", "crowd", "jumped", "slow"]);
 
 const WRONG: Record<FaultId, (f: Facts) => boolean> = {
-  "no-hits": (f) => !f.hits,
-  dark: (f) => f.found < 0.9 && f.light !== null && f.light < DARK,
-  far: (f) => f.size !== null && (f.size < TOO_SMALL || (f.size < SMALL && f.found < 0.9)),
+  dark: (f) => f.found < MOST && f.light !== null && f.light < DARK,
+  far: (f) => f.found < MOST && f.size !== null && f.size < SMALL,
   nobody: (f) => f.found < HALF,
-  crowd: (f) => f.crowd >= 1 / 3,
+  crowd: (f) => f.crowd >= CROWDED,
+  jumped: (f) => f.jumped >= JUMPY,
   slow: (f) => f.pace !== null && f.pace < SLOWEST_PACE,
   head: (f) => f.headOut >= HALF,
   feet: (f) => f.feetOut >= HALF,
   hand: (f) => f.handOut >= HALF,
   "not-side": (f) => f.view !== null && f.view !== "side",
-  few: (f) => f.hits < FEWEST,
+  few: (f) => f.hits < TO_CALL,
 };
 /** The first thing wrong, or null. */
 export const faultOf = (f: Facts): FaultId | null => FAULTS.find((id) => WRONG[id](f)) ?? null;
@@ -138,27 +147,23 @@ export type Verdict = {
   fix: string;
 };
 
-const nearer = (size: number) => {
-  const r = size / GOOD_SIZE;
-  return r < 0.42 ? "less than half as far away" : r < 0.6 ? "about half as far away" : "about two thirds as far away";
-};
+const nearer = (size: number) => (size / GOOD_SIZE < 0.42 ? "less than half as far away" : size / GOOD_SIZE < 0.6 ? "about half as far away" : "a few steps nearer");
 const SAID: Record<FaultId, (f: Facts, side: string) => [reason: string, fix: string]> = {
-  "no-hits": () => ["No hits could be heard in this video.", "Film real balls being hit, with the sound on and at normal speed, not slow motion."],
-  dark: () => ["It's too dark to follow the body.", "Put the lights on, or film where it's brighter."],
-  far: (f) => ["The player is too small in the picture.", `Put the phone ${nearer(f.size ?? 0)}, and use 1x, not 0.5x.`],
-  nobody: () => ["The body couldn't be found in most of this video.", "Put the phone nearer, so the player fills about half the height of the picture, head to feet."],
-  crowd: () => ["Somebody else is in the picture, so it can't be sure who it's measuring.", "Film it again with only the player in the picture."],
-  slow: () => ["This video looks slowed down, so its timing isn't real.", "Film at normal speed. On an iPhone that's Video, not Slo-mo."],
-  head: () => ["The head is out of the picture at the hit.", "Tilt the phone up a little, or move it back a step."],
-  feet: () => ["The feet are out of the picture at the hit, so the knee can't be read.", "Tilt the phone down or move it back, until you can see floor below the feet."],
-  hand: () => ["The hitting hand is out of the picture at the hit.", "Point the phone so the player is in the middle, with room on both sides."],
-  "not-side": (f, side) => [`This was filmed from ${f.view === "front" ? "in front" : "behind"}, so the lean can't be read.`, side],
-  few: (f) => [`Only ${f.hits === 1 ? "one hit was" : `${f.hits} hits were`} heard. It takes at least ${FEWEST} swings in each video to call a change.`, "Film about ten swings."],
+  dark: () => ["It's too dark to follow the body.", "Put the lights on, or film somewhere brighter."],
+  far: (f) => ["You're too small in the picture.", `Put the phone ${nearer(f.size ?? 0)}, on 1x and not 0.5x.`],
+  nobody: () => ["Your body couldn't be found in most of it.", "Put the phone nearer, until you fill about half the height of the picture."],
+  crowd: () => ["Somebody else is in the picture, so it can't be sure who it's measuring.", "Film it again with only you in the picture."],
+  jumped: () => ["It kept jumping between you and something else in the picture.", "Film it again with only you in the picture, and wipe the lens first."],
+  slow: () => ["It looks slowed down, so the timing isn't real.", "Film at normal speed. On an iPhone that's Video, not Slo-mo."],
+  head: () => ["Your head is out of the picture at the hit.", "Tip the phone back a little, or move it back a step."],
+  feet: () => ["Your feet are out of the picture at the hit, so your front knee can't be read.", "Move the phone back until there's floor showing below your feet."],
+  hand: () => ["Your hitting hand is out of the picture at the hit.", "Point the phone so you're in the middle, with room either side."],
+  "not-side": (f, side) => [`It was filmed from ${f.view === "front" ? "in front" : "behind"}, so your lean can't be read.`, side],
+  few: (f) => [`Only ${f.hits === 1 ? "one hit was" : `${f.hits} hits were`} heard, and a change needs at least ${TO_CALL} swings in each video.`, "Film about ten swings."],
 };
-const STOPS: ReadonlySet<FaultId> = new Set(["no-hits", "dark", "far", "nobody", "crowd", "slow"]);
 
-/** Given in the words for this sport and shot (spots.ts) when they're known. */
-export const SIDE_ON = "Film side on, level with the player.";
+/** The fix for a clip not filmed side on. spots.ts has better words where the sport and shot are known. */
+export const SIDE_ON = "Put the phone side on, level with you.";
 export function verdictOf(f: Facts, side = SIDE_ON): Verdict {
   const fault = faultOf(f);
   if (!fault) return { fault, stops: false, reason: "This video can be read.", fix: "" };
