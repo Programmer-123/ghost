@@ -12,12 +12,13 @@ import { cn } from "@/lib/utils";
 import { pageHref } from "../front/pages";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";
+import { FirstDetails, Line } from "./by";
 import { drawResult, fileOf, sendFile } from "./picture";
 import { between as practiceBetween, encode, nameless, otherOf, retestsOf, type Plan, type Side } from "./plan";
 import { FindFrame, StillView, urlOf } from "./stage";
 import { dropStill, isLatest, putStill, type Still } from "./stills";
 import { go, useLink } from "./use-page";
-import { usePicture, useStill } from "./use-stills";
+import { usePhoto, usePicture, useStill } from "./use-stills";
 import { VERDICT_WORDS, capital, outcome, resultMessage, retestName, shotWords, targetWords } from "./words";
 
 /** How long the longest word is: a name like Bartholomew has to fit a phone in one piece. */
@@ -32,7 +33,12 @@ function Card({ plan }: { plan: Plan }) {
   return (
     <article className="ghost-hud relative flex flex-col gap-8 p-6 sm:p-10">
       <header className="flex flex-col gap-2.5">
-        {plan.coach && <Label>{plan.player ? `From ${plan.coach}` : `Coached by ${plan.coach}`}</Label>}
+        {(plan.coach || plan.by?.line) && (
+          <div className="flex flex-col gap-1.5">
+            {plan.coach && <Label>{plan.player ? `From ${plan.coach}` : `Coached by ${plan.coach}`}</Label>}
+            <Line plan={plan} />
+          </div>
+        )}
         <h1 className={cn(DISPLAY, "text-balance wrap-anywhere", longest(plan.player) < 10 && plan.player ? "text-[clamp(48px,14vw,84px)]" : "text-[clamp(36px,10.5vw,64px)]", "leading-[0.98]")}>{plan.player || capital(shotWords(plan))}</h1>
         {plan.player && <p className="text-[16px] text-(--soft)">{capital(shotWords(plan))}</p>}
       </header>
@@ -71,9 +77,11 @@ export function CardScreen({ plan, pick, onPlan }: { plan: Plan; /** Choosing on
   // The second check is a new swing as well as a new number, so the first re-test's picture steps aside.
   const after = kept && !isLatest(kept, retests) ? null : kept;
   const link = useLink();
-  const shown = useMemo(() => (named ? plan : nameless(plan)), [plan, named]);
+  // A result can be posted anywhere, so the coach's number and booking page stay off it.
+  const shown = useMemo(() => ({ ...(named ? plan : nameless(plan)), by: plan.by?.line ? { line: plan.by.line } : undefined }), [plan, named]);
+  const photo = usePhoto(Boolean(plan.by));
   const swings = useMemo(() => (before && after ? { before, after } : null), [before, after]);
-  const make = useCallback(async () => fileOf(await drawResult(shown, swings), `${BRAND_FILE}-result`, Boolean(swings)), [shown, swings]);
+  const make = useCallback(async () => (photo === undefined ? null : fileOf(await drawResult(shown, swings, photo), `${BRAND_FILE}-result`, Boolean(swings || photo))), [shown, swings, photo]);
   const file = usePicture(make);
   const here = `/p/${plan.id}/result`;
   const sides = { before: { still: before, set: setBefore, name: "First count" }, after: { still: after, set: setAfter, name: retestName(plan, retests.length - 1) } };
@@ -151,6 +159,7 @@ export function CardScreen({ plan, pick, onPlan }: { plan: Plan; /** Choosing on
             // eslint-disable-next-line @next/next/no-img-element -- drawn on this phone, which no server can resize
             <img src={urlOf(file)} alt="The picture you'll send: the first count beside the re-test" className="w-full max-w-[360px] border" />
           )}
+          <FirstDetails plan={plan} photo={photo} from="result" />
           <Button type="button" onClick={() => file && sendFile(file)} disabled={!file} className="h-14 max-sm:w-full sm:self-start sm:px-7!">
             <Send aria-hidden /> Send the picture
           </Button>

@@ -6,6 +6,7 @@
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Big, ByHand, DISPLAY, Label, LinkButton, MadeUp } from "./bits";
+import { Line, Reach } from "./by";
 import { TEST_BALLS, encode, lastOf, teamFrom, type Plan } from "./plan";
 import { countedAt, countedHow } from "./practice-words";
 import { KIND_WORDS, capital, coachName, day, shotWords, targetWords, who } from "./words";
@@ -19,7 +20,10 @@ export function CountLink({ plan, own, removed = false, onAdd }: { plan: Plan; /
     <div className="mx-auto grid w-full max-w-[1240px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-(--ghost-gutter) pt-6 pb-12 lg:grid-cols-2 lg:gap-x-20">
       <div className="flex min-w-0 flex-col gap-7">
         <div className="flex flex-col gap-4">
-          <Label>{plan.team ? `${plan.team.name}, for ${coach}` : `For ${coach}`}</Label>
+          <div className="flex flex-col gap-1.5">
+            <Label>{plan.team ? `${plan.team.name}, for ${coach}` : `For ${coach}`}</Label>
+            <Line plan={plan} />
+          </div>
           <h1 className={cn(DISPLAY, "text-[clamp(44px,12.4vw,76px)] leading-[0.98] text-balance wrap-anywhere")}>{last ? `${who(plan)}'s count.` : `${who(plan)} hasn't counted yet.`}</h1>
           <p className="text-[16px] leading-relaxed text-pretty text-(--soft)">
             {last ? countedAt(plan, last) : `${capital(shotWords(plan))}. ${targetWords(plan)}.`}
@@ -50,6 +54,7 @@ export function CountLink({ plan, own, removed = false, onAdd }: { plan: Plan; /
             <LinkButton href={`#plan=${encode({ ...own, counts: [] })}`} className="h-14 sm:max-w-sm">
               Open your page
             </LinkButton>
+            <Reach plan={own.by ? own : plan} />
           </section>
         ) : (
           team && !removed && (

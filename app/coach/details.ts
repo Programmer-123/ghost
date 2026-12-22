@@ -61,7 +61,7 @@ export function typedBook(said: string): Typed {
   if (!at) return { value: "", trouble: "" };
   if (/^http:/i.test(at)) return { value: "", trouble: "That page isn't secure. Use an address that starts with https." };
   const value = bookFrom(/^[a-z][a-z\d+.-]*:/i.test(at) ? at : `${HTTPS}${at}`);
-  return { value, trouble: value ? "" : at.length > MOST_ADDRESS ? "That address is too long. Look for a shorter one to share." : "That isn't a web page's address. It looks like calendly.com/your-name." };
+  return { value, trouble: value ? "" : at.length > MOST_ADDRESS ? "That address is too long. Look for a shorter one to share." : "That isn't a web page's address. It looks like yourclub.co.uk/lessons." };
 }
 
 /** Whose page it is, for beside the button. The end of a host says who runs it, so a long one loses its start. */

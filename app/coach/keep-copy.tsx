@@ -8,10 +8,10 @@ import { ArrowDown, Download, Upload } from "lucide-react";
 import { Button } from "@/components/ghost/controls";
 import { getBody, putBody, type Side } from "../swing/store";
 import { BRAND_FILE } from "./brand";
-import { bring, copyDue, readCopy, writeCopy, type Owned, type OwnedBody } from "./copy";
+import { bring, copyDue, readCopy, sameOwner, writeCopy, type Owned, type OwnedBody } from "./copy";
 import { sendFile } from "./picture";
 import type { Store } from "./plan";
-import { SLOTS, getStill, putStill } from "./stills";
+import { SLOTS, getPhoto, getStill, putPhoto, putStill } from "./stills";
 import { go } from "./use-page";
 import { day } from "./words";
 
@@ -38,7 +38,7 @@ async function makeCopy(store: Store): Promise<File> {
     }
   }
   // Plain text, because that is a kind of file every phone will share.
-  return new File([await writeCopy(store, kept, checks)], `${BRAND_FILE}-players-${day(Date.now()).toLowerCase().replace(/\W+/g, "-")}.txt`, { type: "text/plain" });
+  return new File([await writeCopy(store, kept, checks, await getPhoto())], `${BRAND_FILE}-players-${day(Date.now()).toLowerCase().replace(/\W+/g, "-")}.txt`, { type: "text/plain" });
 }
 
 /** Opens a copy, and adds what is in it to this browser. */
@@ -53,6 +53,7 @@ export function BringBack({ store, onStore }: Props) {
     if (!some) return;
     for (const { id, slot, still } of copy.stills) if (!(await getStill(id, slot))) await putStill(id, slot, still);
     for (const { id, side, kept } of copy.bodies) if (!(await getBody(id, side))) await putBody(id, side, kept);
+    if (copy.photo && sameOwner(store, copy.store) && !(await getPhoto())) await putPhoto(copy.photo);
     // In an empty browser the file is the whole of it, so it counts as the last copy.
     const empty = store.plans.every((p) => p.sample) && !store.teams?.length;
     onStore({ ...bring(store, copy.store), ...(empty ? { copied: Date.now() } : {}) });
@@ -112,7 +113,7 @@ export function KeepCopy({ store, onStore }: Props) {
       <div className="flex flex-col gap-2">
         <h2 className="text-[21px] leading-tight">Keep a copy</h2>
         <p className="max-w-[44em] text-[15px] leading-relaxed text-pretty text-(--soft)">
-          Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven&apos;t tapped for a week. Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts, swing pictures and body checks, never a video.
+          Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven&apos;t tapped for a week. Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts, swing pictures and body checks, and your own details and photo, never a video.
         </p>
       </div>
       <div className="flex flex-col gap-2.5 sm:flex-row">

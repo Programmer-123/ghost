@@ -170,10 +170,12 @@ export function merge(mine: Plan, theirs: Plan): Plan {
 }
 
 /** A player's own copy when a newer link is opened: the coach's latest words, with this phone's counts, less any the
- *  coach has taken out. The step the coach set last stays, so going back to an older link doesn't undo it. */
+ *  coach has taken out. The step the coach set last stays, so going back to an older link doesn't undo it, and a link
+ *  from before the coach gave their details doesn't lose them. */
 export function refresh(kept: Plan, link: Plan): Plan {
   const older = kept.practice && link.practice && kept.practice.at > link.practice.at;
-  const next = { ...link, ...(older ? { practice: kept.practice } : {}), counts: without(merge(kept, link).counts, link.out) };
+  const from = kept.by && !link.by ? { coach: kept.coach, by: kept.by } : {};
+  const next = { ...link, ...from, ...(older ? { practice: kept.practice } : {}), counts: without(merge(kept, link).counts, link.out) };
   return withOut(next, [...(kept.out ?? []), ...(link.out ?? [])]);
 }
 
@@ -347,6 +349,8 @@ export type Route =
   /** A page for someone new (app/front), whoever is on this phone. */
   | { to: "page"; page: PageId }
   | { to: "players" }
+  /** What the coach says about themselves; `back` = the screen they were sending something from. */
+  | { to: "details"; back?: string }
   /** Every re-test added up. */
   | { to: "record" }
   /** Counting a practice from video, with no coach. */
@@ -381,6 +385,7 @@ export function parseRoute(hash: string): Route {
   if (a === "about") return { to: "page", page: "front" };
   if (a === "coach" || a === "play" || (a === "team" && !b)) return { to: "page", page: a };
   if (a === "players") return { to: "players" };
+  if (a === "details") return { to: "details", ...(b && (c === "report" || c === "result") ? { back: `/p/${b}/${c}` } : {}) };
   if (a === "record") return { to: "record" };
   if (a === "film") return { to: "film" };
   if (a === "gone") return { to: "gone" };
@@ -463,11 +468,13 @@ export const keepsFor = (s: Store, p: Plan) =>
 export const movedTo = (plans: readonly Plan[], p: Plan): Plan | undefined =>
   p.team && newestFirst(plans.filter((o) => o.team?.id === p.team!.id && o.made > p.made && sameName(o.player, p.player) && !sameAim(o.aim, p.aim))).at(-1);
 
+/** One this phone hasn't seen, sent before its coach changed their name: it has the name they go by now. */
+export const underName = (s: Store, p: Plan): Plan => (s.coach && !planOf(s, p.id) && goesBy(s, p.coach) ? { ...p, coach: s.coach } : p);
+
 /** A player's plan with what has just come in. Once somebody has started on their team's new shot, nothing more is due
  *  on the one before it. A second shot their coach gave them alone ends nothing. */
 export function takeIn(s: Store, from: Plan): Store {
-  // One this phone hasn't seen, sent before its coach changed their name.
-  const p = s.coach && !planOf(s, from.id) && goesBy(s, from.coach) ? { ...from, coach: s.coach } : from;
+  const p = underName(s, from);
   const set = s.teams?.find((t) => t.id === p.team?.id);
   const next = putPlan(s, set ? asTeam(p, set) : p);
   const team = p.team && teamsOf(s).find((t) => t.id === p.team!.id);
@@ -703,6 +710,8 @@ export function unsigned(s: Store): Store {
   return { ...s, plans: s.plans.map(bare), ...(s.teams ? { teams: s.teams.map(bare) } : {}) };
 }
 
+/** What the coach is called. A phone that got its players from their links has only the name on them to go by. */
+export const yourName = (s: Store): string => s.coach || [...s.plans.filter((p) => !p.sample), ...(s.teams ?? [])].find((p) => p.coach)?.coach || "";
 /** Players here in a name this coach has never used, and the names they have. */
 export function inOtherNames(s: Store): { players: number; names: string[] } {
   const others = s.plans.filter((p) => !isYours(s, p));
@@ -710,7 +719,7 @@ export function inOtherNames(s: Store): { players: number; names: string[] } {
 }
 
 /** Another name for the coach, with the ones before it remembered. */
-function called(s: Store, name: string, also: readonly string[] = []): Store {
+export function called(s: Store, name: string, also: readonly string[] = []): Store {
   const names = [...(s.was ?? []), s.coach, ...also];
   const was = names.filter((n, i) => n && !sameName(n, name) && names.findIndex((o) => sameName(o, n)) === i).slice(-LIMITS.was);
   const next: Store = { ...s, coach: name, was };

@@ -18,7 +18,7 @@ import { EXAMPLE_SWING } from "./sample";
 import { DrawOn, FIT, FindFrame, urlOf, type Clip } from "./stage";
 import { dropStill, getStill, isLatest, putStill, type Still } from "./stills";
 import { useLink } from "./use-page";
-import { useKeptAs, usePicture, useStill } from "./use-stills";
+import { useKeptAs, usePhoto, usePicture, useStill } from "./use-stills";
 import { planMessage, who } from "./words";
 
 /**
@@ -148,7 +148,8 @@ export function Reply({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) => void 
 
 function SendReply({ plan, still }: { plan: Plan; still: Still }) {
   const link = useLink();
-  const make = useCallback(async () => fileOf(await drawReply(plan, still), `${BRAND_FILE}-reply`, true), [plan, still]);
+  const photo = usePhoto(Boolean(plan.by));
+  const make = useCallback(async () => (photo === undefined ? null : fileOf(await drawReply(plan, still, photo), `${BRAND_FILE}-reply`, true)), [plan, still, photo]);
   const file = usePicture(make);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-2 lg:gap-x-20">

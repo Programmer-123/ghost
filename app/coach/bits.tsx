@@ -12,6 +12,7 @@ import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { YOU_COLOUR } from "../ghost/colours";
 import { CourtView } from "../ghost/target/court-view";
+import { chatUrl } from "./details";
 import { courtSide, firstOf, nextRetest, rate, retestsOf, targetOf, whole, type Count, type Plan } from "./plan";
 import { asSet, stepOf } from "./practice";
 import { stepWords } from "./practice-words";
@@ -244,8 +245,9 @@ export function PlanWords({ plan }: { plan: Plan }) {
 
 // ---- sending ------------------------------------------------------------------------------------------------------
 
-/** A message ready to send: the words, then the phone's share sheet (WhatsApp and the rest), or WhatsApp and Copy. */
-export function SendBox({ text, label, quiet = false }: { text: string; label: string; quiet?: boolean }) {
+/** A message ready to send: the words, then the phone's share sheet (WhatsApp and the rest), or WhatsApp and Copy. With
+ *  the number of who it's for (`to`), it opens their own chat, and the rest are there for somebody without WhatsApp. */
+export function SendBox({ text, label, quiet = false, to }: { text: string; label: string; quiet?: boolean; to?: string }) {
   const canShare = useCanShare();
   const id = useId();
   const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
@@ -269,7 +271,18 @@ export function SendBox({ text, label, quiet = false }: { text: string; label: s
         {url && <span className="block truncate text-[12.5px] text-muted-foreground">{url}</span>}
       </p>
       <div className="flex flex-wrap gap-2">
-        {canShare ? (
+        {to && (
+          <LinkButton variant={quiet ? "outline" : "default"} href={chatUrl(to, whole(text))} target="_blank" rel="noreferrer" className="max-sm:w-full">
+            <Send aria-hidden /> {label}
+          </LinkButton>
+        )}
+        {to ? (
+          canShare && (
+            <Button variant="outline" onClick={share} className="max-sm:flex-1">
+              Another way
+            </Button>
+          )
+        ) : canShare ? (
           <Button variant={quiet ? "outline" : "default"} onClick={share} className="max-sm:flex-1">
             <Send aria-hidden /> {label}
           </Button>

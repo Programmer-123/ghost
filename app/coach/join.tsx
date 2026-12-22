@@ -11,6 +11,7 @@ import { Trash2 } from "lucide-react";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
 import { Aim, Cue, DISPLAY, Label } from "./bits";
+import { Line } from "./by";
 import { FIELD, Field, needWords } from "./fix-fields";
 import { LIMITS, TEST_BALLS, asTeam, clean, joined, joinedBefore, onThisPhone, sameName, type Hand, type Plan, type Store, type Team } from "./plan";
 import { coachName, shotWords } from "./words";
@@ -53,13 +54,17 @@ export function JoinScreen({ team, mine, onJoin, onForget }: { team: Team; mine:
     }
     onJoin(joined(team, player, hand ?? "right"));
   };
-  // What the captain has asked for since they joined reaches a player who doesn't have a fix of their own yet.
-  const back = (p: Plan) => onJoin(asTeam(p, team));
+  // What the captain has asked for since they joined reaches a player who doesn't have a fix of their own yet. Another
+  // name for the captain, or a new number, reaches everyone.
+  const back = (p: Plan) => onJoin({ ...asTeam(p, team), ...(team.coach ? { coach: team.coach } : {}), ...(team.by ? { by: team.by } : {}) });
   return (
     <div className="mx-auto grid w-full max-w-[1240px] flex-1 grid-cols-[minmax(0,1fr)] content-start gap-10 px-(--ghost-gutter) pt-6 pb-12 lg:grid-cols-2 lg:gap-x-20">
       <div className="flex min-w-0 flex-col gap-7">
         <div className="flex flex-col gap-4">
-          <Label>{team.coach ? `From ${team.coach}` : "Your team"}</Label>
+          <div className="flex flex-col gap-1.5">
+            <Label>{team.coach ? `From ${team.coach}` : "Your team"}</Label>
+            <Line plan={team} />
+          </div>
           <h1 className={cn(DISPLAY, "text-[clamp(44px,12.4vw,76px)] leading-[0.98] text-balance wrap-anywhere")}>{team.team.name}</h1>
           <p className="max-w-[30em] text-[17px] leading-relaxed text-pretty text-(--soft)">
             How many of your next {TEST_BALLS} go in? Count your {shotWords(team)} now, and again in {team.gap === 1 ? "a week" : `${team.gap} weeks`}, and see if it moved.

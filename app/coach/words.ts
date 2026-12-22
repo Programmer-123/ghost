@@ -63,7 +63,7 @@ export const FILM_WORDS: readonly [string, string][] = [
 
 /** A player's name in a sentence, for a plan with no name on it. */
 export const who = (p: Plan) => p.player || "Your player";
-export const coachName = (p: Plan) => p.coach || "your coach";
+export const coachName = (p: Pick<Plan, "coach">) => p.coach || "your coach";
 
 export const day = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 /** When somebody joined, to the minute: what tells two players with one name apart. */
