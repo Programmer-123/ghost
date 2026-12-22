@@ -6,16 +6,18 @@
 // Joining never loses a count and never keeps one twice, whichever link comes first and however often it's opened.
 
 import { areApart, became, nowOf, type Book, type Pair } from "./book";
-import { DAY_MS, LIMITS, RETESTS, daysBetween, dropPlan, hasTwin, keepOpen, marksIn, planOf, putBack, takeIn, wasRemoved, type Count, type Kind, type Plan, type Store } from "./plan";
+import { DAY_MS, LIMITS, RETESTS, daysBetween, dropPlan, hasTwin, keepOpen, marksIn, planOf, putBack, same as sameId, takeIn, wasRemoved, type Count, type Kind, type Plan, type Store } from "./plan";
 
 /** One name twice in one team, by the rule that marks them on the team's list (hasTwin). */
 export const twins = (a: Plan, b: Plan) => Boolean(a.player && a.team) && a.team!.id === b.team?.id && !a.sample && !b.sample && hasTwin([a], b);
 
 const isTest = (k: Kind) => k !== "practice";
-/** The same balls. Nobody finishes two sets in a minute. And a first count or a re-test with the same score twice in a
- *  day is one count that came two ways: typed in by the captain, then sent from a phone that had come back to life. */
+const MINUTE = 60_000;
+/** The same balls: the same score, in the same minute or the one after it, where `gather` puts the second of two that
+ *  shared one. Two scores in a minute are two counts. And a first count or a re-test with the same score twice in a day
+ *  is one count that came two ways: typed in by the captain, then sent from a phone that had come back to life. */
 const sameBalls = (a: Count, b: Count) =>
-  !a.other === !b.other && (a.at === b.at || (isTest(a.kind) && isTest(b.kind) && a.hit === b.hit && a.of === b.of && daysBetween(a.at, b.at) === 0));
+  !a.other === !b.other && a.hit === b.hit && a.of === b.of && (Math.abs(a.at - b.at) <= MINUTE || (isTest(a.kind) && isTest(b.kind) && daysBetween(a.at, b.at) === 0));
 
 /**
  * A plan with more counts put in, each once, and each as what it turned out to be. Only the earliest first count is one:
@@ -38,14 +40,16 @@ export function gather(p: Plan, more: readonly Count[]): Plan {
     if (c.kind === "retest" && tests.some((t) => daysBetween(t.at, c.at) === 0)) return "practice";
     return c.kind;
   };
-  const counts = all.map((c) => {
-    if (c.other) return c; // the shot that isn't coached: its earliest first count is the one that's used, whatever comes later
-    const kind = kindOf(c);
-    const out = { ...c, kind };
-    if (kind === "first") first ??= out;
-    if (kind === "retest") tests = [...tests, out];
-    return out;
-  });
+  const counts: Count[] = [];
+  for (const c of all) {
+    // The shot that isn't coached keeps its kinds: its earliest first count is the one that's used, whatever comes later.
+    const next = { ...c, kind: c.other ? c.kind : kindOf(c) };
+    if (!c.other && next.kind === "first") first ??= next;
+    if (!c.other && next.kind === "retest") tests = [...tests, next];
+    // A plan keeps one count of a kind for each minute, so the second of two moves on to the next free one.
+    if (counts.some((o) => sameId(o, next))) while ([...counts, ...(p.out ?? [])].some((o) => sameId(o, next))) next.at += MINUTE;
+    counts.push(next);
+  }
   while (counts.length > LIMITS.counts) {
     const old = counts.findIndex((c) => c.kind === "practice");
     counts.splice(Math.max(0, old), 1); // the first count and the re-tests are the last to go

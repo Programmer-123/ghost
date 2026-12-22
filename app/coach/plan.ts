@@ -132,7 +132,7 @@ export function verdict(before: Count, after: Count): Verdict {
 /** A finished set as a count: `marks` has a letter a ball, "i" for in. */
 export const countOf = (marks: string, kind: Kind, other = false, step?: Step): Count => ({ at: clock(), kind, hit: marks.split("i").length - 1, of: marks.length, ...(other ? { other: true as const } : {}), ...(kind === "practice" && step !== undefined ? { step } : {}) });
 
-const same = (a: CountId, b: CountId) => a.at === b.at && a.kind === b.kind && !a.other === !b.other;
+export const same = (a: CountId, b: CountId) => a.at === b.at && a.kind === b.kind && !a.other === !b.other;
 const without = (counts: readonly Count[], out: readonly CountId[] = []) => counts.filter((c) => !out.some((o) => same(o, c)));
 /** A count added, or put back when it is already there (same time). */
 export function addCount(p: Plan, c: Count): Plan {

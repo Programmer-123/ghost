@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EMPTY_BOOK, keepApart, nowOf, parseBook, putSession, type Book } from "./book";
-import { DAY_MS, EMPTY_STORE, LIMITS, decode, dropPlan, encode, firstOf, joined, keepsFor, peopleIn, planOf, putPlan, tapped, putTeam, retestsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
+import { DAY_MS, EMPTY_STORE, LIMITS, decode, dropPlan, encode, firstOf, joined, keepsFor, parseStore, peopleIn, planOf, putPlan, tapped, putTeam, retestsOf, type Count, type Kind, type Plan, type Store, type Team } from "./plan";
 import { arrive, gather, joinTwins, questions, takenOff, twins, twoWords } from "./twins";
 
 const T0 = 29_000_000 * 60_000;
@@ -22,6 +22,8 @@ const yes = (b: Both): Both => {
   const [x, y] = questions(b.store, b.book, team.id)[0];
   return joinTwins(b.store, b.book, [x.id, y.id])!;
 };
+/** As the browser has it once it's been saved and read again. */
+const saved = (b: Both): Both => ({ store: parseStore(JSON.stringify(b.store)), book: parseBook(JSON.stringify(b.book)) });
 
 test("a name the captain typed gives up its place to that player's own count, and nobody is asked", () => {
   const seat = putSession(EMPTY_BOOK, { team: team.id, at: day(0), lanes: [["typed001", "beth0001"], ["cody0001"]], later: ["typed001"] });
@@ -110,6 +112,26 @@ test("a count typed in for a dead phone, then sent by it, is one count", () => {
   assert.deepEqual(kinds(wrong.store.plans[0]), [[0, "first", 14], [14, "retest", 24], [14, "practice", 23]]);
   // Two practice sets with one score are two sets.
   assert.equal(gather(sam("phone001", 0, count(3, "practice", 9)), [count(3, "practice", 9, 20)]).counts.length, 2);
+});
+
+test("two counts made in one minute are two, unless they're the same score", () => {
+  const b = saved(yes(open(start(sam("list0001", 0, count(0, "first", 12))), sam("phone001", 0, count(0, "first", 30)))));
+  assert.deepEqual(b.store.plans[0].counts.map((c) => c.hit).sort(), [12, 30]);
+  // Two of one kind can't share a minute once they're saved, and the link that brought them can be opened again.
+  const mine = sam("list0001", 0, count(0, "first", 14), count(3, "practice", 8));
+  for (const c of [count(3, "practice", 11), { ...count(3, "practice", 8), of: 10 }]) {
+    const sent = sam("phone001", 1, c);
+    let two = saved(yes(open(start(mine), sent)));
+    for (const p of [sent, mine, sent]) two = saved(open(two, p));
+    assert.deepEqual(two.store.plans[0].counts.map((x) => `${x.hit}/${x.of}`).sort(), ["14/40", "8/20", `${c.hit}/${c.of}`].sort());
+  }
+  // The shot that isn't coached, too.
+  const other = (hit: number): Count => ({ ...count(0, "first", hit), other: true });
+  const both = saved({ store: putPlan(base, gather(sam("list0001", 0, count(0, "first", 14), other(5)), [count(0, "first", 14), other(9)])), book: EMPTY_BOOK });
+  assert.deepEqual(both.store.plans[0].counts.map((c) => c.hit).sort(), [14, 5, 9]);
+  // One minute, one score: one count, opened as often as anyone likes.
+  const once = sam("phone001", 0, count(0, "first", 14), count(3, "practice", 8));
+  assert.equal(open(open(start(once), once), once).store.plans[0].counts.length, 2);
 });
 
 test("three of one name are asked about in pairs, and an answer is never asked for twice", () => {
