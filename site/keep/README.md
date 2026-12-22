@@ -22,17 +22,20 @@ to a version from before.
 - **Can:** how big a box is, how many pictures it has, when it was last saved and opened, and which kinds of way in it has.
 - The box's name is a fingerprint (SHA-256) of a token only the coach's devices can work out, so a copy of the whole
   store wouldn't let anybody in either.
-- An address asking for a **new** box is held in memory for an hour, to stop one place making thousands. It isn't written
-  down.
+- An address asking for a **new** box is scrambled with something random (one home's IPv6 addresses count as one), kept for
+  a day to stop one place making thousands, and then deleted, the random part with it.
 
 ## What goes, and when
 
 | What | When |
 |---|---|
 | A player the coach removes | From the newest version at the next save; from the earlier ones after 14 days, or at once with `DELETE /api/keep/days` |
-| A picture nothing points to | 14 days later, or at once the same way |
+| A picture nothing points to | 14 days later, at once the same way, or sooner when the box is full |
 | A ten-minute link | When it is opened, or after ten minutes |
+| The box of a coach who has shut their other devices out | When everything is in their new one (`POST /api/keep/move`) |
 | The whole box and every way in | At once with `DELETE /api/keep/book`, or when nobody has opened it for two years |
+
+An earlier day is what there was that night, whenever it was saved, so a coach back after a long break still has one.
 
 Cloudflare itself can bring back what was in a Durable Object for up to 30 days. That is still locked.
 
@@ -46,12 +49,13 @@ are `{ error }`.
 | `GET /api/keep/book?since=4` | `{ version, book, missing }`. No `book` when 4 is still the newest. `missing` = pictures that never arrived. 404 `gone` |
 | `PUT /api/keep/book` `{ was, book, pictures }` | `{ version, missing }`. `was` is the version it was made from, `null` for a new box. 409 `clash` when that isn't the newest: read, put together, save again |
 | `DELETE /api/keep/book` | Everything gone |
-| `GET` / `PUT /api/keep/pictures/<id>` | The locked bytes. 507 `full` at 100 MB |
+| `POST /api/keep/move` `{ to }` | Everything is saved in the box whose token is `to`: this one goes, with every way in that wasn't pointed there. 409 when there is no such box |
+| `GET` / `PUT /api/keep/pictures/<id>` | The locked bytes. 507 `full` at 100 MB or 1000 pictures. 507 `soon` in a new box, which takes 30 MB on its first day and 15 MB more each day |
 | `GET /api/keep/days`, `GET /api/keep/days/<day>` | The days there is an earlier version from, and one of them |
 | `DELETE /api/keep/days` | Clears those, and the pictures only they had |
 | `GET /api/keep/doors` | `[{ name, kind, made }]`, the ways in that last |
-| `PUT /api/keep/doors/<name>` `{ body, kind, minutes? }` | `kind` is `passkey`, `spare` or `device`; only `device` has minutes, and opens once |
-| `DELETE /api/keep/doors/<name>` | Closes it |
+| `PUT /api/keep/doors/<name>` `{ body, kind, minutes?, token? }` | `kind` is `passkey`, `spare` or `device`; only `device` has minutes, and opens once. With the door's own `token` it can be pointed here from another box. 409 `doors` at twenty |
+| `DELETE /api/keep/doors/<name>` | Closes it. 409 `last` for the only one that lasts |
 | `GET /api/keep/door` | `{ body }`. The token is the door's own, not the box's |
 
 429 `busy` or `gate`, and 503 `later`: nothing was lost, try again.
@@ -60,7 +64,14 @@ are `{ error }`.
 signed-in coach, or null. It opens nothing, and doesn't give away which box is theirs.
 
 Give `keep()` a `leaving(id)` and it is asked before a coach's box is deleted. Unless it answers `{ ok: true }`, such as when a
-payment couldn't be stopped, nothing is deleted and the coach is told to try again.
+payment couldn't be stopped, nothing is deleted and the coach is told to try again. `moving(from, to)` is asked the same way
+when a coach gets a new key, because the id `who` gives them changes with it.
+
+## How much one person could fill
+
+An address can make 10 boxes a day, and everybody together 200. The free plan holds 5 GB. Somebody with a few connections
+could still fill that in a week or two, and then new pictures and counts wait on each coach's phone until there is room.
+A rate limit in Cloudflare's own settings for `/api/keep/` is the next step if that ever happens.
 
 ## Trying it
 

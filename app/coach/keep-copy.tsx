@@ -54,13 +54,14 @@ export function BringBack({ onStore }: Pick<Props, "onStore">) {
     const some = copy && copy.store.plans.length + (copy.store.teams?.length ?? 0) > 0;
     setTrouble(!some);
     if (!some) return;
-    for (const { id, slot, still } of copy.stills) if (!(await getStill(id, slot))) await putStill(id, slot, still);
-    for (const { id, side, kept } of copy.bodies) if (!(await getBody(id, side))) await putBody(id, side, kept);
+    // The players first: a picture that belongs to nobody here is one that can go.
     onStore((was) => {
       // In an empty browser the file is the whole of it, so it counts as the last copy.
       const empty = was.plans.every((p) => p.sample) && !was.teams?.length;
       return { ...bring(was, copy.store), ...(empty ? { copied: Date.now() } : {}) };
     });
+    for (const { id, slot, still } of copy.stills) if (!(await getStill(id, slot))) await putStill(id, slot, still);
+    for (const { id, side, kept } of copy.bodies) if (!(await getBody(id, side))) await putBody(id, side, kept);
     go("/players");
   };
   return (

@@ -125,14 +125,15 @@ function meet(mine: Raw, theirs: Raw): Raw {
   return taken(Object.fromEntries([...new Set([...Object.keys(one), ...Object.keys(two)])].map((k) => [k, Array.isArray(one[k]) && Array.isArray(two[k]) ? lists([], one[k], two[k]) : (one[k] ?? two[k])])));
 }
 
-function plans(base: Raw[], mine: Raw[], theirs: Raw[], gone: Set<string>, wrote: readonly string[]): Raw[] {
+/** `full` = the other side's list of who was removed has no more room, so somebody it had and doesn't was removed. */
+function plans(base: Raw[], mine: Raw[], theirs: Raw[], gone: Set<string>, wrote: readonly string[], full: boolean): Raw[] {
   const by = (l: Raw[]) => new Map(l.map((p) => [p.id, p]));
   const [was, here, there] = [by(base), by(mine), by(theirs)];
   const all = theirs.map((t) => {
     const [b, m] = [was.get(t.id), here.get(t.id)];
     return !m ? t : b ? plan(b, m, t, wrote) : meet(m, t);
   });
-  return [...all, ...mine.filter((m) => !there.has(m.id))].filter((p) => !gone.has(p.id as string));
+  return [...all, ...mine.filter((m) => !there.has(m.id) && !(full && was.has(m.id)))].filter((p) => !gone.has(p.id as string));
 }
 
 /** A picture's plan, from its name in `pics`. */
@@ -140,14 +141,17 @@ export const planOfPic = (key: string) => key.split(":")[1];
 
 /**
  * This device's players and another's, as one. `base` is the last version this device saw, or null when it hasn't seen
- * one, and then nothing is taken away but what either has written down as gone. `touched` are the pictures changed here since: `mine.pics` has their new names,
- * and those that were dropped aren't in it.
+ * one, and then nothing is taken away but what either has written down as gone. `touched` are the pictures changed here
+ * since: `mine.pics` has their new names, and those that were dropped aren't in it. `joining` = the two have never met,
+ * and then nobody goes who is on either: a player tidied off a laptop last year may be the one being coached on the phone.
  */
-export function together(base: Book | null, mine: Book, theirs: Book, { wrote = FIELDS, touched = [] }: { wrote?: readonly string[]; touched?: readonly string[] } = {}): Book {
+export function together(base: Book | null, mine: Book, theirs: Book, { wrote = FIELDS, touched = [], joining = false }: { wrote?: readonly string[]; touched?: readonly string[]; joining?: boolean } = {}): Book {
   const was = base ?? EMPTY_BOOK;
-  const gone = (lists(was.gone, mine.gone, theirs.gone) as string[]).slice(-LIMITS.gone);
+  const met = new Set(joining ? [mine.plans, mine.teams, theirs.plans, theirs.teams].flat().map((p) => p.id) : []);
+  const gone = (lists(was.gone, mine.gone, theirs.gone) as string[]).filter((id) => !met.has(id)).slice(-LIMITS.gone);
+  const full = theirs.gone.length >= LIMITS.gone;
   const out = new Set(gone);
-  const all = plans(was.plans, mine.plans, theirs.plans, out, wrote).slice(-LIMITS.players);
+  const all = plans(was.plans, mine.plans, theirs.plans, out, wrote, full).slice(-LIMITS.players);
   const pics = base ? { ...theirs.pics } : { ...mine.pics, ...theirs.pics };
   if (base) {
     for (const k of touched) {
@@ -159,7 +163,7 @@ export function together(base: Book | null, mine: Book, theirs: Book, { wrote = 
   return {
     coach: base ? (mine.coach !== base.coach ? mine.coach : theirs.coach) : theirs.coach || mine.coach,
     plans: all,
-    teams: plans(was.teams, mine.teams, theirs.teams, out, wrote).slice(-LIMITS.teams),
+    teams: plans(was.teams, mine.teams, theirs.teams, out, wrote, full).slice(-LIMITS.teams),
     gone,
     pics: Object.fromEntries(Object.entries(pics).filter(([k]) => here.has(planOfPic(k))).sort(([a], [b]) => (a < b ? -1 : 1))),
   };

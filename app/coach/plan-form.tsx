@@ -11,7 +11,7 @@ import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
-import { GAPS, LIMITS, START_GAP, TEST_BALLS, carryOver, clean, clock, newId, type Plan } from "./plan";
+import { GAPS, LIMITS, START_GAP, TEST_BALLS, carryOver, clean, clock, newId, reworded, type Plan } from "./plan";
 import { ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
 import { FILM_SWINGS, capital } from "./words";
 
@@ -25,10 +25,30 @@ function draftOf(p: Plan | undefined, coach: string, next: boolean): Draft {
   };
 }
 
+/** The plan a draft makes. A plan being reworded (`old`) keeps everything the form doesn't ask about. */
+function planFrom(d: Draft, old: Plan | undefined): Plan {
+  const aim = aimOf(d);
+  return {
+    ...(old ?? { id: newId(), made: clock(), counts: [] }),
+    coach: clean(d.coach, LIMITS.coach),
+    player: clean(d.player, LIMITS.name),
+    hand: d.hand,
+    aim,
+    fix: aim.on === "court" ? d.fix : null,
+    cue: clean(d.cue, LIMITS.cue),
+    drill: clean(d.drill, LIMITS.drill),
+    gap: d.gap,
+    other: clean(d.other, LIMITS.shot),
+    remote: d.remote || undefined,
+    noVideo: (d.remote && old?.noVideo) || undefined,
+  };
+}
+
 type Props = { coach: string; /** The player's last plan (`next`), or the one being reworded. */ from?: Plan; next?: boolean; onSave: (p: Plan) => void };
 
 export function PlanForm({ coach, from, next = false, onSave }: Props) {
   const [d, setD] = useState(() => draftOf(from, coach, next));
+  const [opened] = useState(from); // as it was when the form was filled in: another device may change it meanwhile
   const [missing, setMissing] = useState<string | null>(null);
   const ids = { player: useId(), coach: useId(), shot: useId(), target: useId(), cue: useId(), drill: useId(), other: useId() };
   const set = (patch: Partial<Draft>) => {
@@ -47,29 +67,12 @@ export function PlanForm({ coach, from, next = false, onSave }: Props) {
     const gap = !player ? ids.player : shotGap(aim, ids) ?? (!cue && !d.remote ? ids.cue : null);
     setMissing(gap);
     if (gap) return document.getElementById(gap)?.focus();
-    const reword = from && !next;
-    onSave({
-      id: reword ? from.id : newId(),
-      made: reword ? from.made : clock(),
-      coach: clean(d.coach, LIMITS.coach),
-      player,
-      hand: d.hand,
-      aim: locked && from ? from.aim : aim,
-      fix: aim.on === "court" ? d.fix : null,
-      cue,
-      drill: clean(d.drill, LIMITS.drill),
-      gap: d.gap,
-      other: clean(d.other, LIMITS.shot),
-      counts: reword ? from.counts : from ? carryOver(from, aim) : [],
-      ...(d.remote ? { remote: true } : {}),
-      ...(from?.sample ? { sample: true } : {}),
-      ...(from?.team ? { team: from.team } : {}),
-      ...(noVideo ? { noVideo: true } : {}),
-      // New words are all that changed: a finished fix stays finished, and a count taken out stays out.
-      ...(reword && from.ended ? { ended: true } : {}),
-      ...(reword && from.nameOff ? { nameOff: true } : {}),
-      ...(reword && from.out ? { out: from.out } : {}),
-    });
+    if (from && !next) {
+      const made = planFrom(d, from);
+      const same = planFrom(draftOf(opened ?? from, coach, false), from);
+      return onSave(reworded(from, same, locked ? { ...made, aim: same.aim } : made));
+    }
+    onSave({ ...planFrom(d, undefined), counts: from ? carryOver(from, aim) : [], sample: from?.sample, team: from?.team });
   };
   const gone = (id: string) => (missing === id ? { "aria-invalid": true, "aria-describedby": `${id}-need` } : {});
   const need = (id: string, words: string) => needWords(missing, id, words);

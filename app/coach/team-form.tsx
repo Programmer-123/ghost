@@ -9,7 +9,7 @@ import { Button, Input } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { DISPLAY, LinkButton } from "./bits";
 import { FIELD, Field, FixFields, Part, needWords } from "./fix-fields";
-import { GAPS, LIMITS, START_GAP, clean, clock, newId, type Plan, type Team } from "./plan";
+import { GAPS, LIMITS, START_GAP, clean, clock, newId, reworded, type Plan, type Team } from "./plan";
 import { ShotFields, aimOf, shotDraftOf, shotGap, type ShotDraft } from "./shot-fields";
 
 /** What the players are asked for besides their count, and what each choice means for the captain. */
@@ -22,8 +22,20 @@ type Ask = keyof typeof ASKS;
 
 type Draft = { ask: Ask } & ShotDraft & Pick<Plan, "fix" | "cue" | "drill" | "gap" | "coach"> & { name: string };
 
+const draftOf = (from: Team | undefined, coach: string): Draft => ({ ask: from?.cue ? "fix" : from && !from.noVideo ? "video" : "count", ...shotDraftOf(from), name: from?.team.name ?? "", fix: from?.fix ?? null, cue: from?.cue ?? "", drill: from?.drill ?? "", gap: from?.gap ?? START_GAP, coach: from?.coach || coach });
+
+function teamFrom(d: Draft, id: string): Team {
+  const aim = aimOf(d);
+  const fix = d.ask === "fix";
+  return {
+    id, team: { id, name: clean(d.name, LIMITS.team) }, made: clock(), coach: clean(d.coach, LIMITS.coach), player: "", hand: "right", aim, fix: fix && aim.on === "court" ? d.fix : null, cue: fix ? clean(d.cue, LIMITS.cue) : "", drill: fix ? clean(d.drill, LIMITS.drill) : "", gap: d.gap, other: "", counts: [], remote: true,
+    noVideo: d.ask !== "video" || undefined,
+  };
+}
+
 export function TeamForm({ coach, from, onSave }: { coach: string; /** The team being changed. */ from?: Team; onSave: (t: Team) => void }) {
-  const [d, setD] = useState<Draft>(() => ({ ask: from?.cue ? "fix" : from && !from.noVideo ? "video" : "count", ...shotDraftOf(from), name: from?.team.name ?? "", fix: from?.fix ?? null, cue: from?.cue ?? "", drill: from?.drill ?? "", gap: from?.gap ?? START_GAP, coach: from?.coach || coach }));
+  const [opened] = useState(from); // as it was when the form was filled in: another device may change it meanwhile
+  const [d, setD] = useState<Draft>(() => draftOf(from, coach));
   const [missing, setMissing] = useState<string | null>(null);
   const ids = { name: useId(), coach: useId(), shot: useId(), target: useId(), cue: useId(), drill: useId() };
   const set = (patch: Partial<Draft>) => {
@@ -33,17 +45,11 @@ export function TeamForm({ coach, from, onSave }: { coach: string; /** The team 
   const aim = aimOf(d);
   const save = (e: FormEvent) => {
     e.preventDefault();
-    const name = clean(d.name, LIMITS.team);
-    const fix = d.ask === "fix";
-    const cue = fix ? clean(d.cue, LIMITS.cue) : "";
-    const gap = !name ? ids.name : (shotGap(aim, ids) ?? (fix && !cue ? ids.cue : null));
+    const team = teamFrom(d, from?.id ?? newId());
+    const gap = !team.team.name ? ids.name : (shotGap(aim, ids) ?? (d.ask === "fix" && !team.cue ? ids.cue : null));
     setMissing(gap);
     if (gap) return document.getElementById(gap)?.focus();
-    const id = from?.id ?? newId();
-    onSave({
-      id, team: { id, name }, made: clock(), coach: clean(d.coach, LIMITS.coach), player: "", hand: "right", aim, fix: fix && aim.on === "court" ? d.fix : null, cue, drill: fix ? clean(d.drill, LIMITS.drill) : "", gap: d.gap, other: "", counts: [], remote: true,
-      ...(d.ask === "video" ? {} : { noVideo: true }),
-    });
+    onSave(from ? { ...reworded(from, teamFrom(draftOf(opened ?? from, coach), from.id), team), made: team.made } : team);
   };
   return (
     <form onSubmit={save} noValidate className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-9 px-(--ghost-gutter) pt-6">

@@ -3,35 +3,21 @@
 
 import { jpegOf, readDrawn } from "../coach/copy";
 import { SLOTS, dropStill, getStill, putStill, stillName, type Slot } from "../coach/stills";
-import { SIGNED_IN, readTouched, untouch, wrote } from "../coach/touched";
+import { readTouched, sign, untouch, wrote } from "../coach/touched";
 import { usePlayers } from "../coach/use-page";
 import { readBody } from "../swing/read-kept";
 import { SIDES, bodyName, dropBody, getBody, putBody, type Side } from "../swing/store";
-import { DATABASE, SENT } from "./client";
+import { SENT } from "./client";
 import type { Disk, Saved } from "./engine";
-import { FIELDS } from "./fields";
 import { pack, unpack } from "./lock";
+import { openRow, readRow, writeRow } from "./row";
 
-const STORE = "keep";
-const ROW = "saved";
-
-let opening: Promise<IDBDatabase> | null = null;
-const open = () =>
-  (opening ??= new Promise((done, fail) => {
-    const asked = indexedDB.open(DATABASE, 1);
-    asked.onupgradeneeded = () => asked.result.createObjectStore(STORE);
-    asked.onsuccess = () => done(asked.result);
-    asked.onerror = asked.onblocked = () => fail(asked.error);
-  }));
-async function ask<T>(mode: IDBTransactionMode, what: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await open();
-  return new Promise((done, fail) => {
-    const t = db.transaction(STORE, mode);
-    const r = what(t.objectStore(STORE));
-    t.oncomplete = () => done(r.result);
-    t.onerror = t.onabort = () => fail(t.error);
-  });
-}
+let opening: Promise<IDBDatabase | null> | null = null;
+const open = async () => {
+  const db = await (opening ??= openRow(true));
+  if (!db) throw new Error("no database");
+  return db;
+};
 
 /** What is remembered while this browser is refusing to store the players. It must not outlive them: a page that opened
  *  with the old players and the new memory would take every difference between the two for a change made here. */
@@ -45,12 +31,12 @@ let quiet = false;
 export const isQuiet = () => quiet;
 
 export const disk: Disk = {
-  load: async () => held ?? (await ask<Saved | undefined>("readonly", (s) => s.get(ROW)).catch(() => undefined)) ?? null,
+  load: async () => held ?? (await open().then(readRow).catch(() => undefined)) ?? null,
   async save(saved) {
     held = saved && usePlayers.inMemory() ? saved : null;
     if (held) return;
     try {
-      await ask<unknown>("readwrite", (s): IDBRequest => (saved ? s.put(saved, ROW) : s.delete(ROW)));
+      await writeRow(await open(), saved);
     } catch {
       held = saved; // no database here, so signing in lasts as long as the page is open
     }
@@ -62,12 +48,7 @@ export const disk: Disk = {
     quiet = false;
   },
   wrote,
-  sign(on) {
-    try {
-      if (on) localStorage.setItem(SIGNED_IN, JSON.stringify(FIELDS));
-      else localStorage.removeItem(SIGNED_IN);
-    } catch {}
-  },
+  sign,
   touched: readTouched,
   untouch,
   pictureKeys: (id) => [...SLOTS.map((slot) => stillName(id, slot)), ...SIDES.map((side) => bodyName(id, side))],

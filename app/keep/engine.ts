@@ -7,7 +7,7 @@
 import type { Touched } from "../coach/touched";
 import { Trouble, api, type Api, type DoorKind, type Fetch, type Way, type Why } from "./api";
 import { BOOK_VERSION, EMPTY_BOOK, broughtBack, planOfPic, readBoxed, readLocal, sameBook, samePics, together, writeLocal, type Book, type Pics } from "./book";
-import { doorOf, keysOf, lockJson, lockMaster, nameOfPicture, newMaster, open, openJson, openMaster, random, seal, secretText, type Keys } from "./lock";
+import { doorOf, keysOf, lockJson, lockMaster, nameOfPicture, newMaster, open, openJson, openMaster, random, seal, secretText, tokenOf, type Keys } from "./lock";
 
 type Bytes = Uint8Array<ArrayBuffer>;
 /** What this device remembers of the coach's box. */
@@ -22,6 +22,17 @@ export type Saved = {
   at: number | null;
   /** The box is being made, and may not be there yet. */
   making?: boolean;
+  /** What the last save held, for as long as it isn't known whether it arrived. */
+  tried?: { n: number; book: Book };
+  /** Pictures only this device has, until they are in a version that arrived. The list of what was changed (`touched`)
+   *  doesn't have one from before the coach signed in here. */
+  owes?: string[];
+  /** The first way in, until the server has it. Nothing counts as saved before then: this device could be lost. */
+  door?: { name: string; kind: DoorKind; body: string; token: string };
+  /** A spare key the coach hasn't said they've kept, so that it can be shown again. */
+  spare?: string;
+  /** The key of the box this one takes over from, until that box is gone. */
+  old?: Bytes;
 };
 
 export type Disk = {
@@ -54,7 +65,12 @@ export type Status = {
   trouble: Why | "newer" | "locked" | null;
   /** Swing pictures still on their way, in or out. */
   pictures: number;
+  /** A spare key they haven't said they've kept. */
+  spare: string | null;
+  /** The coach's other devices are being shut out, and aren't yet. */
+  shutting: boolean;
 };
+const SIGNED_OUT: Status = { signed: false, busy: false, owed: false, at: null, trouble: null, pictures: 0, spare: null, shutting: false };
 export type EngineTrouble = NonNullable<Status["trouble"]>;
 class Stop extends Error {
   constructor(readonly why: EngineTrouble) {
@@ -64,13 +80,15 @@ class Stop extends Error {
 const whyOf = (e: unknown): EngineTrouble => (e instanceof Trouble || e instanceof Stop ? e.why : "later");
 
 /** The most the server takes, less what locking adds (site/keep/book.mjs). */
-const PICTURE_MOST = 1_999_900;
+const PICTURE_MOST = 1_949_900;
 const LINK_MINUTES = 10;
+/** How long to leave it before sending pictures again when there was no room for them. */
+const FULL_MS = 3_600_000;
 
 export type Options = { disk: Disk; fetch: Fetch; now?: () => number; /** One round at a time, whatever tab it's in. */ alone?: <T>(work: () => Promise<T>) => Promise<T> };
 
 export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }: Options) {
-  let status: Status = { signed: null, busy: false, owed: false, at: null, trouble: null, pictures: 0 };
+  let status: Status = { ...SIGNED_OUT, signed: null };
   const watchers = new Set<() => void>();
   const tell = (next: Partial<Status>) => {
     if (Object.entries(next).every(([k, v]) => status[k as keyof Status] === v)) return;
@@ -98,8 +116,8 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
   /** One round. `last` = the page is closing: save what is owed and don't start on anything else. */
   async function round(last: boolean): Promise<void> {
     let s = await disk.load();
-    tell({ signed: Boolean(s), ...(s ? { at: s.at } : { owed: false, trouble: null, pictures: 0 }) });
-    if (!s) return;
+    if (!s) return tell({ ...SIGNED_OUT, busy: status.busy });
+    tell({ signed: true, at: s.at, spare: s.spare ?? null, shutting: Boolean(s.old) });
     const { keys, ask } = await with_(s);
     let missing: string[] = [];
     let next = EMPTY_BOOK;
@@ -108,71 +126,104 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
       if (tries === 5) throw new Stop("busy"); // another device is saving again and again
       // A browser that has cleared its page hasn't removed anybody, so what it is missing means nothing.
       const cleared = disk.wrote() === null || disk.raw() === null;
-      let base = cleared ? null : s.base;
-      const done = disk.touched();
+      let base: Book | null = cleared ? null : s.base;
+      const local = readLocal(disk.raw());
+      const people = new Set([...(local?.plans ?? []).map((p) => p.id), ...(local?.gone ?? [])]);
+      // A picture whose player isn't stored yet waits for them, or it would be taken for one of somebody removed.
+      const done = Object.fromEntries(Object.entries(disk.touched()).filter(([key]) => people.has(planOfPic(key))));
       const have: Pics = { ...s.have };
-      for (const key of base ? Object.keys(done) : localPics(readLocal(disk.raw()))) {
+      const own = [...new Set([...Object.keys(done), ...(s.owes ?? [])])];
+      for (const key of base ? own : localPics(local)) {
         const payload = await disk.picture(key);
         if (payload) have[key] = await nameOfPicture(keys.names, payload);
         else delete have[key];
       }
 
       const here = (): Book => ({ ...(readLocal(disk.raw()) ?? EMPTY_BOOK), pics: have });
-      const how = { wrote: disk.wrote() ?? undefined, touched: Object.keys(done) };
+      const how = { wrote: disk.wrote() ?? undefined, touched: own };
       // Something to save, and as far as this device knows the last version is still the newest: try that first.
-      const ahead = base && tries === 0 ? together(base, here(), base, how) : null;
+      const ahead = base && tries === 0 && !s.tried ? together(base, here(), base, how) : null;
       const owed = !base || (ahead ? !(sameBook(ahead, base) && samePics(ahead.pics, base.pics)) : status.owed);
       tell({ owed });
       let theirs: Book = s.base ?? EMPTY_BOOK;
       let version: number | null = s.version;
       missing = [];
-      if (!s.making && !(ahead && owed)) {
+      // A new box is saved without looking, unless an earlier try may have made it.
+      if (s.making ? s.tried : !(ahead && owed)) {
         if (last) return;
-        const got = await ask.read(base ? s.version : null);
-        if (s.version !== null && got.version < s.version) base = null; // the server went back to an earlier day
-        if (got.book !== undefined) theirs = await openBook(keys, got.book, got.version);
-        else if (!base) throw new Stop("later");
-        version = got.version;
-        missing = got.missing;
+        const { making, tried }: Saved = s;
+        const got: Awaited<ReturnType<Api["read"]>> | null = await ask.read(base ? s.version : null).catch((e) => {
+          if (making && whyOf(e) === "gone") return null;
+          throw e;
+        });
+        if (got) {
+          if (s.version !== null && got.version < s.version) base = null; // the server went back to an earlier day
+          if (got.book !== undefined) theirs = await openBook(keys, got.book, got.version);
+          else if (!base) throw new Stop("later");
+          version = got.version;
+          missing = got.missing;
+          // This device's own last save, whose answer was lost. What differs from it was changed here since.
+          if (!cleared && tried?.n === version && sameBook(theirs, tried.book) && samePics(theirs.pics, tried.book.pics)) base = theirs;
+          s = { ...s, making: undefined };
+        }
+        s = { ...s, tried: undefined };
       }
 
       // From here to put() nothing waits, so a ball tapped meanwhile is either in this round or in the next.
       const raw = disk.raw();
       const mine = here();
-      next = together(base, mine, theirs, how);
+      next = together(base, mine, theirs, { ...how, joining: s.version === null && !base && !s.making });
       if (raw === null || !sameBook(next, mine)) disk.put(writeLocal(raw, next));
       disk.sign(true);
 
       if (!s.making && sameBook(next, theirs) && samePics(next.pics, theirs.pics)) {
-        s = { ...s, version, base: next, have, at: now() };
+        s = { ...s, version, base: next, have, owes: undefined };
       } else {
-        const n = (version ?? 0) + 1;
+        const n: number = (version ?? 0) + 1;
         const body = await lockJson(keys.book, "book", { v: BOOK_VERSION, n, ...next });
         // What was read is remembered before the save is tried, so a save that fails is only tried again.
-        s = { ...s, version, base: s.making ? null : theirs, have };
+        s = { ...s, version, base: s.making ? null : theirs, have, tried: { n, book: next }, owes: Object.keys(next.pics).filter((k) => next.pics[k] !== theirs.pics[k]) };
         await disk.save(s);
         try {
           const saved = await ask.write(version, body, [...new Set(Object.values(next.pics))], last && body.length < 50_000);
-          s = { master: s.master, version: saved.version, base: next, have, at: now() };
+          s = { ...s, version: saved.version, base: next, have, making: undefined, tried: undefined, owes: undefined };
           missing = saved.missing;
         } catch (e) {
           if (whyOf(e) !== "clash") throw e;
-          s = { ...s, making: undefined };
+          s = { ...s, making: undefined, tried: undefined };
           continue;
         }
       }
+      if (!s.door) s = { ...s, at: now() };
       await disk.save(s);
       disk.untouch(done);
       break;
     }
+    if (s.door) {
+      if (last) return;
+      const { name, kind, body, token } = s.door;
+      await ask.putDoor(name, kind, body, { token });
+      s = { ...s, door: undefined, at: now() };
+      await disk.save(s);
+    }
     tell({ owed: changed, at: s.at, trouble: null });
-    if (!last) await pictures(s, next, missing, keys, ask);
+    if (last) return;
+    const all = await pictures(s, next, missing, keys, ask);
+    if (all?.old) {
+      // Everything is in the new box, so the old one can go, and whoever has only its key is shut out.
+      await api(fetch, await tokenOf(all.old)).move(keys.token);
+      await disk.save({ ...all, old: undefined });
+      tell({ shutting: false });
+    }
   }
 
   /** Pictures that came and couldn't be opened or shown, so they aren't fetched again each round. */
   const spoilt = new Set<string>();
-  /** The pictures the others haven't been given, then the ones this device doesn't have. */
-  async function pictures(s: Saved, book: Book, missing: string[], keys: Keys, ask: Api): Promise<void> {
+  /** There was no room for these pictures, and when that was. */
+  let full: { why: "full" | "soon"; at: number; pics: Pics } | null = null;
+  /** The pictures the others haven't been given, then the ones this device doesn't have. Answers with what this device
+   *  then remembers, or null when it stopped because something here had changed. */
+  async function pictures(s: Saved, book: Book, missing: string[], keys: Keys, ask: Api): Promise<Saved | null> {
     const have = { ...s.have };
     const keep = () => disk.save({ ...s, have: { ...have } });
     const wanted = new Set(missing);
@@ -181,23 +232,27 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
     const drop = Object.keys(have).filter((k) => !book.pics[k]);
     let left = out.length + come.length;
     let trouble: EngineTrouble | null = null;
+    if (full && (now() - full.at >= FULL_MS || !samePics(full.pics, book.pics))) full = null; // something may have made room
     tell({ pictures: left });
     for (const [key, id] of out) {
-      if (changed) return;
-      const payload = await disk.picture(key);
-      if (payload && payload.length > PICTURE_MOST) trouble = "size";
-      else if (payload && (await nameOfPicture(keys.names, payload)) === id) {
-        try {
-          await ask.putPicture(id, await seal(keys.picture, `picture ${id}`, payload));
-        } catch (e) {
-          if (whyOf(e) !== "full") throw e;
-          trouble = "full";
+      if (changed) return null;
+      if (!full) {
+        const payload = await disk.picture(key);
+        if (payload && payload.length > PICTURE_MOST) trouble = "size";
+        else if (payload && (await nameOfPicture(keys.names, payload)) === id) {
+          try {
+            await ask.putPicture(id, await seal(keys.picture, `picture ${id}`, payload));
+          } catch (e) {
+            const why = whyOf(e);
+            if (why !== "full" && why !== "soon") throw e;
+            full = { why, at: now(), pics: book.pics };
+          }
         }
       }
       tell({ pictures: (left -= 1) });
     }
     for (const [key, id] of come) {
-      if (changed) return;
+      if (changed) return null;
       try {
         const payload = await open(keys.picture, `picture ${id}`, (await ask.picture(id)) as Bytes);
         if (!disk.touched()[key]) {
@@ -217,7 +272,8 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
       delete have[key];
     }
     if (drop.length) await keep();
-    tell({ trouble });
+    tell({ trouble: full && out.length ? full.why : trouble });
+    return { ...s, have };
   }
 
   let running: Promise<void> | null = null;
@@ -252,13 +308,22 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
   async function addWay(kind: DoorKind, secret: Bytes, minutes?: number): Promise<void> {
     const { s, ask } = await mustBe();
     const door = await doorOf(secret);
-    await ask.putDoor(door.name, kind, await lockMaster(door, s.master), minutes);
+    await ask.putDoor(door.name, kind, await lockMaster(door, s.master), { minutes });
   }
-  /** The first round, as far as the players: their pictures can take minutes, and carry on by themselves. */
-  const begin = async (s: Saved) => {
+  /** A box that isn't there yet, and the way in to it. */
+  async function newBox(kind: "passkey" | "spare", secret: Bytes): Promise<Saved> {
+    const master = newMaster();
+    const { name, token, ...door } = await doorOf(secret);
+    return { master, version: null, base: null, have: {}, at: null, making: true, door: { name, token, kind, body: await lockMaster({ name, token, ...door }, master) }, ...(kind === "spare" ? { spare: secretText(secret) } : {}) };
+  }
+  const begun = async (s: Saved) => {
     await disk.save(s);
     disk.sign(true);
-    tell({ at: null });
+    tell({ signed: true, owed: true, at: null, spare: s.spare ?? null, shutting: Boolean(s.old) });
+  };
+  /** The first round, as far as the players: their pictures can take minutes, and carry on by themselves. */
+  const begin = async (s: Saved) => {
+    await begun(s);
     let stop = () => {};
     const there = new Promise<void>((done) => {
       const look = () => void (status.at !== null && done());
@@ -285,18 +350,34 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
       if (status.signed) tell({ owed: true });
     },
 
-    /** Starts saving, with the first way in. Throws when nothing could be saved, and then this device isn't signed in. */
-    async start(kind: DoorKind, secret: Bytes): Promise<void> {
+    /** Starts saving, with the first way in. When that can't be done now, `status` says so and it carries on by itself. */
+    async start(kind: "passkey" | "spare", secret: Bytes): Promise<void> {
       await alone(async () => {
         if (await disk.load()) throw new Stop("clash");
       });
-      await begin({ master: newMaster(), version: null, base: null, have: {}, at: null, making: true });
-      if ((await disk.load())?.making) {
-        const { trouble } = status;
-        await forget();
-        throw new Stop(trouble ?? "later");
-      }
-      await addWay(kind, secret);
+      await begin(await newBox(kind, secret));
+    },
+    /** They've put the spare key somewhere safe, so this device needn't remember it. */
+    async kept(): Promise<void> {
+      tell({ spare: null });
+      await alone(async () => {
+        const s = await disk.load();
+        if (s?.spare) await disk.save({ ...s, spare: undefined });
+      });
+    },
+    /** Shuts out every other device, link and spare key, by saving everything again under a new key, which only this
+     *  device and this way in have. What can't be done now is done by the rounds that follow. */
+    async shutOut(kind: "passkey" | "spare", secret: Bytes): Promise<void> {
+      await sync();
+      stopped();
+      if (status.owed || status.pictures || status.shutting) throw new Stop("later"); // the old box may have what isn't here
+      const box = await newBox(kind, secret);
+      await alone(async () => {
+        const s = await disk.load();
+        if (!s) throw new Stop("gone");
+        await begun({ ...box, old: s.master });
+      });
+      await sync();
     },
     /** What a way in opens, before this device joins it. Throws "gone" when there is nothing behind it. */
     async look(secret: Bytes): Promise<Bytes> {
@@ -324,15 +405,16 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
      *  our own address: whoever has it can save over the box, though not read it. */
     async bearer(): Promise<string | null> {
       const s = await disk.load();
-      return s && !s.making ? `Bearer ${(await keysOf(s.master)).token}` : null;
+      return s && !s.making ? `Bearer ${await tokenOf(s.master)}` : null;
     },
 
     ways: async (): Promise<Way[]> => (await mustBe()).ask.ways(),
     dropWay: async (name: string) => void (await (await mustBe()).ask.dropDoor(name)),
 
     days: async (): Promise<number[]> => (await mustBe()).ask.days(),
-    /** Adds back who and what was there at the end of that day. Nothing that is here now goes. */
-    async goBack(day: number): Promise<void> {
+    /** Adds back who and what was there at the end of that day. Nothing that is here now goes. Answers with how many of
+     *  their pictures couldn't be fetched, for them to try again. */
+    async goBack(day: number): Promise<number> {
       const { s, keys, ask } = await mustBe();
       const then = await openBook(keys, await ask.day(day));
       const raw = disk.raw();
@@ -340,13 +422,18 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
       const next: Book = { ...broughtBack(now, then), pics: {} };
       disk.put(writeLocal(raw, next));
       const here = new Set(next.plans.map((p) => p.id));
-      for (const [key, id] of Object.entries(then.pics)) {
-        if (s.base?.pics[key] || s.have[key] || !here.has(planOfPic(key))) continue;
-        const payload = await ask.picture(id).then((sealed) => open(keys.picture, `picture ${id}`, sealed as Bytes), () => null);
+      const want = Object.entries(then.pics).filter(([key]) => !s.base?.pics[key] && !s.have[key] && here.has(planOfPic(key)));
+      let left = want.length;
+      for (const [key, id] of want) {
+        const sealed = await ask.picture(id).catch((e) => whyOf(e));
+        if (typeof sealed === "string" && sealed !== "gone") break; // no signal, so none of the rest would come either
+        const payload = typeof sealed === "string" ? null : await open(keys.picture, `picture ${id}`, sealed as Bytes).catch(() => null);
         if (payload) await disk.putPicture(key, payload, true);
+        left -= 1;
       }
       await sync();
-      stopped();
+      if (!left) stopped();
+      return left;
     },
     /** The earlier days gone from the server now, instead of in two weeks. */
     forgetDays: async () => void (await (await mustBe()).ask.forget()),
@@ -361,7 +448,8 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
     },
     /** Everything that was saved, gone from the server, with every way in. The players on this device stay. */
     async erase(): Promise<void> {
-      const { ask } = await mustBe();
+      const { s, ask } = await mustBe();
+      if (s.old) await api(fetch, await tokenOf(s.old)).erase();
       await ask.erase();
       await forget();
     },
@@ -375,7 +463,7 @@ export function engine({ disk, fetch, now = Date.now, alone = (work) => work() }
       disk.sign(false);
       disk.untouch(disk.touched());
     });
-    tell({ signed: false, owed: false, at: null, trouble: null, pictures: 0 });
+    tell({ ...SIGNED_OUT, busy: status.busy });
   }
 }
 export type Engine = ReturnType<typeof engine>;

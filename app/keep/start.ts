@@ -25,14 +25,21 @@ export function start(): Engine {
     window.clearTimeout(timer);
     timer = window.setTimeout(() => void go(), ms);
   };
-  async function go() {
+  const go = () => {
     window.clearTimeout(timer);
-    await e.sync();
-    const { trouble } = e.status();
+    return e.sync();
+  };
+  let was = false;
+  // After every round, a first save or a "Try now" as much as those started here.
+  e.watch(() => {
+    const { busy, trouble } = e.status();
+    const over = was && !busy;
+    was = busy;
+    if (!over) return;
     // The signal, or the server, may be back in a moment. Anything else needs somebody to do something.
     failed = trouble === "offline" || trouble === "later" || trouble === "busy" ? failed + 1 : 0;
     if (failed && shown()) soon(Math.min(RETRY_MS * 3 ** (failed - 1), EVERY_MS));
-  }
+  });
   const change = () => {
     e.touch();
     if (e.status().signed) soon(SETTLE_MS);

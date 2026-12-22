@@ -157,6 +157,22 @@ export function merge(mine: Plan, theirs: Plan): Plan {
  *  coach has taken out. */
 export const refresh = (kept: Plan, link: Plan): Plan => withOut({ ...link, counts: without(merge(kept, link).counts, link.out) }, [...(kept.out ?? []), ...(link.out ?? [])]);
 
+/** These say one thing between them, so they change together. */
+const WORDS: readonly (keyof Plan)[] = ["fix", "cue", "drill"];
+/** A plan saved from a form that was open for a while. `was` is what the form would have saved untouched, so only what was
+ *  changed in it goes on top of the plan as it is by now, and words that came from another device meanwhile stay. */
+export function reworded<T extends Plan>(now: T, was: T, form: T): T {
+  const changed = (k: keyof T) => JSON.stringify(form[k]) !== JSON.stringify(was[k]);
+  const words = WORDS.some(changed);
+  const next = { ...now };
+  for (const k of new Set([...Object.keys(was), ...Object.keys(form)]) as Set<keyof T>) {
+    if (!(WORDS as readonly (keyof T)[]).includes(k) ? !changed(k) : !words) continue;
+    if (form[k] === undefined) delete next[k];
+    else next[k] = form[k];
+  }
+  return next;
+}
+
 /** How many counts `next` has that `was` didn't. */
 export const gained = (was: Plan, next: Plan) => without(next.counts, was.counts).length;
 

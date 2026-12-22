@@ -9,7 +9,7 @@ A coach can choose to save their players with us, so they are on every phone and
 - **How long:** until the coach deletes it, or two years after it was last opened. A player the coach removes goes the next time it's saved. The last 14 days are kept too, in case of a mistake, and the coach can clear those at once. Cloudflare can bring back what it stored, still locked, for up to 30 days more.
 - **Who decides:** the coach decides what is saved about a player and why. The law calls them the "controller". We only store it for them. So a player, or a parent, who wants to see, correct or delete something should ask their coach.
 
-To stop one place starting thousands of these, we hold the internet address that starts a new one in memory for an hour. We don't write it down.
+To stop one place starting thousands of these, we keep a scrambled form of the internet address that starts a new one, and delete it after a day.
 
 ## What we promise a coach about their players
 

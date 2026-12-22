@@ -14,6 +14,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { build } from "esbuild";
 import { fakeStore } from "./fake.mjs";
 import { keep } from "./keep.mjs";
 
@@ -27,12 +28,13 @@ const NOW = Math.round(Date.now() / 60_000) * 60_000;
 if (SHOTS) await mkdir(SHOTS, { recursive: true });
 
 const fake = fakeStore(Date.now());
-const server = { down: false, sent: [] };
+const server = { down: false, sent: [], from: new Set() };
 const web = createServer(async (q, r) => {
   const { pathname } = new URL(q.url, "http://x");
   if (pathname.startsWith("/api/keep/")) {
     const body = Buffer.concat(await Array.fromAsync(q));
     server.sent.push(body);
+    server.from.add(q.headers.authorization);
     if (server.down) return void q.socket.destroy();
     const headers = Object.fromEntries(Object.entries({ ...q.headers, "accept-encoding": "identity" }).filter(([k]) => k !== "host" && k !== "connection"));
     const got = THROUGH ? await fetch(THROUGH + q.url, { method: q.method, headers, body: body.length ? body : undefined }) : await keep(new Request(`http://localhost${q.url}`, { method: q.method, headers: { ...q.headers, "cf-connecting-ip": "1.1.1.1" }, body: body.length ? body : undefined }), () => fake.store);
@@ -50,6 +52,10 @@ const PLAYERS = {
   coach: "Sam", open: null,
   plans: [plan("player01", "Maya", [{ at: NOW - 15 * DAY, kind: "first", hit: 12, of: 40 }, { at: NOW - 1 * DAY, kind: "retest", hit: 23, of: 40 }]), plan("player02", "Theo", [{ at: NOW - 9 * DAY, kind: "first", hit: 18, of: 40 }]), plan("player03", "Priya", [])],
 };
+
+// How a small page of ours, such as a receipt, asks who is signed in (app/keep/pass.ts).
+const small = await build({ entryPoints: [path.join(ROOT, "app/keep/pass.ts")], bundle: true, write: false, format: "iife", globalName: "small", define: { "process.env.COACH_KEEP": '"on"' } });
+const PASS = `${small.outputFiles[0].text}; small.pass()`;
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
 const problems = [];
@@ -146,6 +152,15 @@ try {
   await phone.page.locator("img[alt*='swing' i]").first().waitFor();
   step("a wiped phone signs in with the passkey and has everything back, its picture too");
 
+  await phone.page.goto(`${HOME}preview.png`);
+  const who = await phone.page.evaluate(PASS);
+  assert.ok(who?.startsWith("Bearer ") && server.from.has(who), "a small page didn't get the coach's pass");
+  const stranger = await device("stranger");
+  await stranger.page.goto(`${HOME}preview.png`);
+  assert.equal(await stranger.page.evaluate(PASS), null);
+  assert.equal(await stranger.page.evaluate(async () => (await indexedDB.databases()).length), 0);
+  step("a small page of ours knows who is signed in, and leaves nothing behind when nobody is");
+
   await phone.open("#/account");
   await phone.tap("Add a phone or laptop");
   const add = (await phone.page.locator("main p", { hasText: "#add=" }).last().textContent()).trim();
@@ -230,8 +245,36 @@ try {
   await phone.has("Ali,Maya,Priya,Theo");
   step("the spare key opens them on a third, whose own player joins");
 
+  await phone.page.getByText("Lost a phone, or a link got out?").click();
+  await phone.shot("14-shut-out");
+  await phone.tap("Shut out all the others");
+  await phone.tap("Tap again to shut them out");
+  await phone.sees("Done. Only this device is signed in now.");
+  await phone.page.waitForFunction(() => !/Spare key made/.test(document.body.innerText));
+  for (const d of [laptop, tablet]) {
+    await d.open("#/account");
+    await d.look();
+    await d.sees("Not saving here.");
+  }
+  await laptop.shot("15-shut-out-laptop");
+  await thief.page.goto(spare.trim());
+  await thief.page.reload();
+  await thief.tap("I made it, open them");
+  await thief.sees("This key doesn't open anything any more.");
+  await phone.tap("Add a phone or laptop");
+  const fresh = (await phone.page.locator("main p", { hasText: "#add=" }).last().textContent()).trim();
+  await laptop.tap("Carry on");
+  await laptop.sees("On every phone you use.");
+  await laptop.page.goto(fresh);
+  await laptop.tap("I made it, open them");
+  await laptop.page.waitForURL("**/#/players");
+  await laptop.has("Ali,Maya,Priya,Theo");
+  await laptop.open("#/p/player01/result");
+  await laptop.page.locator("img[alt*='swing' i]").first().waitFor();
+  step("after losing one, every other device and key is shut out, and their own laptop joins again");
+
   await phone.page.getByText("Sign out, or delete it all").click();
-  await phone.shot("14-leaving");
+  await phone.shot("16-leaving");
   await phone.tap("Sign out on this device");
   await phone.tap("Tap again to sign out");
   await phone.top("Sign in");
@@ -241,22 +284,45 @@ try {
   await laptop.open("#/account");
   await laptop.has("Ali,Maya,Priya,Theo");
   await laptop.page.getByText("Sign out, or delete it all").click();
-  await laptop.shot("15-account-laptop");
+  await laptop.shot("17-account-laptop");
   await laptop.tap("Delete everything saved");
   await laptop.tap("Tap again to delete it all");
   await laptop.sees("On every phone you use.");
   assert.equal(await laptop.names(), "Ali,Maya,Priya,Theo");
   await tablet.open("#/account");
   await tablet.look();
-  await tablet.sees("Deleted elsewhere.");
-  await tablet.shot("16-gone");
-  await tablet.tap("Carry on without it");
+  await tablet.sees("Not saving here.");
+  await tablet.shot("18-gone");
+  await tablet.tap("Carry on");
   await tablet.sees("On every phone you use.");
   assert.equal(await tablet.names(), "Ali,Maya,Priya,Theo");
   await phone.open("#/account");
   await phone.tap("Sign in");
   await phone.sees("Nothing is saved with that passkey any more.");
   step("deleting it all closes every way in, and leaves each device its players");
+
+  const train = await device("on a train");
+  await train.put(PLAYERS);
+  await train.open("#/account");
+  await train.sees("On every phone you use.");
+  server.down = true;
+  await train.tap("Save my players");
+  await train.sees("Not saved yet.");
+  await train.sees("You're offline.");
+  await train.shot("19-first-save-offline");
+  server.down = false;
+  await train.page.getByText("All saved.").first().waitFor({ timeout: 12_000 }); // by itself
+  await train.sees(/^Passkey made/);
+  await train.wipe();
+  await train.open("#/account");
+  await train.tap("Sign in");
+  await train.has("Maya,Priya,Theo");
+  await train.open("#/account");
+  await train.page.getByText("Sign out, or delete it all").click();
+  await train.tap("Delete everything saved");
+  await train.tap("Tap again to delete it all");
+  await train.sees("On every phone you use.");
+  step("a first save with no signal finishes by itself, and the passkey made then opens it");
 
   assert.deepEqual(problems, []);
   console.log("every step passed");

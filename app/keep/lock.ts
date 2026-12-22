@@ -41,6 +41,8 @@ export async function keysOf(master: Bytes): Promise<Keys> {
   const [token, book, picture, names] = await Promise.all([k.token("box"), k.lock("book"), k.lock("picture"), k.names("picture names")]);
   return { token, book, picture, names };
 }
+/** Only the token: which coach this is. */
+export const tokenOf = async (master: Bytes) => (await from(master)).token("box");
 
 /** A way in: the token that asks for it, the name the server knows it by, and the key the master is locked with. */
 export type Door = { token: string; name: string; key: CryptoKey };
