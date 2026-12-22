@@ -6,9 +6,9 @@
 import { useCallback, useMemo, useState } from "react";
 import { ArrowLeft, Plus, Send, X } from "lucide-react";
 import { Segment, Segments } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
-import { look } from "../ghost/look";
 import { BeforeAfter, ByHand, Cue, DISPLAY, Label, LinkButton, MadeUp, SendBox } from "./bits";
 import { BRAND_FILE } from "./brand";
 import { drawResult, fileOf, sendFile } from "./picture";
@@ -44,7 +44,7 @@ function Card({ plan }: { plan: Plan }) {
       {other && (
         <div className="flex items-baseline justify-between gap-4 border-t pt-4 text-[14.5px]">
           <span className="text-(--soft)">Not coached: {plan.other}</span>
-          <span className={cn(look.value, "shrink-0")}>
+          <span className={cn(mono.value, "shrink-0")}>
             {other.before.hit}/{other.before.of} → {other.after.hit}/{other.after.of}
           </span>
         </div>
@@ -163,7 +163,7 @@ function SwingSlot({ side, still, name, href, onDrop }: { side: Side; still: Sti
         ) : (
           <span className="flex aspect-4/5 flex-col items-center justify-center gap-2 border border-dashed border-(--line-strong) text-(--soft)">
             <Plus aria-hidden className="size-5" />
-            <span className={look.label}>Add {side}</span>
+            <span className={mono.label}>Add {side}</span>
           </span>
         )}
       </a>

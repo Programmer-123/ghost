@@ -7,9 +7,9 @@
 import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Copy, X } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
-import { look } from "../look";
 
 // ---- what a page remembers ------------------------------------------------------------------------------------
 
@@ -137,7 +137,7 @@ export function AimScreen({ kicker, name, title = "Aim here", words, doneLabel, 
       <div className="flex shrink-0 flex-col gap-3 landscape:w-[34%] landscape:max-w-md">
         <div className="flex items-start justify-between gap-4">
           <div className="flex flex-col gap-1">
-            <span className={cn(look.label, "text-muted-foreground")}>{kicker}</span>
+            <span className={cn(mono.label, "text-muted-foreground")}>{kicker}</span>
             {name && <span className="ghost-swing-display text-[clamp(28px,6vmin,56px)] leading-none wrap-anywhere text-foreground">{name}</span>}
           </div>
           <div className="flex shrink-0 flex-col items-stretch gap-2">
@@ -197,7 +197,7 @@ export function SnippetPanel({ yaml, title, label, empty, copiedWords, children 
   return (
     <div className="flex flex-col gap-2 border-t pt-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className={cn(look.label, "text-foreground")}>{title}</span>
+        <span className={cn(mono.label, "text-foreground")}>{title}</span>
         <Button variant="outline" onClick={copy} disabled={!yaml}>
           <Copy aria-hidden /> Copy
         </Button>

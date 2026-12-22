@@ -5,9 +5,9 @@
 import { useCallback, useMemo, useState } from "react";
 import { ArrowLeft, Send } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
+import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
-import { look } from "../ghost/look";
 import { ByHand, DISPLAY, Label, MadeUp } from "./bits";
 import { BRAND_FILE } from "./brand";
 import { fileOf, sendFile } from "./picture";
@@ -85,7 +85,7 @@ export function Record({ store, now }: { store: Store; now: number }) {
                     <span className="truncate text-[17px]">{who(r.plan)}</span>
                     <span className="truncate text-[13.5px] text-(--soft)">{shotWords(r.plan)}</span>
                   </span>
-                  <span className={cn(look.value, "shrink-0 text-[17px]")}>
+                  <span className={cn(mono.value, "shrink-0 text-[17px]")}>
                     <span className="text-muted-foreground">{rate(r.before)} → </span>
                     <span className="text-(--you)">{rate(r.after)}%</span>
                   </span>

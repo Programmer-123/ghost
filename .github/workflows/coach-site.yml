@@ -10,13 +10,11 @@ on:
     branches: [main]
     paths:
       - app/coach/**
+      - app/film/**
       - app/ghost/target/**
-      - app/ghost/look.ts
-      - app/ghost/swing-view.css
-      - app/globals.css
+      - app/ghost/colours.ts
       - components/ghost/**
-      - components/layout/site-shell.css
-      - components/ui/**
+      - lib/utils.ts
       - public/coach/**
       - public/ghost/fonts/**
       - scripts/build-coach-site.mjs

@@ -2,6 +2,8 @@
 // hairline-ruled regions instead of cards, thin Sora titles, DM Mono capitals for labels and
 // read-outs, square controls. The tokens and fonts behind them are in ghost.css and swing-view.css.
 
+import { mono } from "@/components/ghost/mono";
+
 export const look = {
   /** A ruled region: hairline border, no fill, square. */
   card: "border bg-(--panel)",
@@ -9,14 +11,12 @@ export const look = {
   pad: "p-4 sm:p-6",
   /** A region title, thin. */
   title: "ghost-swing-title text-[19px] leading-snug tracking-[-0.015em]",
-  /** A small mono capitals label, like "COACH'S CALL". */
-  label: "font-mono text-[10.5px] leading-4 font-normal tracking-[0.2em] uppercase",
+  /** The small mono label and value, which the coach pages share. */
+  ...mono,
   /** A button's shape. Square in this look; kept so callers say what they mean. */
   pill: "",
   /** A small bracketed read-out (badges): [ SAMPLE ]. */
   chip: "",
-  /** A number with its unit, kept on one line ("133.2 km/h"), in the mono face. */
-  value: "font-mono text-[0.94em] whitespace-nowrap tabular-nums",
   /** The 3D view's height below lg, where the coach's call sits under it and the stage grows with the call. */
   stageView: "h-[max(20rem,min(52vh,520px))]",
   /**

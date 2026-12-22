@@ -37,6 +37,16 @@ test("everyone re-tested is in the total, up or down, and the rest are owned up 
   assert.equal(months(total), "Nov to Dec 2026");
 });
 
+test("a team that changes shot before a re-test is due leaves nobody out, and after it does", () => {
+  const team = { id: "team0001", name: "Imperial squash" };
+  const old = { ...plan([[0, "first", 14]]), id: "old00001", made: T0, player: "Zoë", team, ended: true };
+  const next = (days: number) => ({ ...old, id: "new00001", made: T0 + days * DAY_MS, ended: undefined, counts: [], aim: { on: "words" as const, shot: "drop", target: "In the front box" } });
+  assert.equal(totalOf([old, next(5)], now).missing, 0);
+  assert.equal(totalOf([old, next(15)], now).missing, 1); // it was due on day 14
+  assert.equal(totalOf([old, { ...next(5), player: "Sam" }], now).missing, 1);
+  assert.equal(totalOf([old, { ...next(5), aim: old.aim }], now).missing, 1); // the next fix on the same shot
+});
+
 test("the newest re-test counts, as on the player's own result, and the shot that isn't coached never does", () => {
   const p = plan([[0, "first", 10], [14, "retest", 24], [28, "retest", 14]]);
   p.counts.push({ at: T0 + 14 * DAY_MS, kind: "retest", hit: 40, of: 40, other: true });
