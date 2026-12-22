@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { addPoint, newMatch, parseMatches, putMatch } from "../game/match";
+import { sampleMatches } from "../game/sample";
 import { asksWay, bodyOf, withWay } from "../swing/body";
 import { LM, METRICS, type Pose, type Spot3 } from "../swing/measure";
 import { bring, copyDue, readCopy, sameOwner, writeCopy, type Owned, type OwnedBody } from "./copy";
@@ -23,6 +25,19 @@ test("a copy brings every player and picture back to an empty browser", async ()
   const { still } = back.stills[0];
   assert.deepEqual(new Uint8Array(await still.image.arrayBuffer()), JPEG);
   assert.deepEqual([still.w, still.h, still.view, still.marks], [1600, 900, picture.still.view, picture.still.marks]);
+});
+
+test("a copy brings every match back with its points, and never a made-up one", async () => {
+  const m = addPoint(newMatch({ player: "Maya", against: "Jo", first: "us", format: { games: 6 } }, NOW), { won: false, end: "miss", stroke: "backhand", where: "long" });
+  const made = sampleMatches(NOW);
+  const back = await readCopy(new Blob([await writeCopy(EMPTY_STORE, [], [], null, [m, ...made])]));
+  assert.deepEqual(back?.matches, [m]);
+  assert.deepEqual((await readCopy(new Blob([await writeCopy(store, [])])))?.matches, [], "one saved before there were any still opens");
+  assert.deepEqual(putMatch({ list: made }, m).list, [m], "and the first real one clears the made-up ones away");
+  assert.equal(putMatch({ list: made }, { ...made[0], done: undefined }).list.length, made.length);
+  assert.deepEqual(parseMatches(JSON.stringify({ list: [m] })).list, [m]);
+  const late = NOW + 7 * DAY_MS;
+  assert.deepEqual([copyDue(EMPTY_STORE, late, [m]), copyDue(EMPTY_STORE, NOW, [m]), copyDue({ ...EMPTY_STORE, copied: NOW + 1 }, late, [m]), copyDue(EMPTY_STORE, late, made)], [{ since: 0, matches: 1 }, null, null, null]);
 });
 
 test("made-up players stay out of a copy", async () => {

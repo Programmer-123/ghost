@@ -116,8 +116,9 @@ export function MatchPage({ m, store, back, is = "here", onCarryOn, onFinish, on
                 </>
               ) : (
                 <>
-                  <Next>Send it to {m.player ? `${m.player}'s` : "their"} coach.</Next>
-                  {send("Send it to their coach")}
+                  {m.player && <LinkButton href={gameHref(m.player)} className="h-auto! min-h-14! py-2! text-center leading-snug whitespace-normal! wrap-anywhere sm:self-start sm:px-7!">See {m.player}&apos;s game</LinkButton>}
+                  <Next>Not the coach? Send it to them.</Next>
+                  {send("Send it to their coach", Boolean(m.player))}
                   <Note>It stays on this phone until you send it. The link has the names and every point in it.</Note>
                 </>
               )}

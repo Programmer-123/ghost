@@ -2,7 +2,7 @@
 
 // One player's whole game, for their coach: what costs them the most, what to do about it, and whether the last fix
 // worked. The part at the top is the one the page is about, and tapping another part of their game turns the page to
-// that. The four steps are the same whatever the part: find it here, see why on film, pick one fix, prove it.
+// that. The steps are the same whatever the part: find it here, pick one fix, prove it.
 
 import { useState, type ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
@@ -107,35 +107,19 @@ function Empty({ name, tap, back }: { name: string; tap: string; back: Way }) {
 
 // ---- what to do about it ------------------------------------------------------------------------------------------
 
-/** What filming twenty of them is called, or null where a camera behind the player can't help. */
-const FILM: Record<Part, string | null> = {
-  serve: "second serves", return: "returns", forehand: "forehands", backhand: "backhands", net: "volleys", depth: "rally balls", movement: null,
-};
 function Path({ g, cost, name, now, tap }: { g: Game; cost: Cost; name: string; now: number; tap: string }) {
   const { part } = cost;
   const plan = planFor(g, part), set = Boolean(plan?.cue);
   const about = part === "return" ? sideOf(cost) : (mostly(cost)?.where ?? null);
   const start = startFor(part, about ?? "");
-  const film = FILM[part], moved = plan && since(g.matches, part, plan.made);
+  const moved = plan && since(g.matches, part, plan.made);
   const test = plan && outcome(plan);
   const went = part === "return" ? (about ? `Most were on the ${about}, so the list starts there.` : "") : about ? `Most went ${about === "net" ? "in the net" : about}, so look for what does that.` : "";
   return (
     <section className="flex flex-col gap-2">
       <h2 className="pb-3 text-[21px] leading-tight">What to do about {THE[part]}</h2>
-      <ol className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-3 lg:gap-x-12">
-        <Step n={1} title="See why" done={false}>
-          {film ? (
-            <>
-              <p>Film about 20 {film} and mark each one in or out. The page lays one that went in over one that didn&apos;t, and says what the body did differently, if it&apos;s enough to tell.</p>
-              <LinkButton href={plan ? `#/p/${plan.id}/why` : "#/why"} variant={set ? "outline" : "default"} className="self-start">
-                Film 20 {film}
-              </LinkButton>
-            </>
-          ) : (
-            <p>The camera can&apos;t check this one yet. Watch where {name} stands when the other player hits, and what the feet do straight after {whose(name)} own shot.</p>
-          )}
-        </Step>
-        <Step n={2} title="Pick one fix" done={set}>
+      <ol className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-2 lg:gap-x-20">
+        <Step n={1} title="Pick one fix" done={set}>
           {plan && set ? (
             <>
               <p className="ghost-voice text-[26px] leading-[1.15] text-balance text-foreground">{plan.cue}</p>
@@ -149,13 +133,13 @@ function Path({ g, cost, name, now, tap }: { g: Game; cost: Cost; name: string; 
           ) : (
             <>
               <p>Pick what you see from a list, change the words to yours, and send it with a drill. {went}</p>
-              <LinkButton href={newFor(name, part, about)} variant={film ? "outline" : "default"} className="self-start">
+              <LinkButton href={newFor(name, part, about)} className="self-start">
                 Pick the fix
               </LinkButton>
             </>
           )}
         </Step>
-        <Step n={3} title="Prove it" done={Boolean(test) && moved?.is !== "early"}>
+        <Step n={2} title="Prove it" done={Boolean(test) && moved?.is !== "early"}>
           {plan && set && moved ? (
             <>
               {test && (

@@ -310,11 +310,12 @@ export function parseMatches(raw: string | null): Matches {
   }
 }
 const sorted = (list: readonly Match[]) => list.filter((m, i) => list.findIndex((o) => o.id === m.id) === i).sort((a, b) => b.at - a.at).slice(0, MOST_MATCHES);
-/** A match kept, in place of the same one. One from a link never takes the place of a longer one already here. */
+/** A match kept, in place of the same one. One from a link never takes the place of a longer one already here. The first
+ *  real one clears the made-up ones away, as the first real player does. */
 export function putMatch(all: Matches, m: Match, fromLink = false): Matches {
   const here = all.list.find((o) => o.id === m.id);
   if (fromLink && here && here.points.length > m.points.length) return all;
   const gone = all.gone?.filter((g) => g !== m.id);
-  return { list: sorted([m, ...all.list.filter((o) => o.id !== m.id)]), ...(gone?.length ? { gone } : {}) };
+  return { list: sorted([m, ...all.list.filter((o) => o.id !== m.id && (m.sample || !o.sample))]), ...(gone?.length ? { gone } : {}) };
 }
 export const dropMatch = (all: Matches, id: string): Matches => ({ list: all.list.filter((m) => m.id !== id), gone: [...(all.gone ?? []).filter((g) => g !== id), id].slice(-MOST_GONE) });

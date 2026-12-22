@@ -237,7 +237,7 @@ export function Players({ store, matches, now, onStore, onClearSamples }: { stor
             </Button>
           </div>
         )}
-        {!made && store.plans.length + teams.length > 0 && <KeepCopy store={store} onStore={onStore} />}
+        {!made && (store.plans.length + teams.length > 0 || matches.some((m) => !m.sample)) && <KeepCopy store={store} onStore={onStore} />}
       </div>
     </div>
   );
