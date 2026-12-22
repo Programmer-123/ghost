@@ -7,14 +7,16 @@
 // It never promises that better filming makes every number readable: one phone can't see everything from one place.
 // No React and no browser calls, so check.test.ts can run it.
 
-import { LM, forwardOf, median, nearest, torsoOf, type Hand, type Pose, type Spot } from "../swing/measure";
+import { FEWEST } from "../swing/compare";
+import { ENOUGH, LM, forwardOf, median, nearest, torsoOf, type Hand, type Pose, type Spot } from "../swing/measure";
 import { AFTER_MS, BEFORE_MS } from "../swing/pictures";
 
 /** Swings looked at, spread through the clip, with every picture round each hit. On 101 of 102 copies of the test clips
  *  that gave the same answer as looking at every swing (README), in a third of the time. */
 export const LOOKED_AT = 4;
-/** Swings to ask for. With fewer in each video, ordinary swing-to-swing change hides all but a very big one. */
-const ENOUGH_HITS = 6;
+/** Hits to film first, to test the spot before the real video. Three swings found 95 in 100 of what was wrong with the
+ *  test clips, and wrongly complained about 1 in 100 of the good ones. Two found 84. (README) */
+export const TRY = ENOUGH.swings;
 
 /** What was looked at in a clip. */
 export type Seen = {
@@ -60,6 +62,9 @@ const MOST = 0.9;
 /** Average brightness where the tracker began to lose the player: 46 lost 3 pictures in 100, 34 lost 43. */
 export const DARK = 40;
 const HALF = 0.5;
+/** How far apart the shoulders are at the hit, in torsos, once somebody is seen from behind or in front. On the test clips
+ *  it was 0.27 at most from the side and 0.33 at least from behind. */
+const ACROSS = 0.3;
 /** Swings that have to agree before a clip is told how it was filmed. One can be a stray sound with nobody swinging. */
 const AGREE = 2;
 
@@ -90,7 +95,11 @@ export function factsOf(seen: Seen, hand: Hand): Facts {
 
   // Nose to the lower foot is about nine tenths of somebody standing. A foot outside the picture still has a guess.
   const tall = at.map(({ p }) => (Math.max(...FEET.map((f) => p.p[f].y)) - p.p[LM.nose].y) / 0.92 / Math.max(1, aspect));
-  const views = at.map(({ ps, i, p }): View => (forwardOf(ps, i, wrist, aspect, torsoOf(flat(p))) ? "side" : p.p[LM.lShoulder].x < p.p[LM.rShoulder].x ? "behind" : "front"));
+  const views = at.map(({ ps, i, p }): View | null => {
+    const torso = torsoOf(flat(p)), wide = p.p[LM.rShoulder].x - p.p[LM.lShoulder].x;
+    if (forwardOf(ps, i, wrist, aspect, torso)) return "side";
+    return (Math.abs(wide) * aspect) / torso < ACROSS ? null : wide > 0 ? "behind" : "front";
+  });
   const count = (v: View) => views.filter((x) => x === v).length;
   const view = (["side", "behind", "front"] as const).reduce((a, b) => (count(b) > count(a) ? b : a));
   return {
@@ -107,7 +116,7 @@ export function factsOf(seen: Seen, hand: Hand): Facts {
 }
 
 /** What can be wrong, worst first. */
-export const FAULTS = ["dark", "far", "nobody", "crowd", "jumped", "not-side", "head", "feet", "hand", "few"] as const;
+export const FAULTS = ["dark", "far", "nobody", "crowd", "jumped", "not-side", "head", "feet", "hand", "few", "try"] as const;
 export type FaultId = (typeof FAULTS)[number];
 /** Nothing in a clip with one of these can be used. With any other, some of it still can be. */
 const STOPS: ReadonlySet<FaultId> = new Set(["dark", "far", "nobody", "crowd", "jumped", "not-side"]);
@@ -123,7 +132,9 @@ const WRONG: Record<FaultId, (f: Facts) => boolean> = {
   head: (f) => f.headOut,
   feet: (f) => f.feetOut,
   hand: (f) => f.handOut,
-  few: (f) => f.heard < ENOUGH_HITS,
+  few: (f) => f.heard < TRY,
+  // Nothing wrong with where the phone is, but not a video to measure from.
+  try: (f) => f.heard < FEWEST,
 };
 /** The first thing wrong, or null. */
 export const faultOf = (f: Facts): FaultId | null => FAULTS.find((id) => WRONG[id](f)) ?? null;
@@ -151,19 +162,17 @@ const SAID: Record<FaultId, (f: Facts, side: string) => [reason: string, fix: st
   head: () => ["Your head is out of the picture at the hit.", "Tip the phone back a little, or move it back a step."],
   feet: () => ["Your feet are out of the picture at the hit, so your front knee can't be read.", "Move the phone back until there's floor showing below your feet."],
   hand: () => ["Your hitting hand is out of the picture at the hit.", "Point the phone so you're in the middle, with room either side."],
-  few: (f) => [`Only ${f.heard === 1 ? "one hit was" : `${f.heard} hits were`} heard. That's too few to tell a real change from an ordinary swing.`, "Film about ten swings."],
+  few: (f) => [`Only ${f.heard === 1 ? "one hit was" : "two hits were"} heard. That's too few to go by.`, "Film at least three, with the sound on."],
+  try: () => ["The phone is in a good spot.", "Leave it there and film about ten swings."],
 };
 
 /** The fix for a clip not filmed side on. spots.ts has better words where the sport and shot are known. */
 export const SIDE_ON = "Put the phone side on, level with you.";
 /** `numbers`: what the body check measures, and whether it could be read in at least half the swings. */
 export function verdictOf(f: Facts, side = SIDE_ON, numbers: readonly { name: string; read: boolean }[] = []): Verdict {
-  const fault = faultOf(f);
-  if (!fault) {
-    const lost = numbers.filter((n) => !n.read).map((n) => n.name.toLowerCase());
-    if (lost.length && lost.length === numbers.length) return { fault: "blank", stops: false, reason: "You can be seen, but none of the numbers could be read.", fix: side };
-    return { fault, stops: false, reason: lost.length ? `This video can be read, all but your ${lost.join(" and ")}.` : "This video can be read.", fix: "" };
-  }
+  const fault = faultOf(f), lost = numbers.filter((n) => !n.read).map((n) => n.name.toLowerCase());
+  if ((!fault || fault === "try") && lost.length && lost.length === numbers.length) return { fault: "blank", stops: false, reason: "You can be seen, but none of the numbers could be read.", fix: side };
+  if (!fault) return { fault, stops: false, reason: lost.length ? `This video can be read, all but your ${lost.join(" and ")}.` : "This video can be read.", fix: "" };
   const [reason, fix] = SAID[fault](f, side);
   return { fault, stops: STOPS.has(fault), reason, fix };
 }

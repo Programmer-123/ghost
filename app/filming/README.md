@@ -35,13 +35,24 @@ aryan's side-on squash forehands (clip 5382, 15 hits, 640x360 at 60 a second) an
 | Average brightness under 40 of 255, with pictures lost | Too dark. At 6% of the light the clip averaged 46 and lost 3 pictures in 100, at 3% it averaged 34 and lost 43. |
 | Under half the pictures have a body | Couldn't find you: nearer. |
 | The body check's own reader held the clip back: somebody else in it, or the body jumping about (`app/swing/alone.ts`) | Only you in the picture. |
-| Filmed from behind or in front | Neither number can be read: where to stand it for this shot. |
+| Filmed from behind or in front: the hand isn't moving across the picture at the hit, and the shoulders are at least 0.3 of a torso apart | Neither number can be read: where to stand it for this shot. |
 | Head, feet or hitting hand outside the picture at half the hits, two at least | Which one, and how to move the phone. The rest is still used. |
-| Fewer than 6 hits heard | Film about ten. |
+| 1 or 2 hits heard | Too few to go by. |
+| 3 to 5 hits heard, and nothing else wrong | The phone is in a good spot: leave it there and film about ten. |
 
 It looks at four swings spread through the clip, every picture round each. Run on 102 copies of the test clips (untouched, and spoiled as above), that gave the same answer as looking at every swing on 101. The last was filmed too far away: every one of the four had the tracker jumping about, so it says that instead, and still asks for the phone nearer.
 
 None of the untouched clips, and none of the copies that did no harm (dim, slightly blurred, hazy, hand-held), was wrongly stopped. The only complaint about them was "filmed from behind", on the ones that were.
+
+**Three hits first.** The page asks for three hits to test the spot before the real video. To see whether three is enough, swings were picked at random from each of 98 copies with enough of them, 40 times a copy, and the answer compared with the one from all of that clip's swings:
+
+| Swings looked at | Something wrong, and it said so | Nothing wrong, and it complained |
+|---|---|---|
+| 2 | 84 in 100 | 1 in 100 |
+| 3 | 95 in 100 | 1 in 100 |
+| 4 | 99 in 100 | 1 in 100 |
+
+The complaints were all on spoiled copies that only just passed (3% of the light, heavy grain, a hand or the toes cut off). None was on an untouched clip.
 
 **Slow motion isn't caught yet.** An iPhone can save a slow motion clip as an ordinary one with the middle slowed down. Most of its hits can't be heard, and what is heard is often not the hit, so the pictures are of the wrong moment. A rule on how fast the hand moved was tried here and dropped: it called a real clip slowed down because a bounce had been heard as a hit. The body check is getting a test on the sound's pitch (`app/swing/slowed.ts`), which this should use once it's in. Until then the page asks for normal video.
 

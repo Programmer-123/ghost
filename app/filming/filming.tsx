@@ -166,7 +166,7 @@ function DownloadNote() {
   }, []);
   return (
     <p className="max-w-[60ch] text-[15px] leading-relaxed text-(--soft)">
-      Filmed already? Check it here first. The video stays on this phone.
+      Film three hits first and check them here, before you film the ten. The video stays on this phone.
       {!ready && ` The first check downloads about ${DOWNLOAD_MB} MB, so use Wi-Fi if you can.`}
     </p>
   );

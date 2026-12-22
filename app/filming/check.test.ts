@@ -50,7 +50,8 @@ test("each thing that spoils a clip is named", () => {
     ["head", clip({ tall: 0.8, down: -0.05 })],
     ["feet", clip({ tall: 0.9, down: 0.2 })],
     ["hand", clip({ along: 0.95 })],
-    ["few", clip({ hits: HITS.slice(0, 4) })],
+    ["few", clip({ hits: HITS.slice(0, 2) })],
+    ["try", clip({ hits: HITS.slice(0, 4) })],
   ];
   for (const [fault, seen] of cases) assert.equal(says(seen), fault, `${fault}: ${JSON.stringify(factsOf(seen, "right"))}`);
   assert.deepEqual(cases.map(([f]) => f), [...FAULTS], "every fault has a case, in order");
@@ -70,6 +71,20 @@ test("a good video says which number it can't give", () => {
   assert.equal(said(true, true).reason, "This video can be read.");
   assert.equal(said(false, true).reason, "This video can be read, all but your front knee bend.");
   assert.deepEqual([said(false, false).fault, said(false, false).fix], ["blank", "Stand it there."]);
+});
+
+test("three hits are enough to test the spot, and not enough to measure from", () => {
+  const three = factsOf(clip({ hits: HITS.slice(0, 3) }), "right"), { reason, fix, stops } = verdictOf(three, "Stand it there.", [{ name: "Front knee bend", read: false }, { name: "Lean into the shot", read: true }]);
+  assert.deepEqual([reason, fix, stops], ["The phone is in a good spot.", "Leave it there and film about ten swings.", false]);
+  assert.equal(verdictOf(three, "Stand it there.", [{ name: "Front knee bend", read: false }]).fault, "blank", "a spot no number can be read from isn't a good one");
+  assert.equal(says(clip({ behind: true, hits: HITS.slice(0, 3) })), "not-side");
+});
+
+test("a hand that isn't moving across, on somebody seen side on, isn't taken for a video from behind", () => {
+  const seen = clip(), still = new Set([0, 1, 2]);
+  const poses = seen.poses.map((q, i) => (still.has(Math.floor(i / 34)) ? { ...q, p: q.p.map((s, k) => (k === LM.rWrist ? { ...s, x: 0.55 } : s)) } : q));
+  assert.equal(says({ ...seen, poses }), null);
+  assert.equal(says({ ...seen, poses: poses.filter((_, i) => i < 34 * 3), hits: HITS.slice(0, 3), heard: 10 }), null);
 });
 
 test("a tracker that jumps about because the player is tiny is told to go nearer", () => {

@@ -58,7 +58,7 @@ export function Result({ verdict, body, frame }: Checked) {
   return (
     <section aria-label="What it found" className="ghost-hud grid grid-cols-[minmax(0,1fr)] gap-8 p-6 sm:p-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:gap-14">
       <div className="flex flex-col items-start gap-6">
-        <Tag tone={stops ? "error" : "plain"}>{stops ? "FILM IT AGAIN" : fault ? "PARTLY READABLE" : "GOOD TO USE"}</Tag>
+        <Tag tone={stops ? "error" : "plain"}>{stops ? "FILM IT AGAIN" : fault === "try" ? "GOOD SPOT" : fault ? "PARTLY READABLE" : "GOOD TO USE"}</Tag>
         <h2 className={cn(DISPLAY, "text-[clamp(34px,9.4vw,56px)] leading-[1.04] text-balance")}>{reason}</h2>
         {fix && (
           <p className="text-[19px] leading-snug text-pretty" style={{ color: GHOST_COLOUR }}>
