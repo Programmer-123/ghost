@@ -4,7 +4,6 @@ faked everywhere."""
 from __future__ import annotations
 
 import json
-import os
 
 import pytest
 
@@ -294,7 +293,6 @@ def test_links_name_only_drills_that_exist_and_the_audit_is_blind(bank, monkeypa
 def test_the_audit_lists_what_it_finds_wrong_and_does_not_check_links_older_than_the_book(bank, monkeypatch):
     read_bank(bank)
     (bank / "cue_drills.json").write_text('{"c1": ["gone"]}')
-    os.utime(bank / "cue_drills.json", (1, 1))
     drills.build(["squash"], library(monkeypatch, bank, join=False))
     monkeypatch.setattr(cl, "load_cards", lambda for_player: pytest.fail("the links are old"))
 
