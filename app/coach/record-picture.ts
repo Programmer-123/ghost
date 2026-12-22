@@ -2,7 +2,7 @@
 // re-test, and who is in it. No names, and nothing on it that the page doesn't say.
 
 import { YOU_COLOUR } from "../ghost/colours";
-import { H, INK, M, MOCK, SOFT, W, faces, lines, start } from "./picture";
+import { H, INK, M, SOFT, W, faces, lines, start } from "./picture";
 import { rate } from "./plan";
 import { LINE_WORDS, clearWords, headline, months, range, whoWords, type Total } from "./record";
 
@@ -10,10 +10,8 @@ export async function drawRecord(total: Total, coach: string): Promise<HTMLCanva
   const f = await faces();
   const d = start(H, f);
   if (!d) return null;
-  const { canvas, g, label, rule, name } = d;
-  name(M, 112);
-  if (total.mock) label("[ mock ]", W - M, 110, { colour: MOCK, right: true });
-  else if (coach) label(coach, W - M, 110, { colour: SOFT, right: true });
+  const { canvas, g, label, rule, top: head } = d;
+  head(coach, total.mock);
 
   g.fillStyle = INK;
   g.font = `200 96px ${f.body}`;
