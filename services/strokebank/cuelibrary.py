@@ -239,6 +239,8 @@ class Recipe(NamedTuple):
     card_head: str
     card: Callable[[dict], str]
     card_orders: tuple[Callable, ...]
+    # (draft, everything on the list, ids of what it joins, the items behind it) -> card
+    join: Callable = lambda draft, part, mine, members: card_from(draft, members)
 
 
 CUES = Recipe(
@@ -264,7 +266,7 @@ def group(sport: str, stroke: str, cues: list[dict], ask: Callable, how: Recipe 
         drafts = ask(how.group_system, listed(sport, stroke, how.item_head, [how.item(c) for c in part]),
                      how.drafts).cards
         ids, left = each_once([d.members for d in drafts], len(part))
-        return ([card_from(d, [part[i] for i in mine]) for d, mine in zip(drafts, ids) if mine]
+        return ([how.join(d, part, mine, [part[i] for i in mine]) for d, mine in zip(drafts, ids) if mine]
                 + [how.alone(part[i]) for i in left])
 
     ordered = sorted(cues, key=how.item_order)
@@ -283,7 +285,7 @@ def merge(sport: str, stroke: str, cards: list[dict], ask: Callable, how: Recipe
             if len(mine) == 1:  # nothing joined: keep the wording it already had
                 out.append(part[mine[0]])
             elif mine:
-                out.append(card_from(d, [m for i in mine for m in part[i]["members"]]))
+                out.append(how.join(d, part, mine, [m for i in mine for m in part[i]["members"]]))
         return out + [part[i] for i in left]
 
     for r in range(MERGE_ROUNDS):

@@ -17,7 +17,7 @@ def drill(t=0, **kw) -> dr.DrillRead:
         t=t, name="Shadow swing to a stop", steps="Swing without a ball and freeze at the finish.",
         short="Swing with no ball and freeze.", alone_or_feed=True, fault="falling over", feel="",
         stroke="Forehand drive", level_hint="any", equipment="", needs=["none"], home_ok=True, dose="", safety="",
-        clear=True), **kw})
+        clear=True, easier="", harder="", target=""), **kw})
 
 
 def cue(t=0, **kw) -> dr.CueRead:
@@ -149,7 +149,7 @@ def test_only_doses_and_numbers_the_coach_said_are_kept():
 def read_bank(bank, **per_video) -> None:
     """Four videos read: the same drill in v0..v2 (channels 0, 1, 2) and v3 (channel 0 again)."""
     save(bank / dr.READ, [{"video": f"v{i}", "channel": f"Coach Club {i % 3}", "sport": "squash", "source": "subs",
-                           "model": "m", "dropped": {}, "cues": [cue(20 * i).model_dump()],
+                           "model": "m", "prompt": dr.PROMPT_VERSION, "dropped": {}, "cues": [cue(20 * i).model_dump()],
                            "drills": [drill(20 * i, **per_video.get(f"v{i}", {})).model_dump()]} for i in range(4)])
 
 
@@ -160,7 +160,8 @@ def library(monkeypatch, bank, join=True):
         n = len(text.splitlines()) - 2
         card = drills.DrillDraft(
             name="Freeze the finish", steps="Swing with no ball and hold the finish.", short="x" * 201,
-            fixes=["losing balance"], feel="", equipment="", safety="invented warning", members=[*range(n), 99])
+            fixes=["losing balance"], feel="", equipment="", safety="invented warning", members=[*range(n), 99],
+            easier=[], harder=[1, 0, 99], target=[2])
         return drills.DrillDrafts(cards=[card] if join else [])
 
     return ask
@@ -182,6 +183,43 @@ def test_the_book_counts_channels_doses_and_needs_in_code(bank, monkeypatch):
     assert card["id"] not in (bank / "DRILLBOOK.md").read_text()
     behind = json.loads((bank / "drillbook_members.json").read_text())[card["id"]]
     assert behind == ["v0@0#0", "v1@20#0", "v2@40#0", "v3@60#0"]
+
+
+def test_easier_harder_and_target_are_a_coachs_own_note_with_its_channels(bank, monkeypatch):
+    read_bank(bank, v0={"harder": "Use a smaller target", "easier": "Stand closer"}, v1={"harder": "Shrink the target"},
+              v3={"easier": "Slow the ball down", "harder": "Go faster"})
+    drills.build(["squash"], library(monkeypatch, bank))
+    [card] = drills.load_drills(for_player=False)
+    assert (card["harder"], card["harder_channels"]) == ("Shrink the target", 2)  # channels 1 and 0 say the same
+    assert (card["easier"], card["easier_channels"]) == ("Stand closer", 1)  # Claude named nobody: still not lost
+    assert (card["target"], card["target_channels"]) == ("", 0)  # the drill Claude named has none
+    assert card["alone_or_feed"] and card["equipment"] == "" and not any(k.endswith("_by") for k in card)
+    assert "Harder: Shrink the target." in drills.markdown([card])
+    assert drills.drill_id("squash", card["stroke"], {**card, "harder": "Go faster"}) != card["id"]
+
+
+def test_a_bad_easier_harder_or_target_is_left_empty_and_the_drill_stays():
+    said = "to make it harder move the target closer to the side wall and go again"
+    v = {"id": "v", "channel": "", "lines": [(0, said)]}
+    row = drill(target="Land 7 in the box", harder="Move the target closer to the side wall and go again",
+                easier="word " * 29).model_dump()
+    [kept], why = dr.checked(v, [row], lambda notes: {0: "Shorter: use a big target"} if len(notes) == 2 else {})
+    assert [kept[k] for k in dr.EXTRAS] == ["Shorter: use a big target", "", ""] and not why
+
+
+def test_drills_read_with_older_questions_are_read_again(bank, monkeypatch):
+    read_bank(bank)
+    rows = [json.loads(x) for x in (bank / dr.READ).read_text().splitlines()]
+    (bank / "subs").mkdir()
+    for r in rows:
+        (bank / "subs" / f"{r['video']}.vtt").write_text(f"00:00:00.000 --> 00:00:09.000\n{talk('full')}")
+    rows[0] = {**rows[0], "prompt": 1}
+    rows[1] = {**rows[1], "prompt": 1, "drills": []}
+    save(bank / dr.READ, rows)
+    assert [v["id"] for v in dr.to_read(["squash"])] == ["v0"]  # v1 has no drills: nothing to ask again
+    answers(monkeypatch, lambda text, out: reads(text, drills=[drill(target="Three in a row")]))
+    dr.read(None, "m", "medium", 1, ["squash"])
+    assert dr.best_reads()["v0"]["prompt"] == dr.PROMPT_VERSION and dr.to_read(["squash"]) == []
 
 
 def test_a_drill_one_channel_teaches_and_an_unclear_one(bank, monkeypatch):

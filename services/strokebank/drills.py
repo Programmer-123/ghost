@@ -18,6 +18,11 @@ Steps, from services/ (each resumes; exit 3 means the plan's limit, run it again
     python -m strokebank.drills cues-out              # -> cues_text.jsonl, more cues for the cue library to count
     python -m strokebank.drills approve <drill id> ... --by <name>
 
+A card has: name, steps, short (200 characters or less), fixes, feel, equipment, needs, alone_or_feed, home_ok, levels,
+safety, dose_said, and easier, harder and target with how many channels say each (easier_channels ...). Those three are
+one coach's note in our words, '' when no coach gave one. page_ok: short enough for the coach page, and to be done alone
+or with a simple feed. cue_drills.json: {cue card id: [drill ids, best first]}.
+
 drillbook*.json and DRILLBOOK.md hold no video ids, links or channel names; drillbook_members.json says which videos
 are behind a card, and stays local. No drill wording is shown to a player until a person has approved that exact text:
 `load_drills(for_player=True)` returns approved drills only, listed in docs/strokebank/drill_approvals.json.
@@ -38,7 +43,7 @@ from pydantic import BaseModel, Field
 
 from strokebank import cuelibrary as cl
 from strokebank.cuejudge import SPORT_ORDER
-from strokebank.drillread import SHORT, best_reads, cues_out, lines_in, read, videos
+from strokebank.drillread import EXTRAS, SHORT, best_reads, cues_out, lines_in, read, videos
 from strokebank.planclaude import OPUS, PlanLimit
 from strokebank.rows import REPO
 from strokebank.youtube import LABEL, PROVENANCE, WORK
@@ -61,6 +66,10 @@ class DrillDraft(BaseModel):
     feel: str = Field(description="What members say it should feel like or lead to, at most 16 words, or ''")
     equipment: str
     safety: str = Field(description="Every safety warning a member gives, at most 25 words, or ''")
+    easier: list[int] = Field(description="Ids of the members whose easier version is the same, for the one most of "
+                                          "them give, the best worded first; empty if no member has one")
+    harder: list[int] = Field(description="The same for the harder version")
+    target: list[int] = Field(description="The same for the target")
     members: list[int] = Field(description="Ids of everything on the list that belongs on this card")
 
 
@@ -115,39 +124,56 @@ coach teaches that drill in that stretch.
 taught: they teach this exercise there, and everything in the description is in their words
 taught_but_wrong: they teach this exercise there, but the description has something they did not say, or wrong
 not_there: they do not teach this exercise there. The same stroke or a similar aim is not enough.
-The captions are made by a machine and mishear words. Judge only from them."""
+The captions are made by a machine and mishear words. Judge only from them and the title."""
 CHOICE_SYSTEM = """A player has one fault to fix. For each item say which drill trains that change better: A, B, both
 equally, or neither. Go by what the player has to do in the drill, not by how well it is described."""
 
 
 # ---------------------------------------------------------------- 2 build
 def drill_rows() -> list[dict]:
-    """Every drill a player could do from the captions alone."""
-    return [{**d, "sport": r["sport"], "video": r["video"], "channel": r["channel"],
+    """Every drill a player could do from the captions alone. Rows read with version 1 of the questions lack EXTRAS."""
+    return [{**dict.fromkeys(EXTRAS, ""), **d, "sport": r["sport"], "video": r["video"], "channel": r["channel"],
              "key": f"{r['video']}@{d['t']}#{i}"}
             for _, r in sorted(best_reads().items()) for i, d in enumerate(r["drills"]) if d["clear"]]
 
 
 def own_card(d: dict) -> dict:
-    return {**{k: d[k] for k in ("name", "steps", "short", "feel", "equipment", "safety")},
-            "fixes": [d["fault"]] if d["fault"] else [], "members": [d]}
+    who = d["channel"] or d["video"]
+    return {**{k: d[k] for k in ("name", "steps", "short", "feel", "equipment", "safety", *EXTRAS)},
+            **{f"{k}_by": [who] if d[k] else [] for k in EXTRAS}, "fixes": [d["fault"]] if d["fault"] else [],
+            "members": [d]}
+
+
+def join(draft: DrillDraft, part: list[dict], mine: list[int], members: list[dict]) -> dict:
+    """A card for drills or cards that are the same. Its easier, harder and target are always one coach's note, never
+    a blend, with the channels Claude says give the same one."""
+    out = cl.card_from(draft, members)
+    for k in EXTRAS:
+        has = {i: c for i in mine if (c := part[i] if "members" in part[i] else own_card(part[i]))[k]}
+        same = [has[i] for i in dict.fromkeys(getattr(draft, k)) if i in has]
+        same = same or sorted(has.values(), key=lambda c: -len(c[f"{k}_by"]))[:1]  # Claude forgot: the most said one
+        out[k] = same[0][k] if same else ""
+        out[f"{k}_by"] = sorted({w for c in same for w in c[f"{k}_by"]})
+    return out
 
 
 DRILLS = cl.Recipe(
     DrillDrafts, GROUP_SYSTEM, MERGE_SYSTEM,
-    "Drills (id | name | how to do it | for this fault | feel | kit | safety):",
-    lambda d: f"{d['name']} | {d['steps']} | {d['fault']} | {d['feel']} | {d['equipment']} | {d['safety']}",
+    "Drills (id | name | how to do it | for this fault | feel | kit | safety | easier | harder | target):",
+    lambda d: " | ".join(d[k] for k in ("name", "steps", "fault", "feel", "equipment", "safety", *EXTRAS)),
     lambda d: (cl.norm(d["fault"]), cl.norm(d["name"]), d["key"]), own_card,
-    "Draft cards (id | name | how to do it | for these faults | feel | kit | safety | drills behind it):",
+    "Draft cards (id | name | how to do it | for these faults | feel | kit | safety | easier | harder | target | "
+    "drills behind it):",
     lambda c: f"{c['name']} | {c['steps']} | {'; '.join(c['fixes'])} | {c['feel']} | {c['equipment']} | "
-              f"{c['safety']} | {len(c['members'])}",
+              f"{c['safety']} | {c['easier']} | {c['harder']} | {c['target']} | {len(c['members'])}",
     (lambda c: (cl.norm(c["name"]), c["steps"]), lambda c: (cl.norm(c["equipment"]), cl.norm(c["name"])),
-     lambda c: (cl.norm("; ".join(c["fixes"])), c["steps"]), lambda c: (cl.norm(c["steps"]))))
+     lambda c: (cl.norm("; ".join(c["fixes"])), c["steps"]), lambda c: cl.norm(c["steps"])), join)
 
 
 def drill_id(sport: str, stroke: str, c: dict) -> str:
     """Names the exact wording a player would see: change any of it and an earlier approval no longer covers it."""
-    shown = [c.get(k) for k in ("name", "steps", "short", "fixes", "feel", "equipment", "safety", "needs", "home_ok")]
+    shown = [c.get(k) for k in ("name", "steps", "short", "fixes", "feel", "equipment", "safety", "needs", "home_ok",
+                                   *EXTRAS)]
     doses = sorted(d["dose"] for d in c.get("dose_said", []))
     return hashlib.sha256(json.dumps([sport, stroke, shown, doses]).encode()).hexdigest()[:12]
 
@@ -159,17 +185,19 @@ def finish(sport: str, stroke: str, c: dict) -> dict:
     levels = {d["level_hint"] for d in m} - {"unclear"}
     doses = Counter(dose for _, dose in {(d["channel"] or d["video"], cl.norm(d["dose"])) for d in m if d["dose"]})
     warned = list(dict.fromkeys(d["safety"] for d in m if d["safety"]))  # never lost, never Claude's own
+    half = {k: 2 * sum(d[k] for d in m) > len(m) for k in ("home_ok", "alone_or_feed")}
     short = min((s for s in [c["short"]] + [d["short"] for d in m] if 0 < len(s) <= SHORT), default="",
                 key=lambda s: s != c["short"])  # the card's own if it fits, else that of a drill behind it
     out = {"name": c["name"], "sport": sport, "stroke": stroke, "steps": c["steps"], "short": short,
            "fixes": c["fixes"], "feel": c["feel"], "equipment": c["equipment"], "needs": needs or ["none"],
-           "home_ok": 2 * sum(d["home_ok"] for d in m) > len(m) and "court" not in needs,
+           "alone_or_feed": half["alone_or_feed"], "home_ok": half["home_ok"] and "court" not in needs,
+           **{k: c[k] for k in EXTRAS}, **{f"{k}_channels": len(c[f"{k}_by"]) for k in EXTRAS},
            "dose_said": [{"dose": d, "channels": n} for d, n in sorted(doses.items(), key=lambda x: (-x[1], x[0]))],
            "safety": (c["safety"] or " ".join(warned)) if warned else "",
            "levels": ["any"] if not levels or "any" in levels else sorted(levels)}
     return {"id": drill_id(sport, stroke, out), **out, "status": "candidate",
             # fits the coach page: short enough, and to be done alone or with a simple feed
-            "page_ok": bool(short) and 2 * sum(d["alone_or_feed"] for d in m) > len(m),
+            "page_ok": bool(short) and half["alone_or_feed"],
             "support": {"channels": len({d["channel"] or d["video"] for d in m}),
                         "videos": len({d["video"] for d in m})}}
 
@@ -203,7 +231,8 @@ def markdown(cards: list[dict]) -> str:
         more = {"Fixes": "; ".join(c["fixes"]), "Feel": c["feel"], "Needs": ", ".join(c["needs"]),
                 "Kit": c["equipment"],
                 "Dose coaches gave": "; ".join(d["dose"] for d in c["dose_said"]), "Safety": c["safety"],
-                "For": ", ".join(c["levels"]), "At home": "yes" if c["home_ok"] else ""}
+                "Target": c["target"], "Easier": c["easier"], "Harder": c["harder"], "For": ", ".join(c["levels"]),
+                "At home": "yes" if c["home_ok"] else ""}
         out.append(f"- **{c['name']}.** {c['steps'].rstrip('.')}. "
                    + " ".join(f"{k}: {v.rstrip('.')}." for k, v in more.items() if v)
                    + f" Taught by {c['support']['channels']} channels in {c['support']['videos']} videos.")
@@ -233,7 +262,8 @@ def build(sports: list[str], ask: Callable) -> int:
             mine_made = [c for c in cards if c["sport"] == sport]
             print(f"{sport}: {len(mine)} drills -> {len(mine_made)} cards, "
                   f"{sum(c['support']['channels'] >= 2 for c in mine_made)} taught by 2+ channels, "
-                  f"{sum(c['page_ok'] for c in mine_made)} fit the coach page", flush=True)
+                  f"{sum(c['page_ok'] for c in mine_made)} fit the coach page; with "
+                  + ", ".join(f"{k} {sum(bool(c[k]) for c in mine_made)}" for k in EXTRAS), flush=True)
 
     cl.together(ask, one_sport, sports)
     return 0
@@ -297,9 +327,11 @@ def audit(n: int, ask: Callable) -> int:
             if not other:
                 continue
             d = rng.choice(other)
-        near = " ".join(x for t, x in lines_in(vs[src["video"]]) if src["t"] - 60 <= t <= src["t"] + 240)
+        v = vs[src["video"]]  # the title and a wide stretch: a coach often says "backhand" once, minutes before
+        near = " ".join(x for t, x in lines_in(v) if src["t"] - 400 <= t <= src["t"] + 400)
+        more = " ".join(f"{k.capitalize()}: {d[k]}" for k in EXTRAS if d[k])
         items.append(("from this video" if d is src else "from another video",
-                      f"Captions: {near}\nDrill: {say_drill(own_card(d))}"))
+                      f"Title: {v['title']}\nCaptions: {near}\nDrill: {say_drill(own_card(d))} {more}"))
     res = {"drill": asked(items, 4, TAUGHT_SYSTEM, TaughtAnswers, ask)}
     path, pairs = WORK / "cue_drills.json", []
     links = json.loads(path.read_text()) if path.exists() else {}
@@ -362,7 +394,7 @@ def approve(ids: list[str], by: str) -> int:
         return 1
     for i in ids:
         ok[i] = {"by": by, "on": date.today().isoformat(),
-                 **{k: cards[i][k] for k in ("sport", "stroke", "name", "steps", "short", "fixes", "safety")}}
+                 **{k: cards[i][k] for k in ("sport", "stroke", "name", "steps", "short", "fixes", "safety", *EXTRAS)}}
     APPROVALS.write_text(json.dumps({"approved": ok}, indent=1) + "\n")
     print(f"{len(ids)} approved by {by}")
     return 0

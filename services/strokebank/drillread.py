@@ -29,7 +29,7 @@ from strokebank.planclaude import ask as ask_plan
 from strokebank.youtube import LABEL, PROVENANCE, WORK, _read_jsonl, parse_vtt
 
 READ = "drills_read.jsonl"
-PROMPT_VERSION = 1  # which READ_SYSTEM a row was read with
+PROMPT_VERSION = 2  # which questions a row was read with; 2 (22 Dec) added easier, harder and target
 WORDS, MOST = 4500, 3  # captions in one question: this many words, from at most this many videos
 MIN_WORDS = 80  # fewer than this is music, not teaching
 STAMP_S = 10
@@ -38,7 +38,9 @@ Level = Literal["beginner", "intermediate", "advanced", "any", "unclear"]
 SHORT = 200  # characters the coach page has for a drill
 # the most words we keep; the question asks for a little less
 CAPS = {"name": 9, "steps": 55, "short": 45, "fault": 14, "feel": 22, "equipment": 18, "safety": 32, "dose": 16,
-        "cue": 18, "applies_to": 18, "conditions": 18}
+        "cue": 18, "applies_to": 18, "conditions": 18, "easier": 28, "harder": 28, "target": 17}
+EXTRAS = ("easier", "harder", "target")  # what a coach says about running the drill
+OPTIONAL = ("short", "feel", "dose", *EXTRAS)  # left empty when wrong; a drill stands without them
 
 
 # ---------------------------------------------------------------- what Claude answers
@@ -48,7 +50,8 @@ class DrillRead(BaseModel):
     steps: str = Field(description="How to do it, in our own plain words, at most 45 words: how to set up, what to "
                                    "do, what to watch for")
     short: str = Field(description="The same drill for a small card: one or two plain sentences, at most 180 "
-                                   "characters, still enough to go and do it")
+                                   "characters, still enough to go and do it; with the target if it "
+                                   "fits")
     fault: str = Field(description="The fault the coach uses it for, at most 9 words; '' if not said")
     feel: str = Field(description="What the player should feel, see or manage when it goes right, as the coach says, "
                                   "at most 16 words, or ''")
@@ -63,6 +66,11 @@ class DrillRead(BaseModel):
                                             "them easy balls. False if it takes a coach, a second player or pads")
     home_ok: bool = Field(description="It can be done safely alone in an ordinary room, garage or garden")
     dose: str = Field(description="How many, how long or how often, ONLY if the coach says so for this drill, else ''")
+    easier: str = Field(description="How THIS coach says to make this same drill easier (a bigger target, a gentler "
+                                    "ball, closer, slower), one sentence, at most 25 words. '' unless they say it")
+    harder: str = Field(description="The same for harder, at most 25 words. '' unless they say it")
+    target: str = Field(description="Where each ball must go, or what must happen, for one try to count as good, as "
+                                    "the coach sets it, at most 14 words. '' if the coach sets none")
     safety: str = Field(description="A warning the coach gives about doing it safely, said to the player, or ''")
     clear: bool = Field(description="The captions alone tell a player how to set it up and do it. False if you had to "
                                     "guess any part of it")
@@ -109,6 +117,7 @@ cues: single instructions about how to move. Each different one once, even if th
 Rules:
 - Only what this coach really teaches in these words. Do not fill a gap from your own knowledge, however obvious: when
   the coach points at something the captions do not name, leave it out. A drill only mentioned is not taught.
+  Do not add "both sides", a hand, a distance, a count, a target or an easier or harder version nobody gave.
 - Advice belongs to its context. Say exactly which shot, situation and player it is for. A cue for one shot is not
   general advice, and a warning about one fault is not a rule for everyone.
 - Our own plain words. Never copy the coach's phrases; no names of people, channels, brands or products.
@@ -169,12 +178,13 @@ def lines_in(v: dict) -> list[tuple[int, str]]:
 
 
 def to_read(sports: list[str], spread: bool = False) -> list[dict]:
-    """Videos not read yet, or read from moments when the full captions are here now: all of squash first, then tennis
-    and so on (SPORT_ORDER), or some of every sport in turn."""
+    """Videos not read yet, read from moments when the full captions are here now, or with drills read by older
+    questions. All of squash first, then tennis and so on (SPORT_ORDER), or some of every sport in turn."""
     done, turn, out = best_reads(), Counter(), []
     for v in sorted(videos().values(), key=lambda v: hashlib.sha1(v["id"].encode()).digest()):
         was = done.get(v["id"])
-        if v["sport"] in sports and (not was or was["source"] == "moments" and v["source"] == "subs"):
+        if v["sport"] in sports and (not was or was["source"] == "moments" and v["source"] == "subs"
+                                     or was["prompt"] < PROMPT_VERSION and was["drills"]):
             lines = lines_in(v)
             n = sum(len(x.split()) for _, x in lines)
             if n >= MIN_WORDS:
@@ -184,10 +194,11 @@ def to_read(sports: list[str], spread: bool = False) -> list[dict]:
 
 
 def best_reads() -> dict[str, dict]:
-    """One row per video: read from full captions if it ever was, else from moments; the newest of those."""
+    """One row per video: from full captions before moments, then by the newest questions, then the last written."""
     out: dict[str, dict] = {}
     for r in _read_jsonl(WORK / READ):
-        if r["video"] not in out or r["source"] == "subs" or out[r["video"]]["source"] == "moments":
+        old = out.get(r["video"])
+        if not old or (r["source"] == "subs", r["prompt"]) >= (old["source"] == "subs", old["prompt"]):
             out[r["video"]] = r
     return out
 
@@ -261,15 +272,16 @@ def checked(v: dict, rows: list[dict], reword: Callable) -> tuple[list[dict], Co
             why["time outside the video"] += 1
             continue
         kept.append({**r, "t": max((t for t in start if t <= r["t"] + 2), default=start[0])})
-        if wrong_with("dose", r.get("dose", ""), said):
-            kept[-1]["dose"] = ""  # a dose is only worth keeping if it is the coach's
+        for f in ("dose", *EXTRAS):
+            if wrong_with(f, r.get(f, ""), said).startswith("has a number"):
+                kept[-1][f] = ""  # these are the coach's or nothing: a made-up number is not worth rewording
     bad = [(r, f, w) for r in kept for f in CAPS if f in r and (w := wrong_with(f, r[f], said))]
     if bad:
         new = reword([f"{f} | {w}; at most {CAPS[f] - 2} words | {r[f]}" for r, f, w in bad])
         for i, (r, f, _) in enumerate(bad):
             r[f] = new.get(i, r[f]).strip()
-            if (w := wrong_with(f, r[f], said)) and f in ("short", "feel"):
-                r[f] = ""  # the drill stands without it
+            if (w := wrong_with(f, r[f], said)) and f in OPTIONAL:
+                r[f] = ""
             elif w and "drop" not in r:
                 r["drop"] = f"{f}: {w.split(',')[0]}"
                 why[r["drop"]] += 1
@@ -319,9 +331,10 @@ def read_question(vs: list[dict], model: str, effort: str) -> tuple[dict[str, di
 
 
 def read(limit: int | None, model: str, effort: str, workers: int, sports: list[str]) -> int:
-    stop = ""
+    stop, saved = "", []
 
     def save(_, rows: dict[str, dict]) -> None:
+        saved.extend(rows)
         with (WORK / READ).open("a") as f:
             for r in rows.values():
                 f.write(json.dumps({**r, "model": f"plan:{model}", "effort": effort, "prompt": PROMPT_VERSION,
@@ -333,12 +346,12 @@ def read(limit: int | None, model: str, effort: str, workers: int, sports: list[
 
     while not stop:
         vs = to_read(sports, spread=bool(limit))[:limit]
-        qs, before = questions(vs), len(best_reads())
+        qs, before = questions(vs), len(saved)
         print(f"{len(vs)} videos ({sum(v['source'] == 'subs' for v in vs)} with full captions, "
               f"{sum(v['n'] for v in vs):,} words) in {len(qs)} questions to {model} at {effort} effort, {workers} at "
               "a time; progress counts questions", flush=True)
         _, stop = in_batches(qs, ask_batch, save, workers, 1)
-        if limit or not vs or len(best_reads()) == before:  # else go again: more captions may have arrived meanwhile
+        if limit or not vs or len(saved) == before:  # else go again: more captions may have arrived meanwhile
             break
     read_stats()
     return 3 if stop else 0
