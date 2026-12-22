@@ -4,8 +4,9 @@
 //   COACH_KEEP=on npm run build:coach && node site/keep/journey.mjs [folder for screenshots]
 //
 // CHROMIUM is the path of a browser, when it isn't the one Playwright downloaded. It gets a
-// made-up passkey holder. Every player here is made up too. THROUGH=http://127.0.0.1:8787 asks a "wrangler dev" that has
-// the store for every page and answer instead, all but the earlier days, which need a clock that can be moved on.
+// made-up passkey holder. Every player here is made up too. THROUGH=http://127.0.0.1:8787 saves in a "wrangler dev" that
+// has the store, and THROUGH=https://getregroove.com in the real one, which it leaves empty again. Neither tries the
+// earlier days, which need a clock that can be moved on.
 
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
@@ -29,7 +30,7 @@ const fake = fakeStore(Date.now());
 const server = { down: false, sent: [] };
 const web = createServer(async (q, r) => {
   const { pathname } = new URL(q.url, "http://x");
-  if (THROUGH || pathname.startsWith("/api/keep/")) {
+  if (pathname.startsWith("/api/keep/")) {
     const body = Buffer.concat(await Array.fromAsync(q));
     server.sent.push(body);
     if (server.down) return void q.socket.destroy();
