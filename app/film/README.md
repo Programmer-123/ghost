@@ -40,6 +40,7 @@ Everything happens on the phone. No video leaves it: the page's security policy 
 ## Tried on
 
 - Real squash recordings (`scripts/film-check.mts`): 3 of 3 iPhone and iPad pairs lined up and nothing that shouldn't be was joined, 47 of 47 hand-marked drives found in one clip with 12 extra stops to skip, 4 of 4 watch recordings matched to the right clip and 0 of 4 to a wrong one.
+- Filmed from behind, two real clips with 21 drives checked frame by frame: every stop is now at the strings. 8 of the 21 used to land on the front wall, about 0.1 s late, because from there the wall is 7 to 17 dB louder than the racket.
 - The whole page in Chromium, phone and laptop size, with made-up clips and a made-up watch recording.
 - The same in WebKit, the engine Safari is built on (WebKitGTK 2.52 on Linux), with made-up clips in the formats an iPhone records: H.264 and HEVC video with AAC sound in a .MOV. A 1.4 GB, 240 fps file was read in under 3 seconds.
 - The whole page in Chrome on a Mac, with real clips: an iPhone and an iPad on one court lined up by 51 sounds and played within about 8 ms of each other, a watch recording cut the balls down to the wearer's own, and 4 of 4 Sensor Logger zips opened and matched the right clip. The clips from GhostCapture couldn't be heard then. That is what the uncompressed reader is for, and it has been tried on clips made with ffmpeg in nine forms, not yet on GhostCapture's own.

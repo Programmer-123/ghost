@@ -11,7 +11,7 @@ import { DISPLAY, Label, LinkButton, MadeUp, RowLink } from "./bits";
 import { SaveThem } from "../keep/links";
 import { KEEPING } from "../keep/on";
 import { CopyDue, KeepCopy } from "./keep-copy";
-import { firstOf, lastOf, membersOf, needsYou, rate, sortPlans, stateOf, teamsOf, peopleOf, type Plan, type State, type Store } from "./plan";
+import { firstOf, lastOf, membersOf, needsYou, peopleOf, rate, sortPlans, stateOf, teamsOf, type Plan, type State, type Store } from "./plan";
 import { headline, totalOf } from "./record";
 import { STATE_WORDS, joinedAt, lineFor, shotWords, who } from "./words";
 
