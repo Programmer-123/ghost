@@ -501,7 +501,7 @@ export const clock = () => stamp(Date.now());
 
 // ---- what this browser remembers ----------------------------------------------------------------------------------
 
-export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** Sets left half done before it: other players', or another count of the same one's. The last touched is first. */ held?: Open[]; /** The ids of players and teams taken off this phone, the last one last, so an old link can't quietly bring one back. */ gone?: string[]; /** When a copy was last saved. */ copied?: number; /** The teams a captain has set up. */ teams?: Team[] };
+export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** Sets left half done before it: other players', or another count of the same one's. The last touched is first. */ held?: Open[]; /** The ids of plans and teams that were removed, the last one last, so an old link or another device can't quietly bring one back. */ gone?: string[]; /** When a copy was last saved. */ copied?: number; /** The teams a captain has set up. */ teams?: Team[] };
 export type Open = { id: string; kind: Kind; other?: true; marks: string };
 export const EMPTY_STORE: Store = { coach: "", plans: [], open: null };
 

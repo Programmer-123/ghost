@@ -9,7 +9,7 @@ import { depthWords } from "../ghost/target/words";
 import { FIXES, FIX_IDS } from "./fixes";
 import {
   DAY_MS, EMPTY_STORE, LIMITS, QUIET_DAYS, SIZE_IDS, addCount, carryOver, courtSide, decode, encode, firstOf, floorFor, gained, merge, nameless, needsYou, nextRetest, otherOf, parseRoute, parseStore, refresh, whole,
-  asTeam, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, planOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, type Count, type Kind, type Plan, type Store, type Team,
+  asTeam, dropOpen, dropPlan, dropTeam, filmsToo, hasTwin, isTeam, joined, joinedBefore, keepOpen, keepsFor, marksIn, membersOf, peopleIn, peopleOf, planOf, plansOf, takeIn, tapped, teamFrom, putPlan, putTeam, readPlan, retestOf, teamsOf, sortPlans, stateOf, targetOf, theirNext, verdict, wasRemoved, type Count, type Kind, type Plan, type Store, type Team,
 } from "./plan";
 import { samplePlans } from "./sample";
 import { capital, countMessage, countWords, lineFor, nextWords, nudge, outcome, planMessage, resultMessage, retestName, shotWords, sportOf, tapeWords, targetWords, teamMessage } from "./words";
@@ -286,7 +286,11 @@ test("a team's link puts each player in under their own name, and their count co
   const store = putPlan(putTeam(EMPTY_STORE, team), back);
   assert.deepEqual(membersOf(store, team.id).map((p) => p.player), ["Zoë"]);
   assert.deepEqual(parseStore(JSON.stringify(store)), store);
-  assert.deepEqual(dropTeam(store, team.id), { ...EMPTY_STORE, teams: [] });
+  const without = dropTeam(store, team.id);
+  assert.deepEqual(without, { ...EMPTY_STORE, teams: [], gone: [team.id, zoe.id] }); // written down, so an old link can't bring them back unasked
+  assert.deepEqual(parseStore(JSON.stringify(without)).gone, [team.id, zoe.id]);
+  assert.deepEqual(parseStore('{"gone":["<b>",7,"abcd1234"]}').gone, ["abcd1234"]);
+  assert.deepEqual(dropPlan({ ...store, gone: [zoe.id, "abcd1234"] }, zoe.id).gone, ["abcd1234", zoe.id]);
 });
 
 test("the team's link brings a player back to their own plan, until the shot changes", () => {
@@ -405,6 +409,31 @@ test("a set left half done says so on its button", () => {
   assert.equal(countWords("practice", tapped(store, "abcd1234", "practice")), "Count 20 balls");
   assert.equal(countWords("first", tapped(store, "efgh5678", "first")), "Count 40 balls");
   assert.equal(tapped({ ...store, open: { ...store.open!, other: true } }, "abcd1234", "first"), 0);
+});
+
+test("a player who was removed only comes back when their coach says so", () => {
+  const s = putPlan({ ...EMPTY_STORE, coach: "Sam" }, plan({ counts: [count(0, "first", 14)] }));
+  const old = plan();
+  assert.equal(keepsFor(s, old), true);
+  const without = dropPlan(s, old.id);
+  assert.deepEqual([keepsFor(without, old), wasRemoved(without, old), wasRemoved(without, golf)], [false, true, false], "though the link names this coach");
+  const back = takeIn(without, old);
+  assert.deepEqual([planOf(back, old.id)?.id, back.gone, wasRemoved(back, old)], [old.id, undefined, false]);
+  const [zoe, bea] = ["Zoë", "Bea"].map((name) => joined(team, name, "left"));
+  const none = dropTeam([zoe, bea].reduce(putPlan, putTeam({ ...EMPTY_STORE, coach: team.coach }, team)), team.id);
+  assert.deepEqual([wasRemoved(none, zoe), wasRemoved(none, joined(team, "New", "left"))], [true, true], "a removed team stays gone when somebody else in it sends a count");
+  assert.deepEqual(putPlan(none, zoe).gone, [bea.id]);
+  assert.equal(dropPlan({ ...EMPTY_STORE, plans: samplePlans(day(40)) }, samplePlans(day(40))[0].id).gone, undefined);
+});
+
+test("removing a player takes the fixes they finished with them, and never somebody else's", () => {
+  const [done, now] = [plan({ id: "sam00001", ended: true }), plan({ id: "sam00002" })];
+  const other = plan({ id: "sam00003", aim: golf.aim, ended: true });
+  const s = { ...EMPTY_STORE, plans: [done, now, other] };
+  assert.deepEqual(plansOf(s, now).map((p) => p.id), ["sam00001", "sam00002"]);
+  assert.deepEqual(plansOf({ ...s, plans: [...s.plans, plan({ id: "sam00004" })] }, now).map((p) => p.id), ["sam00002"], "two players with one name: nobody can say whose it was");
+  assert.equal(peopleOf(s.plans), 1);
+  assert.equal(peopleOf([now, plan({ id: "sam00004" }), golf]), 2);
 });
 
 test("starting one player's count leaves another's as it was", () => {
