@@ -59,6 +59,8 @@ export function PlayerLink({ plan, sent, tapped, now, onStart, onFilm, captain =
         : ["Now move it.", `${due === null ? "" : `You count ${TEST_BALLS} again around ${day(due)}. `}Practise in between, and count ${PRACTICE_BALLS} whenever you want to know how it's going.`]
     : next === "first"
       ? [`Film ${FILM_SWINGS}. Count ${TEST_BALLS}.`, `${capital(coach)} will watch your video and send you the one thing to work on.`]
+      : next === "retest"
+        ? [`Count ${TEST_BALLS} again.`, `Same shot, same target. See if it moved. You don't have to wait for ${coach}'s answer first.`]
       : waiting > 0
         ? [`Send it to ${coach}.`, "Your count first, then your video. They'll send you back one thing to work on."]
         : [`Over to ${coach}.`, "They'll watch your video and send you one thing to work on. Open the new link when it comes."];

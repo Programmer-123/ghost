@@ -399,8 +399,9 @@ function Practice({ plan, mine, onMine, now, list }: { plan: Plan; mine: Store; 
   const all = kept ? refresh(kept, plan) : plan;
   const here = kept ? putPlan(mine, all) : putPlan(mine, plan);
   const leave = useCallback(() => setCounting(null), []);
-  // A step the coach has just set is kept as soon as its link is opened, because the player may come back by an older one.
-  const news = Boolean(kept && plan.practice && plan.practice.at > (kept.practice?.at ?? 0));
+  // Their first fix, or a step the coach has just set, is kept as soon as its link is opened, because the player may come
+  // back by an older one.
+  const news = Boolean(kept && ((plan.cue && !kept.cue) || (plan.practice && plan.practice.at > (kept.practice?.at ?? 0))));
   useEffect(() => {
     if (news) onMine(here);
   }, [news, here, onMine]);

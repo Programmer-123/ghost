@@ -160,10 +160,13 @@ export function merge(mine: Plan, theirs: Plan): Plan {
 }
 
 /** A player's own copy when a newer link is opened: the coach's latest words, with this phone's counts, less any the
- *  coach has taken out. The step the coach set last stays, so going back to an older link doesn't undo it. */
+ *  coach has taken out. The step the coach set last stays, so going back to an older link doesn't undo it. Nor does one
+ *  from before they had a fix, such as the one in their calendar: it knows less, it isn't the coach taking the fix back. */
 export function refresh(kept: Plan, link: Plan): Plan {
-  const older = kept.practice && link.practice && kept.practice.at > link.practice.at;
-  const next = { ...link, ...(older ? { practice: kept.practice } : {}), counts: without(merge(kept, link).counts, link.out) };
+  const { fix, cue, drill, noVideo } = kept;
+  const before = Boolean(cue && !link.cue);
+  const older = kept.practice && (before || (link.practice && kept.practice.at > link.practice.at));
+  const next = { ...link, ...(before ? { fix, cue, drill, noVideo } : {}), ...(older ? { practice: kept.practice } : {}), counts: without(merge(kept, link).counts, link.out) };
   return withOut(next, [...(kept.out ?? []), ...(link.out ?? [])]);
 }
 
@@ -181,13 +184,18 @@ const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
  *  morning of its day. Rounded, because the clocks changing makes one day 23 or 25 hours long. */
 export const daysBetween = (from: number, to: number) => Math.round((midnight(to) - midnight(from)) / DAY_MS);
 
+/** Their next re-test's day has come. */
+const isDue = (p: Plan, now: number) => {
+  const due = nextRetest(p);
+  return due !== null && daysBetween(now, due) <= 0;
+};
+
 export function stateOf(p: Plan, now: number): State {
   if (p.ended) return "done";
   if (!firstOf(p)) return "start";
   if (!p.cue && !p.noVideo) return "fix"; // their count is in, and the coach still owes them the one thing to work on
-  const due = nextRetest(p);
-  if (due === null) return "done";
-  if (daysBetween(now, due) <= 0) return "retest";
+  if (nextRetest(p) === null) return "done";
+  if (isDue(p, now)) return "retest";
   if (asksCoach(p)) return "look";
   if (retestOf(p)) return "waiting";
   return !justCounts(p) && daysBetween(lastOf(p)?.at ?? p.made, now) >= QUIET_DAYS ? "quiet" : "practising";
@@ -206,7 +214,7 @@ export function theirNext(p: Plan, now: number): Kind | null {
   const s = stateOf(p, now);
   if (!p.remote) return "practice"; // the coach is there for the first count and the re-test
   if (s === "start") return "first";
-  if (s === "fix") return null;
+  if (s === "fix") return isDue(p, now) ? "retest" : null; // a re-test on its day doesn't wait for the coach's answer
   return s === "retest" ? "retest" : "practice";
 }
 

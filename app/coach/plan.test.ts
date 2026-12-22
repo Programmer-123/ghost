@@ -89,6 +89,11 @@ test("a player on their own films and counts first, and the coach answers before
   assert.deepEqual([stateOf(set, day(1)), theirNext(set, day(1))], ["practising", "practice"]);
   assert.deepEqual([stateOf(set, day(14)), theirNext(set, day(14))], ["retest", "retest"]);
   assert.match(nudge(set, day(14), "u"), /Film 10 from the same spot first/);
+  // On the day of the re-test they count it, answered or not. The coach still owes them the fix.
+  assert.deepEqual([stateOf(sent, day(13)), theirNext(sent, day(13))], ["fix", null]);
+  assert.deepEqual([stateOf(sent, day(14)), theirNext(sent, day(14)), needsYou(stateOf(sent, day(14)))], ["fix", "retest", true]);
+  const again = { ...sent, counts: [...sent.counts, count(14, "retest", 12)] };
+  assert.deepEqual([theirNext(again, day(15)), theirNext(again, day(28))], [null, "retest"], "then nothing until the second check");
   // A player whose coach counts with them is only ever asked for practice.
   assert.deepEqual([theirNext(plan(), day(0)), theirNext({ ...golf, counts: [count(0, "first", 9)] }, day(14))], ["practice", "practice"]);
 });
@@ -168,6 +173,20 @@ test("a link never changes a count this phone already has, or pushes out the one
   assert.equal(both.counts.at(-1)?.at, day(19 + LIMITS.counts), "the oldest practice is what makes room");
   const tests = plan({ counts: Array.from({ length: LIMITS.counts }, (_, i) => count(20 + i, "retest", 1)) });
   assert.equal(firstOf(merge(mine, tests))?.hit, 14);
+});
+
+test("a link from before the fix, such as the one in their calendar, doesn't take the fix away", () => {
+  const asked = { ...golf, remote: true, fix: null, cue: "", drill: "", counts: [count(0, "first", 9)] };
+  const link = decode(encode(asked))!;
+  const kept: Plan = { ...asked, fix: "hold_wrist_cock", cue: "Racket up early.", drill: "Shadow swings.", practice: { at: day(2), step: 1 }, counts: [...asked.counts, count(4, "practice", 9)] };
+  const same = (p: Plan) => [p.fix, p.cue, p.drill, p.practice, p.counts.length];
+  assert.deepEqual(same(refresh(kept, link)), ["hold_wrist_cock", "Racket up early.", "Shadow swings.", { at: day(2), step: 1 }, 2]);
+  assert.equal(theirNext(refresh(kept, link), day(14)), "retest");
+  // One fix for a whole team asks nobody for a video, and an older link that did doesn't start asking again.
+  assert.equal(filmsToo(refresh({ ...kept, noVideo: true }, link)), false);
+  // A link that has a fix is the coach's latest word on it, and the first one to bring any is taken whole.
+  assert.equal(refresh(kept, { ...link, cue: "Finish tall." }).cue, "Finish tall.");
+  assert.deepEqual(same(refresh(asked, kept)), same(kept));
 });
 
 test("a count the coach takes out stays out, on both phones", () => {
