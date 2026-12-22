@@ -6,7 +6,7 @@ and the page doesn't ask.
 
 | File | What it does |
 |---|---|
-| `keep.mjs` | What a device can ask for, under `/keep/`. Checks everything that arrives. |
+| `keep.mjs` | What a device can ask for, under `/api/keep/`. Checks everything that arrives. |
 | `book.mjs` | One coach's box: the newest version, one from each of the last 14 days, the pictures, and the list of ways in. |
 | `door.mjs` | One way in: the box's key, locked with a secret the server never gets. |
 | `gate.mjs` | Stops anybody making boxes without end. |
@@ -27,10 +27,10 @@ and the page doesn't ask.
 
 | What | When |
 |---|---|
-| A player the coach removes | From the newest version at the next save; from the earlier ones after 14 days, or at once with `DELETE /keep/days` |
+| A player the coach removes | From the newest version at the next save; from the earlier ones after 14 days, or at once with `DELETE /api/keep/days` |
 | A picture nothing points to | 14 days later, or at once the same way |
 | A ten-minute link | When it is opened, or after ten minutes |
-| The whole box and every way in | At once with `DELETE /keep/book`, or when nobody has opened it for two years |
+| The whole box and every way in | At once with `DELETE /api/keep/book`, or when nobody has opened it for two years |
 
 Cloudflare itself can bring back what was in a Durable Object for up to 30 days. That is still locked.
 
@@ -41,18 +41,21 @@ are `{ error }`.
 
 | Ask | Answer |
 |---|---|
-| `GET /keep/book?since=4` | `{ version, book, missing }`. No `book` when 4 is still the newest. `missing` = pictures that never arrived. 404 `gone` |
-| `PUT /keep/book` `{ was, book, pictures }` | `{ version, missing }`. `was` is the version it was made from, `null` for a new box. 409 `clash` when that isn't the newest: read, put together, save again |
-| `DELETE /keep/book` | Everything gone |
-| `GET` / `PUT /keep/pictures/<id>` | The locked bytes. 507 `full` at 100 MB |
-| `GET /keep/days`, `GET /keep/days/<day>` | The days there is an earlier version from, and one of them |
-| `DELETE /keep/days` | Clears those, and the pictures only they had |
-| `GET /keep/doors` | `[{ name, kind, made }]`, the ways in that last |
-| `PUT /keep/doors/<name>` `{ body, kind, minutes? }` | `kind` is `passkey`, `spare` or `device`; only `device` has minutes, and opens once |
-| `DELETE /keep/doors/<name>` | Closes it |
-| `GET /keep/door` | `{ body }`. The token is the door's own, not the box's |
+| `GET /api/keep/book?since=4` | `{ version, book, missing }`. No `book` when 4 is still the newest. `missing` = pictures that never arrived. 404 `gone` |
+| `PUT /api/keep/book` `{ was, book, pictures }` | `{ version, missing }`. `was` is the version it was made from, `null` for a new box. 409 `clash` when that isn't the newest: read, put together, save again |
+| `DELETE /api/keep/book` | Everything gone |
+| `GET` / `PUT /api/keep/pictures/<id>` | The locked bytes. 507 `full` at 100 MB |
+| `GET /api/keep/days`, `GET /api/keep/days/<day>` | The days there is an earlier version from, and one of them |
+| `DELETE /api/keep/days` | Clears those, and the pictures only they had |
+| `GET /api/keep/doors` | `[{ name, kind, made }]`, the ways in that last |
+| `PUT /api/keep/doors/<name>` `{ body, kind, minutes? }` | `kind` is `passkey`, `spare` or `device`; only `device` has minutes, and opens once |
+| `DELETE /api/keep/doors/<name>` | Closes it |
+| `GET /api/keep/door` | `{ body }`. The token is the door's own, not the box's |
 
 429 `busy` or `gate`, and 503 `later`: nothing was lost, try again.
+
+`who(request, env)` in `keep.mjs` is for the rest of the site, such as a payment: a fixed random-looking id for the
+signed-in coach, or null. It opens nothing, and doesn't give away which box is theirs.
 
 ## Trying it
 

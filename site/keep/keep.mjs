@@ -1,6 +1,6 @@
-// What a signed-in device can ask for, under /keep/. Every request but one carries the box's own token, a secret made
+// What a signed-in device can ask for, under /api/keep/. Every request but one carries the box's own token, a secret made
 // from the coach's key on their device; the server only ever keeps its fingerprint, as the box's name. The other is
-// /keep/door, which carries a door's token the same way. There are no accounts, names, emails or cookies here, and
+// /api/keep/door, which carries a door's token the same way. There are no accounts, names, emails or cookies here, and
 // nothing that arrives can be read: README.md has the whole list.
 
 import { LIMITS } from "./book.mjs";
@@ -19,6 +19,22 @@ const no = (status, error) => json(status, { error });
 const hex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 /** What a token's holder is called here. A copy of everything the server has wouldn't let anybody in. */
 export const nameOf = async (token) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+
+/**
+ * For anything else on the site that needs to know it is the same coach, such as a payment: { id }, or null when nobody
+ * is signed in. The id stays the same for as long as the box does, opens nothing, and can't be matched to the box by
+ * somebody who has a copy of the store.
+ */
+export async function who(request, env) {
+  const token = elsewhere(request) ? null : tokenOf(request);
+  const store = token && storeOf(env);
+  if (!store || (await store.book(await nameOf(token)).ask("has")) !== true) return null;
+  return { id: await idOf(token) };
+}
+const idOf = async (token) => (await nameOf(`who ${token}`)).slice(0, 32);
+const tokenOf = (request) => TOKEN.exec(request.headers.get("authorization") ?? "")?.[1] ?? null;
+/** Only our own page, in a browser that says where a request comes from. */
+const elsewhere = (request) => ![null, "same-origin"].includes(request.headers.get("sec-fetch-site"));
 
 /** What was sent, or null when it is more than `most` bytes. */
 async function sent(request, most) {
@@ -52,12 +68,10 @@ export async function keep(request, find) {
 class Busy extends Error {}
 
 async function answer(request, store) {
-  // Only our own page, in a browser that says where a request comes from.
-  const from = request.headers.get("sec-fetch-site");
-  if (from && from !== "same-origin") return no(403, "elsewhere");
+  if (elsewhere(request)) return no(403, "elsewhere");
   const url = new URL(request.url);
-  const [what, which, ...rest] = url.pathname.replace(/^\/keep\//, "").split("/");
-  const token = TOKEN.exec(request.headers.get("authorization") ?? "")?.[1];
+  const [what, which, ...rest] = url.pathname.replace(/^\/api\/keep\//, "").split("/");
+  const token = tokenOf(request);
   if (!token || rest.length) return no(token ? 404 : 401, token ? "what" : "who");
   const name = await nameOf(token);
   const is = (method, path, more = false) => request.method === method && what === path && Boolean(which) === more;

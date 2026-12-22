@@ -22,7 +22,7 @@ export const KEPT_DAYS = 730;
 /** "Opened" is only written down this often, so looking doesn't cost a write each time. */
 const SEEN_DAYS = 7;
 /** What a device can ask of its box. */
-const ASKS = new Set(["read", "write", "picture", "putPicture", "days", "day", "forget", "addDoor", "doors", "dropDoor", "erase"]);
+const ASKS = new Set(["has", "read", "write", "picture", "putPicture", "days", "day", "forget", "addDoor", "doors", "dropDoor", "erase"]);
 
 const TABLES = [
   // name = this box's own, which its doors know it by; pictures = the ones the newest version points to, and lacks = how
@@ -58,6 +58,10 @@ export class Book {
     if (this.#minute.at !== at) this.#minute = { at, calls: 0 };
     this.#minute.calls += 1;
     return this.#minute.calls > LIMITS.perMinute ? "busy" : this[what](...rest);
+  }
+
+  async has() {
+    return this.#made();
   }
 
   /** The newest version, without its body when that is the one the device has, or null when there is no box. `missing`

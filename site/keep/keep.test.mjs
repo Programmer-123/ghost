@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { DAY, KEPT_DAYS, LIMITS, OLD_DAYS } from "./book.mjs";
 import { fakeStore } from "./fake.mjs";
 import { NEW } from "./gate.mjs";
-import { keep, nameOf, storeOf } from "./keep.mjs";
+import { keep, nameOf, storeOf, who } from "./keep.mjs";
 
 const token = (c) => c.repeat(43);
 const picture = (c) => c.repeat(22);
@@ -16,7 +16,7 @@ function device(store, who, { ip = "1.1.1.1", headers = {} } = {}) {
   return async (method, path, body) => {
     const binary = body instanceof Uint8Array;
     const got = await keep(
-      new Request(`https://getregroove.com/keep/${path}`, {
+      new Request(`https://getregroove.com/api/keep/${path}`, {
         method,
         headers: { "cf-connecting-ip": ip, ...(who ? { authorization: `Bearer ${who}` } : {}), ...headers },
         body: body === undefined ? undefined : binary ? body : JSON.stringify(body),
@@ -263,6 +263,23 @@ test("a page gone wrong is told to wait, for a minute", async () => {
 test("when the store itself fails, the device hears to try later, and nothing about why", async () => {
   const broken = { book: () => ({ ask: async () => { throw new Error("SQLITE_FULL at /secret"); } }) };
   assert.deepEqual(await device(broken, token("a"))("GET", "book"), { status: 503, error: "later" });
-  const got = await keep(new Request("https://getregroove.com/keep/book"), () => { throw new Error("no such place"); });
+  const got = await keep(new Request("https://getregroove.com/api/keep/book"), () => { throw new Error("no such place"); });
   assert.deepEqual([got.status, await got.json()], [503, { error: "later" }]);
+});
+
+test("who it is: the same for one coach's devices, different for another, nothing that opens the box, and null for nobody", async () => {
+  const { store } = await fresh();
+  const kind = (find) => ({ idFromName: (name) => name, get: find });
+  const env = { KEEP_ANYWHERE: "yes", KEEP_BOOKS: kind(store.book), KEEP_DOORS: kind(store.door), KEEP_GATE: kind(store.gate) };
+  const as = (t, headers = {}) => who(new Request("https://getregroove.com/api/pay/x", { headers: { ...(t ? { authorization: `Bearer ${t}` } : {}), ...headers } }), env);
+  const { id } = await as(token("a"));
+  assert.match(id, /^[0-9a-f]{32}$/);
+  assert.equal((await as(token("a"))).id, id);
+  assert.ok(!(await nameOf(token("a"))).startsWith(id));
+  assert.equal(await as(token("b")), null); // no such box
+  assert.equal(await as(null), null);
+  assert.equal(await as(token("a"), { "sec-fetch-site": "cross-site" }), null);
+  assert.equal(await who(new Request("https://getregroove.com/", { headers: { authorization: `Bearer ${token("a")}` } }), {}), null);
+  await device(store, token("b"))("PUT", "book", { was: null, book: "x", pictures: [] });
+  assert.notEqual((await as(token("b"))).id, id);
 });
