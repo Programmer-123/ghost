@@ -21,12 +21,13 @@ export function NotKept({ className }: { className?: string }) {
   if (!what) return null;
   const refused = what.split(" ");
   const coach = refused.includes(PLANS_KEY); // a player's own phone has a count to send, and no copy to save
+  const match = refused.some((r) => r.startsWith("ghost.game.")); // a match being tapped in (../game/match)
   const photo = refused.every((r) => r === "photo");
   const pictures = refused.every((r) => r === "pictures" || r === "checks" || r === "photo");
   return (
     <div role="alert" className={className}>
       <p className="border border-destructive px-4 py-3 text-[14.5px] leading-relaxed text-pretty">
-        {photo ? "This browser isn't keeping your photo. It goes when you close this page." : pictures ? "This browser isn't keeping swing pictures. They go when you close this page, so send them first." : coach ? "This browser isn't saving. What you've changed goes when you close this page." : "This browser isn't saving. Send your count before you close this page, or it's lost."} {WAY_OUT}
+        {photo ? "This browser isn't keeping your photo. It goes when you close this page." : pictures ? "This browser isn't keeping swing pictures. They go when you close this page, so send them first." : match ? "This browser isn't saving. Send this match before you close this page, or it's lost." : coach ? "This browser isn't saving. What you've changed goes when you close this page." : "This browser isn't saving. Send your count before you close this page, or it's lost."} {WAY_OUT}
         {coach && (
           <>
             {" "}

@@ -135,6 +135,59 @@ export const JOURNEYS = {
     assert.equal(await friend.kept(PLANS), null, "a friend's phone kept somebody else's player");
   },
 
+  /** A coach asks for a match, somebody beside the court taps it in, and it lands with the rest of that player's. */
+  async "a match"({ phone, small }) {
+    const coach = await phone("coach", { at: START, small });
+    await setUp(coach, { name: "Alex" });
+    await coach.open("#/match/new/Alex");
+    await coach.fill("Against (optional)", "Jo");
+    await coach.btn("Short sets, to 4").click();
+    await coach.look();
+    await coach.btn("Send it to whoever's watching").click();
+    await coach.heading("Send it to whoever's watching.");
+    await coach.look();
+    const ask = await coach.sendLink("Send it");
+
+    const mum = await phone("parent", { at: START + DAY, small });
+    await mum.open(ask);
+    await mum.heading("Tap Alex's match in.");
+    await mum.btn("Start").click();
+    const point = async (...taps) => {
+      for (const t of taps) await mum.btn(t).click();
+    };
+    await point("First serve in", "Alex hit a winner", "Forehand"); // 15-0
+    await point("First serve in", "Alex missed", "Backhand, long"); // 15-all
+    await point("Double fault"); // the wrong one tapped, and taken back
+    await mum.btn("Undo").click();
+    await point("Second serve in", "Jo missed"); // 30-15
+    await mum.look();
+    await mum.page.reload(); // the phone locked in the middle of a game
+    await point("First serve in", "Didn't see", "Alex won it"); // 40-15
+    await point("First serve in", "Jo missed"); // the game, and Jo serves
+    await mum.says("Jo serves");
+    await point("First serve in", /^Alex missed the return/, "Skip");
+    await point("More", "Put a point right", /Alex missed a backhand, long/, "First serve in", "Alex missed", "Forehand, into the net");
+    await point("More", "Finish here");
+    await mum.says("Stopped there, after 6 points.");
+    await mum.page.getByText("Every point", { exact: true }).click();
+    await mum.says("Alex missed a forehand, into the net.");
+    await mum.look();
+    assert.equal(await mum.kept(PLANS), null, "the phone beside the court turned into a coach's");
+
+    await coach.later(1);
+    const back = await mum.sendLink("Send it to Coach Sam");
+    await coach.open(back);
+    await coach.heading("Alex");
+    await coach.open(back); // tapped twice, kept once
+    await coach.heading("Alex");
+    await coach.look();
+    const { list } = await coach.kept("ghost.game.matches.v1");
+    assert.deepEqual(list.map((m) => [m.player, m.against, m.done, m.points.length]), [["Alex", "Jo", true, 6]]);
+    await coach.open(`#/match/${list[0].id}`);
+    for (const words of ["TAPPED BY HAND", "Stopped there, after 6 points."]) await coach.says(words);
+    await coach.look();
+  },
+
   /** Answering a second player on the same shot: what the coach said to the first is there to tap, and still theirs to change. */
   async "own words"({ phone, small }) {
     const coach = await phone("coach", { at: START, small });
