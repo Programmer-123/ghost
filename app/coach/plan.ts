@@ -8,7 +8,7 @@
 
 import { fisher } from "../ghost/target/tally";
 import { EMPTY, FLOOR, SHOT_IDS, onFloor, type Floor, type ShotId, type Target } from "../ghost/target/target";
-import { shotOf, withShot } from "../ghost/target/shots";
+import { withShot } from "../ghost/target/shots";
 import { FIX_IDS, fixOf, type FixId } from "./fixes";
 
 export const PLANS_KEY = "ghost.coach.plans.v1";
@@ -25,7 +25,7 @@ export const START_GAP: Gap = 2;
 /** The re-test, then the check that it stuck. */
 export const RETESTS = 2;
 
-export const LIMITS = { name: 24, coach: 32, shot: 40, aim: 90, cue: 120, drill: 220, counts: 80, players: 200 } as const;
+export const LIMITS = { name: 24, coach: 32, team: 32, shot: 40, aim: 90, cue: 120, drill: 220, counts: 80, players: 1000, teams: 40 } as const;
 
 export type Kind = "first" | "practice" | "retest";
 export const KINDS: readonly Kind[] = ["first", "practice", "retest"];
@@ -65,11 +65,18 @@ export type Plan = {
   counts: Count[];
   /** They film and count on their own, first time and re-test, and the coach answers from the video. */
   remote?: boolean;
+  /** The fix was set for a whole team, so their coach isn't waiting for a video from each of them. */
+  noVideo?: boolean;
   /** The coach has moved on to another fix, so nothing more is due on this one. */
   ended?: boolean;
   /** Made-up player, for showing people the page. */
   sample?: boolean;
+  /** The team they joined it from. */
+  team?: TeamName;
 };
+export type TeamName = { id: string; name: string };
+/** What a captain sends a whole team: a plan with nobody's name on it yet, whose id is the team's. */
+export type Team = Plan & { team: TeamName };
 
 // ---- the counts ---------------------------------------------------------------------------------------------------
 
@@ -102,6 +109,9 @@ export function verdict(before: Count, after: Count): Verdict {
   if (fisher(after.hit, after.of, before.hit, before.of) >= 0.05) return "level";
   return after.hit / after.of > before.hit / before.of ? "up" : "down";
 }
+
+/** A finished set as a count: `marks` has a letter a ball, "i" for in. */
+export const countOf = (marks: string, kind: Kind, other = false): Count => ({ at: clock(), kind, hit: marks.split("i").length - 1, of: marks.length, ...(other ? { other: true as const } : {}) });
 
 const same = (a: Count, b: Count) => a.at === b.at && a.kind === b.kind && !a.other === !b.other;
 /** A count added, or put back when it is already there (same time). */
@@ -141,6 +151,9 @@ export function stateOf(p: Plan, now: number): State {
 
 export const needsYou = (s: State) => s === "fix" || s === "retest" || s === "quiet";
 
+/** They film for the coach as well as counting. */
+export const filmsToo = (p: Plan) => Boolean(p.remote && !p.noVideo);
+
 /** What the player counts next on their own phone, or null when there is nothing for them to count yet. */
 export function theirNext(p: Plan, now: number): Kind | null {
   const s = stateOf(p, now);
@@ -157,16 +170,28 @@ export function sortPlans(plans: readonly Plan[], now: number): Plan[] {
 
 // ---- the target ---------------------------------------------------------------------------------------------------
 
-/** The shot's box at this size, in metres from the shot's own side wall and from the front wall. */
+/**
+ * Each shot's box at the standard size, in metres: how wide and how long, and whether it is on the far side. Every box
+ * is against a side wall and starts where the court is already marked: a short one at the front wall, a deep one at the
+ * back line of the service box, which is where coaches put a length target. ASSUMED: a place to start, not measured.
+ */
+const BOXES: Record<ShotId, { deep: boolean; far: boolean; wide: number; long: number }> = {
+  "straight-drive": { deep: true, far: false, wide: 1, long: 1.5 },
+  "cross-court-drive": { deep: true, far: true, wide: 1.6, long: 1.5 },
+  drop: { deep: false, far: false, wide: 1, long: 1.5 },
+  boast: { deep: false, far: true, wide: 1.6, long: 2.5 },
+  lob: { deep: true, far: false, wide: 1.2, long: 1.5 },
+  "volley-drive": { deep: true, far: false, wide: 1, long: 1.5 },
+  "volley-drop": { deep: false, far: false, wide: 1, long: 1.5 },
+};
+export const boxOf = (shot: ShotId) => BOXES[shot];
+
+/** The shot's box at this size, in metres from the shot's own side wall and from the front wall. A bigger one grows
+ *  away from the wall and the line it starts at. */
 export function floorFor({ shot, size }: Pick<CourtAim, "shot" | "size">): Floor {
-  const f = shotOf(shot)?.floor ?? [0.5, 7.2, 0.5, 1];
-  const k = SIZES[size];
-  // A box against a wall grows away from it, so its outer edge stays on the wall.
-  const half = f[2] * k;
-  const left = f[0] - f[2] <= 0.05;
-  const right = f[0] + f[2] >= FLOOR.width_m - 0.05;
-  const x_m = left ? half : right ? FLOOR.width_m - half : f[0];
-  return onFloor({ x_m, z_m: f[1], half_width_m: half, half_length_m: f[3] * k });
+  const { deep, far, wide, long } = BOXES[shot];
+  const [w, l] = [(wide * SIZES[size]) / 2, (long * SIZES[size]) / 2];
+  return onFloor({ x_m: far ? FLOOR.width_m - w : w, z_m: (deep ? FLOOR.box_end_m : 0) + l, half_width_m: w, half_length_m: l });
 }
 
 /** The target as the court picture draws it: only the floor box counts, the wall box is a guide. */
@@ -206,8 +231,8 @@ export function encode(p: Plan): string {
   const own = (text: string, listed: string | undefined) => (text === listed ? 0 : text);
   const counts = p.counts.map((c) => [min(c.at) - made, KIND_CODE[c.kind], c.hit, c.of, ...(c.other ? [1] : [])]);
   const aim = a.on === "court" ? [a.stroke === "backhand" ? 1 : 0, a.shot, SIZE_IDS.indexOf(a.size)] : [a.shot, a.target];
-  const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0);
-  return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts]));
+  const flags = (p.hand === "left" ? 1 : 0) + (p.sample ? 2 : 0) + (p.ended ? 4 : 0) + (p.remote ? 8 : 0) + (p.noVideo ? 16 : 0);
+  return b64(JSON.stringify([VERSION, p.id, made, flags, p.coach, p.player, aim, p.fix ?? "", own(p.cue, fix?.cue), own(p.drill, fix?.drill), p.gap, p.other, counts, ...(p.team ? [[p.team.id, p.team.name]] : [])]));
 }
 
 /** A plan from a link, or null when it isn't one. Everything in it is checked: a link can come from anyone. */
@@ -220,7 +245,7 @@ export function decode(code: string): Plan | null {
     return null;
   }
   if (!Array.isArray(v) || v[0] !== VERSION) return null;
-  const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts] = v as unknown[];
+  const [, id, made, flags, coach, player, aim, fix, cue, drill, gap, other, counts, team] = v as unknown[];
   const a: unknown[] = Array.isArray(aim) ? aim : [];
   const listed = fixOf(FIX_IDS.find((x) => x === fix));
   const bit = (n: number) => typeof flags === "number" && (flags & n) !== 0;
@@ -232,7 +257,7 @@ export function decode(code: string): Plan | null {
       const [at, k, hit, of, o] = Array.isArray(c) ? (c as unknown[]) : [];
       return { at: (num(made) + num(at)) * MINUTE, kind: KINDS.find((x) => KIND_CODE[x] === k), hit, of, other: o === 1 };
     }),
-    sample: bit(2), ended: bit(4), remote: bit(8),
+    sample: bit(2), ended: bit(4), remote: bit(8), noVideo: bit(16), team: Array.isArray(team) ? { id: team[0], name: team[1] } : null,
   });
 }
 
@@ -245,6 +270,12 @@ export type Route =
   | { to: "players" }
   /** Every re-test added up. */
   | { to: "record" }
+  /** Counting a practice from video, with no coach. */
+  | { to: "film" }
+  /** Setting a team up, or changing the one with this `id`. */
+  | { to: "new-team"; id?: string }
+  /** A captain's team; `from` = the player whose count has just come in from their link. */
+  | { to: "team"; id: string; from?: string }
   /** A new plan; `from` = the player's last plan (the next fix), `edit` = the plan being reworded. */
   | { to: "new"; from?: string; edit?: string }
   /** `news` = how many counts have just come in from their link. */
@@ -254,15 +285,20 @@ export type Route =
   /** Drawing on a frame of their video. */
   | { to: "reply"; id: string }
   | { to: "count"; id: string; kind: Kind; other: boolean }
-  | { to: "plan" | "counts" | "result"; code: string };
+  | { to: "plan" | "counts" | "result" | "join"; code: string };
 
 export function parseRoute(hash: string): Route {
   const h = hash.replace(/^#/, "");
   const link = /^(plan|counts|result)=([\w-]+)$/.exec(h);
   if (link) return { to: link[1] as "plan" | "counts" | "result", code: link[2] };
+  const join = /^team=([\w-]+)$/.exec(h);
+  if (join) return { to: "join", code: join[1] };
   const [a, b, c, d, e] = h.replace(/^\//, "").split("/");
   if (a === "players") return { to: "players" };
   if (a === "record") return { to: "record" };
+  if (a === "film") return { to: "film" };
+  if (a === "new-team") return { to: "new-team", ...(b ? { id: b } : {}) };
+  if (a === "team" && b) return { to: "team", id: b, ...(c === "new" && d ? { from: d } : {}) };
   if (a === "new") return { to: "new", ...(b ? { from: b } : {}) };
   if (a === "p" && b && c === "count") return { to: "count", id: b, kind: KINDS.find((k) => k === d) ?? "practice", other: e === "other" };
   if (a === "p" && b && c === "result") return { to: "card", id: b, ...(d === "before" || d === "after" ? { pick: d } : {}) };
@@ -283,6 +319,49 @@ export function carryOver(last: Plan, aim: Plan["aim"]): Count[] {
 /** The same shot at the same target, so two counts can be set side by side. */
 export const sameAim = (a: Plan["aim"], b: Plan["aim"]) =>
   a.on === "court" ? b.on === "court" && a.stroke === b.stroke && a.shot === b.shot && a.size === b.size : b.on === "words" && a.shot === b.shot && a.target === b.target;
+
+// ---- teams --------------------------------------------------------------------------------------------------------
+
+export const isTeam = (p: Plan | null): p is Team => Boolean(p?.team && p.team.id === p.id && !p.player && p.counts.length === 0);
+
+/** Somebody joining a team: the captain's plan with their own name and hand on it, filmed and counted on their own. */
+export const joined = (t: Team, player: string, hand: Hand): Plan => ({ ...t, id: newId(), made: clock(), player, hand, remote: true, counts: [] });
+
+/** A name as it is compared: two ways of typing it are one player. */
+export const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const newestFirst = (plans: readonly Plan[]) => [...plans].sort((a, b) => b.made - a.made);
+
+/** Everyone on this phone who came in by this team's link and is still on the shot it sets, the last to join first. A
+ *  player whose coach has given them a next fix has a plan for each, and it is the newest they carry on with. */
+export const joinedBefore = (s: Store, t: Team) =>
+  newestFirst(s.plans.filter((p) => p.team?.id === t.id && sameAim(p.aim, t.aim))).filter((p, i, all) => all.findIndex((o) => sameName(o.player, p.player)) === i);
+
+export const membersOf = (s: Store, id: string) => s.plans.filter((p) => p.team?.id === id);
+
+/** The plan a player in a team moved on to when the shot changed, if they have: the next they started, on another shot. */
+export const movedTo = (plans: readonly Plan[], p: Plan): Plan | undefined =>
+  p.team && newestFirst(plans.filter((o) => o.team?.id === p.team!.id && o.made > p.made && sameName(o.player, p.player) && !sameAim(o.aim, p.aim))).at(-1);
+
+/** A player's plan with what has just come in. Once somebody has started on their team's new shot, nothing more is due
+ *  on the one before it. A second shot their coach gave them alone ends nothing. */
+export function takeIn(s: Store, p: Plan): Store {
+  const next = putPlan(s, p);
+  const team = p.team && teamsOf(s).find((t) => t.id === p.team!.id);
+  if (!team || !sameAim(p.aim, team.aim)) return next;
+  return { ...next, plans: next.plans.map((o) => (!o.ended && movedTo([p], o) ? { ...o, ended: true } : o)) };
+}
+
+/** Every team on this phone. One whose players came in without it, on a captain's second phone, is made from theirs. */
+export function teamsOf(s: Store): Team[] {
+  const teams = [...(s.teams ?? [])];
+  for (const p of [...s.plans].sort((a, b) => b.made - a.made)) {
+    if (p.team && !teams.some((t) => t.id === p.team!.id)) teams.push({ ...p, id: p.team.id, team: p.team, player: "", counts: [], fix: null, cue: "", drill: "", ended: undefined });
+  }
+  return teams;
+}
+export const putTeam = (s: Store, t: Team): Store => ({ ...s, teams: [...(s.teams ?? []).filter((o) => o.id !== t.id), t].slice(-LIMITS.teams) });
+/** A team gone, and everyone in it. */
+export const dropTeam = (s: Store, id: string): Store => ({ ...s, teams: (s.teams ?? []).filter((t) => t.id !== id), plans: s.plans.filter((p) => p.team?.id !== id), open: membersOf(s, id).some((p) => p.id === s.open?.id) ? null : s.open });
 
 /** What a result page is allowed to say about who it is: a player's name only goes on it when the coach keeps it. */
 export const nameless = (p: Plan): Plan => ({ ...p, player: "" });
@@ -321,14 +400,22 @@ function readAim(v: unknown): CourtAim | WordsAim | null {
   return shot ? { on: "court", stroke: a.stroke === "backhand" ? "backhand" : "forehand", shot, size: SIZE_IDS.find((z) => z === a.size) ?? "standard" } : null;
 }
 
+const ID = /^[a-z0-9]{4,16}$/;
+function readTeam(v: unknown): TeamName | null {
+  const t = (v ?? {}) as Record<string, unknown>;
+  const name = clean(t.name, LIMITS.team);
+  return typeof t.id === "string" && ID.test(t.id) && name ? { id: t.id, name } : null;
+}
+
 /** A plan with every field checked, or null when it can't be one. */
 export function readPlan(v: unknown): Plan | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
   const made = time(o.made);
   const aim = readAim(o.aim);
-  if (typeof o.id !== "string" || !/^[a-z0-9]{4,16}$/.test(o.id) || made === null || !aim) return null;
+  if (typeof o.id !== "string" || !ID.test(o.id) || made === null || !aim) return null;
   const counts = (Array.isArray(o.counts) ? o.counts.slice(0, LIMITS.counts * 2) : []).flatMap(readCount);
+  const team = readTeam(o.team);
   const plan: Plan = {
     id: o.id,
     made,
@@ -343,8 +430,10 @@ export function readPlan(v: unknown): Plan | null {
     other: clean(o.other, LIMITS.shot),
     counts: [],
     ...(o.remote === true ? { remote: true } : {}),
+    ...(o.remote === true && o.noVideo === true ? { noVideo: true } : {}),
     ...(o.ended === true ? { ended: true } : {}),
     ...(o.sample === true ? { sample: true } : {}),
+    ...(team ? { team } : {}),
   };
   return counts.reduce(addCount, plan);
 }
@@ -356,7 +445,7 @@ export const clock = () => stamp(Date.now());
 
 // ---- what this browser remembers ----------------------------------------------------------------------------------
 
-export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** When a copy was last saved. */ copied?: number };
+export type Store = { coach: string; plans: Plan[]; /** The set being tapped now, so a locked phone loses nothing. */ open: Open | null; /** When a copy was last saved. */ copied?: number; /** The teams a captain has set up. */ teams?: Team[] };
 export type Open = { id: string; kind: Kind; other?: true; marks: string };
 export const EMPTY_STORE: Store = { coach: "", plans: [], open: null };
 
@@ -372,11 +461,13 @@ export function parseStore(raw: string | null): Store {
   const open = (o.open ?? {}) as Record<string, unknown>;
   const kind = KINDS.find((k) => k === open.kind);
   const plans = (Array.isArray(o.plans) ? o.plans : []).slice(0, LIMITS.players).flatMap((p) => readPlan(p) ?? []);
+  const teams = (Array.isArray(o.teams) ? o.teams : []).slice(0, LIMITS.teams).map(readPlan).filter(isTeam);
   return {
     coach: clean(o.coach, LIMITS.coach),
     plans: plans.filter((p, i) => plans.findIndex((q) => q.id === p.id) === i),
     open: typeof open.id === "string" && kind && typeof open.marks === "string" && /^[io]{1,40}$/.test(open.marks) ? { id: open.id, kind, marks: open.marks, ...(open.other === true ? { other: true as const } : {}) } : null,
     ...(time(o.copied) === null ? {} : { copied: num(o.copied) }),
+    ...(teams.length ? { teams: teams.filter((t, i) => teams.findIndex((o) => o.id === t.id) === i) } : {}),
   };
 }
 

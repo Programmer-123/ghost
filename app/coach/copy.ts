@@ -25,7 +25,7 @@ async function toText(image: Blob): Promise<string> {
 /** The file's text. Made-up players are left out. */
 export async function writeCopy(store: Store, stills: readonly Owned[]): Promise<string> {
   const pictures = await Promise.all(stills.map(async ({ id, slot, still }) => ({ id, slot, ...still, image: await toText(still.image) })));
-  return JSON.stringify({ ghost: "players", coach: store.coach, plans: store.plans.filter((p) => !p.sample), pictures });
+  return JSON.stringify({ ghost: "players", coach: store.coach, plans: store.plans.filter((p) => !p.sample), ...(store.teams ? { teams: store.teams } : {}), pictures });
 }
 
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -67,7 +67,7 @@ export async function readCopy(file: Blob): Promise<Copied | null> {
     return null;
   }
   if (v?.ghost !== "players") return null;
-  const store = parseStore(JSON.stringify({ coach: v.coach, plans: v.plans }));
+  const store = parseStore(JSON.stringify({ coach: v.coach, plans: v.plans, teams: v.teams }));
   return { store, stills: list(v.pictures).flatMap(readPicture).filter((s) => planOf(store, s.id)) };
 }
 
@@ -81,11 +81,12 @@ function join(mine: Plan, theirs: Plan): Plan {
   };
 }
 
-/** This browser's players with the copy's added to them. */
+/** This browser's players and teams with the copy's added to them. */
 export function bring(store: Store, copy: Store): Store {
   const all = copy.plans.reduce((s, p) => {
     const mine = planOf(s, p.id);
     return putPlan(s, mine ? join(mine, p) : p);
   }, store);
-  return { ...all, coach: store.coach || copy.coach };
+  const teams = [...(store.teams ?? []), ...(copy.teams ?? []).filter((t) => !store.teams?.some((o) => o.id === t.id))];
+  return { ...all, coach: store.coach || copy.coach, ...(teams.length ? { teams } : {}) };
 }

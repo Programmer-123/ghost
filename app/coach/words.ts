@@ -2,11 +2,10 @@
 // the messages the coach and the player send each other. No numbers here but the counts themselves and the dates.
 // No React, so plan.test.ts can run it.
 
-import { FLOOR } from "../ghost/target/target";
 import { shotOf } from "../ghost/target/shots";
-import { depthWords, floorSize } from "../ghost/target/words";
+import { floorSize } from "../ghost/target/words";
 import type { Ink } from "./frame";
-import { PRACTICE_BALLS, RETESTS, TEST_BALLS, daysBetween, firstOf, floorFor, lastOf, nextRetest, retestOf, retestsOf, stateOf, verdict, type Count, type Kind, type Plan, type State, type Verdict } from "./plan";
+import { PRACTICE_BALLS, RETESTS, TEST_BALLS, boxOf, daysBetween, filmsToo, firstOf, floorFor, lastOf, nextRetest, retestOf, retestsOf, sameAim, stateOf, rate, verdict, type Count, type Kind, type Plan, type State, type Team, type Verdict } from "./plan";
 
 export const capital = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -16,17 +15,31 @@ export function shotWords(p: Pick<Plan, "aim">): string {
   return `${p.aim.stroke} ${shotOf(p.aim.shot)?.words ?? "shot"}`;
 }
 
+export const SPORTS = ["squash", "tennis", "golf", "other"] as const;
+export type Sport = (typeof SPORTS)[number];
+/** The sport, as well as the coach's own words give it away. It only picks which drawing and examples to show, and how
+ *  soon a second ball can follow a first. */
+export function sportOf({ aim }: Pick<Plan, "aim">): Sport {
+  if (aim.on === "court") return "squash";
+  if (/\b(iron|driver|wedge|putt\w*|pitch|chip\w*|bunker|fairway|hybrid|golf|tee)\b/i.test(aim.shot)) return "golf";
+  if (/\b(padel|badminton|pickleball|table)\b/i.test(aim.shot)) return "other";
+  if (/\b(serve|return|forehand|backhand|volley|cross-court|lob|smash|topspin|slice|tennis)\b/i.test(aim.shot)) return "tennis";
+  return "other";
+}
+
 /** Where the ball has to land. */
 export function targetWords(p: Pick<Plan, "aim">): string {
   if (p.aim.on === "words") return p.aim.target;
-  const f = floorFor(p.aim);
-  const side = f.x_m < 1.6 ? "by the side wall" : f.x_m > FLOOR.width_m - 1.6 ? "by the far side wall" : "in the middle";
-  return `First bounce in the box: ${depthWords(f.z_m)}, ${side}`;
+  const { deep, far } = boxOf(p.aim.shot);
+  return `First bounce in the box: ${deep ? "deep, behind the service box" : "short, at the front wall"}, by the ${far ? "far " : ""}side wall`;
 }
 
-/** How to mark the box out on a squash court. */
+/** How to mark the box out on a squash court, and what to call a ball on its edge. */
 export function tapeWords(p: Pick<Plan, "aim">): string | null {
-  return p.aim.on === "court" ? `The box is ${floorSize(floorFor(p.aim))}. Mark its corners with tape, or use four bottles.` : null;
+  if (p.aim.on === "words") return null;
+  const { deep } = boxOf(p.aim.shot);
+  // A deep box starts where the painted line ends, so the line itself is outside it.
+  return `The box is ${floorSize(floorFor(p.aim))}, starting at the ${deep ? "back line of the service box" : "front wall"}. Mark its corners with tape or bottles. A ball on the tape is in.${deep ? " One on the painted line is out." : ""}`;
 }
 
 /** What whoever is tapping is asked for each ball. */
@@ -72,7 +85,7 @@ export function lineFor(p: Plan, now: number): string {
   const s = stateOf(p, now);
   const last = lastOf(p);
   const due = nextRetest(p);
-  if (s === "start") return p.remote ? `Waiting for their first ${TEST_BALLS} and a video` : `Count the first ${TEST_BALLS} together`;
+  if (s === "start") return p.remote ? `Waiting for their first ${TEST_BALLS}${filmsToo(p) ? " and a video" : ""}` : `Count the first ${TEST_BALLS} together`;
   if (s === "fix") return `Their first count came ${last ? ago(last.at, now) : "in"}`;
   if (s === "retest" && due !== null) return `${retestName(p)} ${daysBetween(due, now) <= 0 ? "is due today" : `was due ${day(due)}`}`;
   if (s === "quiet") return `Last count ${last ? ago(last.at, now) : "never"}`;
@@ -116,9 +129,10 @@ export const planMessage = (p: Plan, url: string) =>
 export function nudge(p: Plan, now: number, url: string): string {
   const s = stateOf(p, now);
   const first = firstOf(p);
-  if (s === "start" && p.remote) return filmMessage(p, url);
+  if (s === "start" && filmsToo(p)) return filmMessage(p, url);
+  if (s === "start" && p.remote) return `${hi(p)}count ${TEST_BALLS} of your ${shotWords(p)} at the target and send me the number. ${url}`;
   if (s === "retest" && first && p.remote) {
-    return `${hi(p)}your first ${shotWords(p)} count was ${of(first)}. Time to count ${TEST_BALLS} again. Film ${FILM_SWINGS} from the same spot first, and send me both. ${url}`;
+    return `${hi(p)}your first ${shotWords(p)} count was ${of(first)}. Time to count ${TEST_BALLS} again${filmsToo(p) ? `. Film ${FILM_SWINGS} from the same spot first, and send me both.` : " and send me the number."} ${url}`;
   }
   if (s === "retest" && first) {
     return `${hi(p)}your first ${shotWords(p)} count was ${of(first)}. It's time to count again and see if it moved. When are you next free?`;
@@ -135,4 +149,14 @@ export function resultMessage(p: Plan, url: string): string {
 
 /** Player to coach: a count. */
 export const countMessage = (p: Plan, c: Count, url: string) =>
-  `${p.player ? `${p.player}: ` : ""}${of(c)} in, ${shotWords(p)}.${p.remote && c.kind !== "practice" ? " My video is on its way." : ""} ${url}`;
+  `${p.player ? `${p.player}: ` : ""}${of(c)} in, ${shotWords(p)}.${filmsToo(p) && c.kind !== "practice" ? " My video is on its way." : ""} ${url}`;
+
+/** Captain to a whole team, whatever the team needs next: join, count again, or catch the others up. */
+export function teamMessage(t: Team, members: readonly Plan[], now: number, url: string): string {
+  const on = members.filter((p) => !p.ended && sameAim(p.aim, t.aim)); // the shot this link sets, not one from before it
+  const firsts = on.flatMap((p) => firstOf(p) ?? []);
+  if (firsts.length === 0) return `${t.team.name}: how many of ${TEST_BALLS} can you get in? Film your ${shotWords(t)} on any phone, with or without an Apple Watch, or just count it. ${url}`;
+  if (on.some((p) => stateOf(p, now) === "retest")) return `${t.team.name}: time to count ${TEST_BALLS} again and see if it moved. Open this and tap your name. ${url}`;
+  const [hit, all] = [firsts.reduce((n, c) => n + c.hit, 0), firsts.reduce((n, c) => n + c.of, 0)];
+  return `${t.team.name}: ${firsts.length === 1 ? "the first count is" : `${firsts.length} first counts are`} in${firsts.length < 3 ? "" : `, ${rate({ hit, of: all })}% on target`}. Haven't done yours? ${url}`; // under three, the share would say whose it is
+}

@@ -1,12 +1,20 @@
 {
-  // Ghost's public site on Cloudflare: plain files, no server code. "wrangler deploy" builds it first, so Cloudflare's own
-  // build settings need nothing (site/README.md). The web address is here and in site/address.json, and has to match.
+  // Ghost's public site on Cloudflare: plain files, and a few lines that send http and www to the one address. "wrangler
+  // deploy" builds it first, so Cloudflare's own build settings need nothing (site/README.md). The web address is here and
+  // in site/address.json, and has to match.
   "name": "ghost",
+  "main": "site/front-door.mjs",
   "compatibility_date": "2026-12-21",
-  "routes": [{ "pattern": "getregroove.com", "custom_domain": true }],
+  "routes": [
+    { "pattern": "getregroove.com", "custom_domain": true },
+    { "pattern": "www.getregroove.com", "custom_domain": true }
+  ],
   "workers_dev": false, // one address only: a browser keeps a coach's players apart for each address
   "preview_urls": false,
   "previews": {}, // Cloudflare builds every branch with "wrangler preview", which fails without this. A branch gets no address.
+  "observability": { "enabled": false }, // keep no log of who opened a page
   "build": { "command": "node site/build.mjs" },
-  "assets": { "directory": "./out/coach" }
+  // Pages go through front-door.mjs. Anything with a dot in its name (scripts, fonts, pictures) doesn't: those are free
+  // without limit, and the free plan allows 100,000 pages a day.
+  "assets": { "directory": "./out/coach", "binding": "ASSETS", "run_worker_first": ["/*", "!/*.*"] }
 }

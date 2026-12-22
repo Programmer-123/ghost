@@ -5,7 +5,7 @@
 
 import { useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
 import { BRAND_FILE } from "./brand";
 import { bring, readCopy, writeCopy, type Owned } from "./copy";
 import { sendFile } from "./picture";
@@ -38,8 +38,9 @@ export function BringBack({ store, onStore }: Props) {
   const open = async (file: File | undefined) => {
     if (!file) return;
     const copy = await readCopy(file).catch(() => null);
-    setTrouble(!copy || copy.store.plans.length === 0);
-    if (!copy || copy.store.plans.length === 0) return;
+    const some = copy && copy.store.plans.length + (copy.store.teams?.length ?? 0) > 0;
+    setTrouble(!some);
+    if (!some) return;
     for (const { id, slot, still } of copy.stills) if (!(await getStill(id, slot))) await putStill(id, slot, still);
     onStore(bring(store, copy.store));
     go("/players");
@@ -77,14 +78,14 @@ export function KeepCopy({ store, onStore }: Props) {
       <div className="flex flex-col gap-2">
         <h2 className="text-[21px] leading-tight">Keep a copy</h2>
         <p className="max-w-[44em] text-[15px] leading-relaxed text-pretty text-(--soft)">
-          Your players are kept in this browser only, and an iPhone clears a page you haven&apos;t tapped for a week. Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts and swing pictures.
+          Your players are kept in this browser only. A private tab forgets them when you close it, and an iPhone clears a page you haven&apos;t tapped for a week. Save a copy each week, or to move to another phone or laptop. A copy holds their names, counts and swing pictures.
         </p>
       </div>
       <div className="flex flex-col gap-2.5 sm:flex-row">
         {file ? (
           // Its own tap, because a phone only opens its share sheet straight from one.
           <Button type="button" onClick={() => void save(file)} className="self-start max-sm:w-full">
-            <Download aria-hidden /> Save {people(store.plans.length)}
+            <Download aria-hidden /> Save {store.plans.length ? people(store.plans.length) : "your team"}
             {megabytes(file.size)}
           </Button>
         ) : (

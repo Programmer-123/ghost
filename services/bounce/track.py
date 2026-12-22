@@ -7,7 +7,9 @@ The detector gets the clip's own frame-rate settings (wall_point.rates(fps): at 
 still counts as a ball, the background stride shrinks, the long-streak rules apply). Before review it ran with
 wall_point's 240 fps settings at every rate; the change is post hoc and validated on fresh seeds (BOUNCE.md).
 Here the region is the court's lower box (floor, front and side walls up to ROI_TOP_M) as the floor map sees it,
-and the ball's size is the floor map's at the middle of the floor in view.
+and the ball's size is the floor map's at the middle of the floor in view. A lens in the front court that faces back
+(the box count's spot, added for boxcount: every camera bounce saw before faces the front wall, and for those both
+functions are unchanged) sees the part of the box from just past it to the back wall.
 
 Tracks link candidates frame to frame by a constant-velocity guess, as wall_point does, but with a gate that grows
 with the ball's speed (KINK_SLACK): at a bounce the vertical speed flips within one frame. Pieces that still
@@ -40,12 +42,21 @@ DARK_KEEP = 0.25  # a candidate under this share of the track's recent darkness 
 CHUNK = 96  # frames per background (0.4 s at 240 fps; a whole 60 fps window is one chunk)
 
 
+def faces_back(cam: Camera) -> bool:
+    """A lens in the front court turned to look back at the floor (the box count's spot, boxplace.py)."""
+    return float(cam.R[2][2]) > 0.0
+
+
 def court_mask(cam: Camera) -> tuple[tuple[int, int, int, int], np.ndarray]:
-    """((x0, y0, x1, y1) crop, mask) of the court's lower box: x 0..6.4, y 0..ROI_TOP_M, z 0..just before the lens."""
+    """((x0, y0, x1, y1) crop, mask) of the court's lower box: x 0..6.4, y 0..ROI_TOP_M, z 0..just before the lens
+    (for a lens that faces back: from just past the lens to the back wall)."""
     import cv2
 
-    z_far = min(9.75, float(cam.C[2]) - 0.6)
-    xs, ys, zs = (0.0, 6.4), (0.0, ROI_TOP_M), np.linspace(0.0, z_far, 12)
+    if faces_back(cam):
+        zs = np.linspace(min(9.75, float(cam.C[2]) + 0.6), 9.75, 12)
+    else:
+        zs = np.linspace(0.0, min(9.75, float(cam.C[2]) - 0.6), 12)
+    xs, ys = (0.0, 6.4), (0.0, ROI_TOP_M)
     pts = np.array([[x, y, z] for x in xs for y in ys for z in zs])
     ok = cam.depth(pts) > 0.3
     uv = cam.project(pts[ok])
@@ -63,10 +74,15 @@ def court_mask(cam: Camera) -> tuple[tuple[int, int, int, int], np.ndarray]:
 
 
 def ball_px_for(cam: Camera) -> float:
-    """The ball's diameter in pixels at the middle of the floor in view (bottom row to the front wall)."""
+    """The ball's diameter in pixels at the middle of the floor in view (bottom row to the front wall, or to the back
+    wall for a lens that faces back)."""
     lo = cam.on_plane(np.array([[cam.cx, cam.height - 1.0]]), 0.0)[0]
-    z_near = float(lo[2]) if np.all(np.isfinite(lo)) else float(cam.C[2]) - 2.0
-    z = 0.5 * (min(z_near, float(cam.C[2]) - 1.0) + 0.0)
+    if faces_back(cam):  # bottom row to the back wall
+        z_near = float(lo[2]) if np.all(np.isfinite(lo)) else float(cam.C[2]) + 2.0
+        z = 0.5 * (max(z_near, float(cam.C[2]) + 1.0) + 9.75)
+    else:
+        z_near = float(lo[2]) if np.all(np.isfinite(lo)) else float(cam.C[2]) - 2.0
+        z = 0.5 * (min(z_near, float(cam.C[2]) - 1.0) + 0.0)
     d = float(cam.depth(np.array([[3.2, 0.3, z]]))[0])
     return max(3.0, cam.f * BALL_M / max(d, 0.5))
 

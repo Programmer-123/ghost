@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { ArrowLeft, Pencil, Trash2, Video } from "lucide-react";
 import { Tag } from "@/components/ghost/blocks";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { Aim, BeforeAfter, ByHand, CountRows, CountsChart, Cue, DISPLAY, Label, LinkButton, MadeUp, PlanWords, SendBox } from "./bits";
 import { PRACTICE_BALLS, TEST_BALLS, encode, stateOf, type Plan } from "./plan";
@@ -22,8 +22,8 @@ export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: num
   return (
     <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col gap-10 px-(--ghost-gutter) pt-2 pb-12">
       <header className="flex flex-col gap-3">
-        <a href="#/players" className="ghost-inlineLink self-start">
-          <ArrowLeft aria-hidden className="size-4" /> Players
+        <a href={plan.team ? `#/team/${plan.team.id}` : "#/players"} className="ghost-inlineLink self-start">
+          <ArrowLeft aria-hidden className="size-4" /> {plan.team ? plan.team.name : "Players"}
         </a>
         {news > 0 && (
           <p role="status">
@@ -119,7 +119,7 @@ export function PlayerScreen({ plan, now, news, onDrop }: { plan: Plan; now: num
         </section>
       </div>
 
-      <footer className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t pt-4">
+      <footer className="flex flex-wrap items-center gap-x-6 gap-y-1">
         {plan.cue && !plan.ended && (
           <LinkButton variant="ghost" href={`${here}/reply`} className="px-0!">
             <Video aria-hidden /> Reply to a video
