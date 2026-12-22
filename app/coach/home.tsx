@@ -101,6 +101,7 @@ export function Home({ onLookRound, bringBack }: { onLookRound: () => void; brin
 
       <section className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 px-(--ghost-gutter) pb-16 lg:pb-24">
         <div className="flex max-w-[640px] flex-col gap-3">
+          <Tag className="self-start">NEW · BEING TESTED</Tag>
           <h2 className={cn(DISPLAY, "text-[clamp(34px,9vw,48px)] leading-[1.05] text-balance")}>See what changed in the swing.</h2>
           <p className="text-[15.5px] leading-relaxed text-pretty text-(--soft)">
             Open their video from before and one from after. Every hit is measured at the moment of contact, on your phone, and the two swings are laid over each other. Only changes bigger than their own swings vary are called.

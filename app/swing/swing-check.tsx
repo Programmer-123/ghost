@@ -28,6 +28,8 @@ function Label({ className, ...props }: React.ComponentProps<"span">) {
 
 /** The honesty line every body number sits under. */
 export const MeasuredTag = () => <Tag tone="you">MEASURED FROM VIDEO</Tag>;
+/** Shown until the body check has been tried on real phones and players. */
+export const TestingTag = () => <Tag>NEW · BEING TESTED</Tag>;
 
 type Props = {
   /** Whose: a player's plan id, or the loose compare. */
@@ -65,6 +67,9 @@ export function SwingCheck({ id, hand: known, title, back, counts, children }: P
           <ArrowLeft aria-hidden className="size-4" /> {back.label}
         </a>
         <h1 className={cn(DISPLAY, "text-[clamp(34px,9.4vw,56px)] leading-none text-balance")}>{title}</h1>
+        <p className="flex flex-wrap items-center gap-2 text-[14px] leading-relaxed text-(--soft)">
+          <TestingTag /> Checked on one player and a research set so far, not yet on many phones.
+        </p>
         {children}
         {!known && (
           <Segments aria-label="Which hand they play with" className="max-w-xs [&>*]:flex-1">
