@@ -13,7 +13,7 @@ import { day } from "../coach/words";
 import { ByTap, WherePointsGo } from "../game/cost-view";
 import { HowTheyWin } from "../game/game-page";
 import { finalScore, finalWords, matchName, namesIn, pointWords } from "../game/match-words";
-import { matchOf, pointOf, unsure, type Film, type Near, type Said } from "./film";
+import { endOf, matchOf, pointOf, scoreAt, unsure, type Film, type Near, type Said, type Say } from "./film";
 import { LandMap } from "./land-map";
 import { Replay } from "./replay";
 
@@ -21,7 +21,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${`${Math.floor(s % 60)}`.pa
 
 type Props = {
   film: Film;
-  /** Which end the player whose match it is played from. */
+  /** Which end the player whose match it is began at. */
   us: Near;
   player: string;
   against: string;
@@ -71,7 +71,7 @@ export function FilmPage({ film, us, player, against, at, said, onSay, note, asi
         </section>
       </div>
       <WherePointsGo matches={[m]} />
-      <Points film={film} us={us} names={names} words={m.points.map((p) => pointWords(p, names))} won={m.points.map((p) => p.won)} said={said} />
+      <Points film={film} us={us} names={names} said={said} onFix={(i) => { setAsking([i]); window.scrollTo(0, 0); }} />
       <LandMap film={film} us={us} names={{ us: player, them: against }} />
       <HowTheyWin matches={[m]} name={player} />
       {children}
@@ -81,9 +81,12 @@ export function FilmPage({ film, us, player, against, at, said, onSay, note, asi
 
 type Names = { us: string; them: string };
 /** Every point as a square to tap, and the one that's picked played back. */
-function Points({ film, us, names, words, won, said }: { film: Film; us: Near; names: Names; words: string[]; won: boolean[]; said: Said }) {
+function Points({ film, us, names, said, onFix }: { film: Film; us: Near; names: Names; said: Said; onFix: (i: number) => void }) {
   const [i, setI] = useState(() => film.points.reduce((best, p, k) => (p.flights.length > film.points[best].flights.length ? k : best), 0));
-  const p = film.points[i], n = film.points.length;
+  const p = film.points[i], n = film.points.length, score = scoreAt(film, i, us, said);
+  // Null for one somebody said wasn't a point.
+  const all = film.points.map((q, k) => { const s = said.get(k); return s === "none" ? null : pointOf(q, us, s); });
+  const words = (k: number) => { const q = all[k]; return q ? pointWords(q, names) : "Not a point. It isn't counted."; };
   const step = (d: number) => setI((k) => Math.min(n - 1, Math.max(0, k + d)));
   return (
     <section className="flex flex-col gap-5">
@@ -92,27 +95,28 @@ function Points({ film, us, names, words, won, said }: { film: Film; us: Near; n
         <p className="max-w-[60ch] text-[16px] leading-relaxed text-pretty text-(--soft)">The ball&apos;s real path, measured from the video. {names.us}&apos;s shots are orange. A gap is where the camera lost the ball.</p>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-x-14">
-        <Replay key={i} point={p} us={us} label={`Point ${i + 1}: ${words[i]}`} />
+        <Replay key={i} point={p} us={endOf(p, us)} label={`Point ${i + 1}: ${words(i)}`} />
         <div className="flex min-w-0 flex-col gap-5">
           <div className="flex items-center justify-between gap-3 border-b pb-3">
-            <Label>Point {i + 1} of {n} · {clock(p.from)}</Label>
+            <Label>Point {i + 1} of {n} · {clock(p.from)}{score && ` · ${score}`}</Label>
             <span className="flex">
               <Button variant="ghost" aria-label="The point before" disabled={i === 0} onClick={() => step(-1)} className="size-11 p-0!"><ArrowLeft aria-hidden /></Button>
               <Button variant="ghost" aria-label="The next point" disabled={i === n - 1} onClick={() => step(1)} className="size-11 p-0!"><ArrowRight aria-hidden /></Button>
             </span>
           </div>
           <div aria-live="polite" className="flex min-h-24 flex-col gap-2">
-            <p className="text-[clamp(20px,5.4vw,25px)] leading-snug text-balance">{words[i]}</p>
+            <p className="text-[clamp(20px,5.4vw,25px)] leading-snug text-balance">{words(i)}</p>
             <p className="text-[15px] leading-relaxed text-(--soft)">
-              {p.by === us ? names.us : names.them} served{p.second ? ", second serve" : ""}. {p.shots} {p.shots === 1 ? "shot" : "shots"}. {said.has(i) ? "Checked by hand." : unsure({ points: [p] }).length ? "Not sure who won it." : ""}
+              {p.by === endOf(p, us) ? names.us : names.them} served{p.second ? ", second serve" : ""}. {p.shots} {p.shots === 1 ? "shot" : "shots"}. {said.has(i) ? "Checked by hand." : unsure({ points: [p] }).length ? "Not sure who won it." : ""}
             </p>
+            <Button variant="ghost" onClick={() => onFix(i)} className="self-start px-0!">Put this one right</Button>
           </div>
           <ol className="grid grid-cols-[repeat(auto-fill,minmax(28px,1fr))] gap-1" aria-label="Every point">
             {film.points.map((q, k) => (
               <li key={k}>
-                <button type="button" aria-current={k === i} aria-label={`Point ${k + 1}, ${won[k] ? names.us : names.them} won it`} onClick={() => setI(k)}
-                  className={cn("relative block h-9 w-full border border-(--line-strong) transition-colors hover:border-foreground aria-[current=true]:outline aria-[current=true]:outline-2 aria-[current=true]:outline-offset-1 aria-[current=true]:outline-foreground", won[k] && "bg-(--soft)")}>
-                  {!said.has(k) && unsure({ points: [q] }).length > 0 && <span aria-hidden className={cn("absolute inset-x-0 bottom-1 mx-auto size-1.5", won[k] ? "bg-black" : "bg-foreground")} />}
+                <button type="button" aria-current={k === i} aria-label={`Point ${k + 1}, ${!all[k] ? "not counted" : `${all[k].won ? names.us : names.them} won it`}`} onClick={() => setI(k)}
+                  className={cn("relative block h-9 w-full border border-(--line-strong) transition-colors hover:border-foreground aria-[current=true]:outline aria-[current=true]:outline-2 aria-[current=true]:outline-offset-1 aria-[current=true]:outline-foreground", all[k]?.won && "bg-(--soft)", !all[k] && "opacity-35")}>
+                  {!said.has(k) && unsure({ points: [q] }).length > 0 && <span aria-hidden className={cn("absolute inset-x-0 bottom-1 mx-auto size-1.5", all[k]?.won ? "bg-black" : "bg-foreground")} />}
                 </button>
               </li>
             ))}
@@ -124,32 +128,33 @@ function Points({ film, us, names, words, won, said }: { film: Film; us: Near; n
   );
 }
 
-/** One unsure point at a time: watch it, tap who won. */
+/** One point at a time: watch it, tap who won, or that it wasn't one. */
 function Check({ film, us, names, tip, ask, said, onSay, onDone }: { film: Film; us: Near; names: Names; tip?: ReactNode; ask: number[]; said: Said; onSay: (s: Said) => void; onDone: () => void }) {
   const [k, setK] = useState(0);
-  const i = ask[k], p = film.points[i], them: Near = us === "near" ? "far" : "near";
+  const i = ask[k], p = film.points[i], ours = endOf(p, us), theirs: Near = ours === "near" ? "far" : "near", score = scoreAt(film, i, us, said);
   const next = () => (k + 1 < ask.length ? setK(k + 1) : onDone());
-  const say = (who: Near) => { onSay(new Map(said).set(i, who)); next(); };
+  const say = (who: Say) => { onSay(new Map(said).set(i, who)); next(); };
   return (
     <div className="mx-auto flex w-full max-w-[680px] flex-1 flex-col gap-5 px-(--ghost-gutter) pt-4 pb-10">
       <div className="flex items-center justify-between gap-3">
-        <Label>{k + 1} of {ask.length} · {clock(p.from)}</Label>
+        <Label>{ask.length > 1 ? `${k + 1} of ${ask.length}` : `Point ${i + 1}`} · {clock(p.from)}{score && ` · ${score}`}</Label>
         <Button variant="ghost" onClick={onDone} className="px-0!">Stop here</Button>
       </div>
-      <Replay key={i} point={p} us={us} label={`Point ${i + 1}, played back`} />
+      <Replay key={i} point={p} us={ours} label={`Point ${i + 1}, played back`} />
       <div aria-live="polite" className="flex flex-col gap-2.5">
         <h1 className={cn(DISPLAY, "text-[clamp(38px,10.4vw,56px)] leading-none")}>Who won it?</h1>
         <p className="text-[16px] leading-snug text-pretty text-(--soft)">Its best guess: {pointWords(pointOf(p, us), names)}</p>
       </div>
       <div className="grid grid-cols-2 gap-2.5">
-        <Button variant="outline" onClick={() => say(us)} className="h-auto! min-h-16 py-2! leading-snug whitespace-normal! wrap-anywhere"><span aria-hidden className="mr-1 inline-block size-2.5 bg-[#FF8A3D]" /> {names.us}</Button>
-        <Button variant="outline" onClick={() => say(them)} className="h-auto! min-h-16 py-2! leading-snug whitespace-normal! wrap-anywhere"><span aria-hidden className="mr-1 inline-block size-2.5 bg-foreground" /> {names.them}</Button>
+        <Button variant="outline" onClick={() => say(ours)} className="h-auto! min-h-16 py-2! leading-snug whitespace-normal! wrap-anywhere"><span aria-hidden className="mr-1 inline-block size-2.5 bg-[#FF8A3D]" /> {names.us}</Button>
+        <Button variant="outline" onClick={() => say(theirs)} className="h-auto! min-h-16 py-2! leading-snug whitespace-normal! wrap-anywhere"><span aria-hidden className="mr-1 inline-block size-2.5 bg-foreground" /> {names.them}</Button>
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-6">
-        <Button variant="ghost" disabled={k === 0} onClick={() => setK(k - 1)} className="px-0!">Back one</Button>
+        <Button variant="ghost" onClick={() => say("none")} className="px-0!">Not a point</Button>
         <Button variant="ghost" onClick={next} className="px-0!">Can&apos;t tell, leave it</Button>
+        {k > 0 && <Button variant="ghost" onClick={() => setK(k - 1)} className="px-0!">Back one</Button>}
       </div>
-      <Tag tone="muted">{names.us} IS AT THE {us === "near" ? "NEAR" : "FAR"} END</Tag>
+      <Tag tone="muted">{names.us} IS AT THE {ours === "near" ? "NEAR" : "FAR"} END</Tag>
       {tip}
     </div>
   );

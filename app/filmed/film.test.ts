@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spend } from "../game/costs";
 import { decodeMatch, encodeMatch } from "../game/match";
-import { ballAt, landings, matchOf, pointOf, readFilm, unsure, type Film, type Seen } from "./film";
+import { ballAt, landings, matchOf, pointOf, readFilm, scoreAt, unsure, type Film, type Say, type Seen } from "./film";
 
 const seen = (o: Partial<Seen> = {}): Seen => ({ from: 10, to: 16, by: "near", shots: 4, last: "near", stroke: "backhand", end: "miss", where: "long", won: "far", sure: 0.9, flights: [], landed: [], ...o });
 const film = (...points: Seen[]): Film => ({ points });
@@ -74,4 +74,30 @@ test("a file is only read as far as it makes sense", () => {
   assert.equal(f?.points[0].stroke, undefined);
   assert.equal(f?.points[0].flights.length, 1);
   assert.equal(f?.points[0].flights[0].at.length, 2);
+});
+
+test("after they change ends the same player's points and landings are still theirs", () => {
+  const p = seen({ turned: true, by: "far", last: "far", won: "near" });
+  assert.deepEqual(pointOf(p, "near"), pointOf(seen(), "near"));
+  const f = film(seen({ turned: true, landed: [{ by: "far", x: 2, y: 3.77 }] }));
+  assert.equal(landings(f, "near", false).length, 1);
+  assert.equal(landings(f, "far", false).length, 0);
+});
+test("something that wasn't a point isn't counted, and the rest are", () => {
+  const f = film(seen(), seen({ end: "winner", won: "near", where: undefined }));
+  assert.equal(matchOf(f, who, new Map<number, Say>([[0, "none"]])).points.length, 1);
+  assert.equal(matchOf(f, who, new Map<number, Say>([[0, "none"]])).points[0].won, true);
+});
+test("it asks when it isn't sure something was a point at all", () => {
+  assert.deepEqual(unsure(film(seen({ real: 0.6 }), seen({ real: 0.95 }), seen({ sure: 0.55 }))), [2, 0]);
+});
+test("the score is told from the player's side, and dropped for the rest of a game once a point in it is put right", () => {
+  const f = film(seen({ score: ["0", "0"] }), seen({ score: ["0", "15"] }), seen({ by: "far", score: ["15", "0"] }));
+  assert.equal(scoreAt(f, 1, "near"), "0-15");
+  assert.equal(scoreAt(f, 1, "far"), "15-0");
+  assert.equal(scoreAt(f, 2, "near"), "0-15");
+  assert.equal(scoreAt(f, 1, "near", new Map([[0, "far" as const]])), "0-15");
+  assert.equal(scoreAt(f, 1, "near", new Map([[0, "near" as const]])), null);
+  assert.equal(scoreAt(f, 2, "near", new Map([[0, "near" as const]])), "0-15");
+  assert.equal(readFilm({ v: 1, points: [{ ...seen(), score: ["<b>", "15"] }] })?.points[0].score, undefined);
 });

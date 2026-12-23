@@ -20,8 +20,12 @@ export type Seen = {
   /** Seconds into the video. */
   from: number;
   to: number;
+  /** The players have changed ends since the first point, so whoever began at the near end is at the far one here. */
+  turned?: true;
   by: Near;
   second?: true;
+  /** The game score as this point began, the server's first: "0" to "40" and "AD", or a tie-break's count. */
+  score?: [string, string];
   shots: number;
   /** Who hit the last shot, and what it was. */
   last: Near;
@@ -31,6 +35,8 @@ export type Seen = {
   won: Near;
   /** How sure it is who won, from 0.5 (no idea) to 1. */
   sure: number;
+  /** How sure it is that this was a point at all, and not a missed first serve or a ball sent back. */
+  real?: number;
   flights: Flight[];
   landed: Landing[];
 };
@@ -41,13 +47,17 @@ export type Film = { points: Seen[] };
 export const SURE = 0.8;
 
 const other = (n: Near): Near => (n === "near" ? "far" : "near");
-/** What somebody said about a point: who won it. */
-export type Said = ReadonlyMap<number, Near>;
+/** What somebody said about a point: which end won it, or that it wasn't one. */
+export type Say = Near | "none";
+export type Said = ReadonlyMap<number, Say>;
+/** The end somebody stands at for this point. `us` is always the end they began the video at. */
+export const endOf = (s: Pick<Seen, "turned">, us: Near): Near => (s.turned ? other(us) : us);
 
-/** One point as the tapping screen would have it, for the player at `us`. `said` is who somebody says won it. When that
+/** One point as the tapping screen would have it, for the player who began at `us`. `said` is who somebody says won it. When that
  *  isn't what the camera made of it, the last shot has to be told again: a ball that wasn't out was a winner, and one that
  *  wasn't a winner missed, nobody knows which way. */
-export function pointOf(s: Seen, us: Near, said: Near = s.won): Point {
+export function pointOf(s: Seen, began: Near, said: Near = s.won): Point {
+  const us = endOf(s, began);
   const by: Side = s.by === us ? "us" : "them", won = said === us, ours = s.last === us;
   const secs = s.to - s.from;
   const base = { by, won, ...(s.second ? { second: true as const } : {}), secs };
@@ -58,18 +68,29 @@ export function pointOf(s: Seen, us: Near, said: Near = s.won): Point {
   return tidy({ ...base, end, stroke });
 }
 
+const doubt = (p: Seen) => Math.min(p.sure, p.real ?? 1);
 /** The points worth asking about, the least sure first. */
 export const unsure = (f: Film, said: Said = new Map()): number[] =>
-  f.points.flatMap((p, i) => (p.sure < SURE && !said.has(i) ? [i] : [])).sort((a, b) => f.points[a].sure - f.points[b].sure);
+  f.points.flatMap((p, i) => (doubt(p) < SURE && !said.has(i) ? [i] : [])).sort((a, b) => doubt(f.points[a]) - doubt(f.points[b]));
 
 type About = Pick<Match, "player" | "against"> & { us: Near; at: number };
 /** Just the points: with one of them wrong the games come out wrong too, so no score is made up from them. */
 export function matchOf(f: Film, a: About, said: Said = new Map()): Match {
-  const first = f.points[0]?.by ?? a.us;
-  return {
-    ...newMatch({ player: a.player, against: a.against, first: first === a.us ? "us" : "them", format: { games: 0 } }, a.at),
-    points: f.points.map((p, i) => pointOf(p, a.us, said.get(i))), done: true, filmed: true,
-  };
+  const points = f.points.flatMap((p, i) => { const s = said.get(i); return s === "none" ? [] : [pointOf(p, a.us, s)]; });
+  return { ...newMatch({ player: a.player, against: a.against, first: points[0]?.by ?? "us", format: { games: 0 } }, a.at), points, done: true, filmed: true };
+}
+
+/** The score as a point began, `us` first, or null once somebody has put an earlier point of the same game right: then it
+ *  isn't known any more. */
+export function scoreAt(f: Film, i: number, us: Near, said: Said = new Map()): string | null {
+  const p = f.points[i];
+  if (!p?.score) return null;
+  for (let k = i - 1; k >= 0 && f.points[k].by === p.by && f.points[k].turned === p.turned; k--) {
+    const s = said.get(k);
+    if (s && s !== f.points[k].won) return null;
+    if (f.points[k].score?.join() === "0,0") break;
+  }
+  return (p.by === endOf(p, us) ? p.score : [p.score[1], p.score[0]]).join("-");
 }
 
 // ---- the ball ---------------------------------------------------------------------------------------------------
@@ -88,10 +109,10 @@ export function ballAt(p: Pick<Seen, "flights">, t: number): Spot | null {
 
 /** Nearer the net than this and it's a ball that dropped off the net, not a shot that landed. */
 const OFF_THE_NET = 1;
-/** Everything one player's shots were seen to land on, turned so they always hit up the page: x to their right, y metres
+/** Everything the shots of the player who began at `by` were seen to land on, turned so they always hit up the page: x to their right, y metres
  *  past the net. Only what was seen. The far end is small in the picture, so more is missed there. */
 export function landings(f: Film, by: Near, serve: boolean): { x: number; y: number; i: number }[] {
-  return f.points.flatMap((p, i) => p.landed.filter((l) => l.by === by && Boolean(l.serve) === serve).map((l) => (by === "near" ? { x: l.x, y: l.y - COURT.net, i } : { x: -l.x, y: COURT.net - l.y, i }))).filter((l) => l.y > OFF_THE_NET);
+  return f.points.flatMap((p, i) => p.landed.filter((l) => l.by === endOf(p, by) && Boolean(l.serve) === serve).map((l) => (l.by === "near" ? { x: l.x, y: l.y - COURT.net, i } : { x: -l.x, y: COURT.net - l.y, i }))).filter((l) => l.y > OFF_THE_NET);
 }
 
 // ---- reading the file ---------------------------------------------------------------------------------------------
@@ -119,7 +140,8 @@ export function readFilm(v: unknown): Film | null {
       const who = end(l?.by);
       return l && who && num(l.x) && num(l.y) ? [{ by: who, x: l.x, y: l.y, ...(l.serve === true ? { serve: true as const } : {}) }] : [];
     });
-    return [{ from: o.from, to: Math.max(o.from, o.to), by, last, won, end: how, shots: Math.max(1, Math.round(o.shots)), sure: Math.min(1, Math.max(0.5, o.sure)), flights, landed, ...(o.second === true ? { second: true as const } : {}), ...(stroke ? { stroke } : {}), ...(where ? { where } : {}) }];
+    const score = Array.isArray(o.score) && o.score.length === 2 && o.score.every((x) => typeof x === "string" && /^(AD|\d{1,2})$/.test(x)) ? (o.score as [string, string]) : null;
+    return [{ from: o.from, to: Math.max(o.from, o.to), by, last, won, end: how, shots: Math.max(1, Math.round(o.shots)), sure: Math.min(1, Math.max(0.5, o.sure)), flights, landed, ...(o.second === true ? { second: true as const } : {}), ...(o.turned === true ? { turned: true as const } : {}), ...(score ? { score } : {}), ...(num(o.real) ? { real: Math.min(1, Math.max(0, o.real)) } : {}), ...(stroke ? { stroke } : {}), ...(where ? { where } : {}) }];
   });
   return points.length ? { points } : null;
 }

@@ -19,7 +19,17 @@ still to be decided, and the privacy page has to say so first.
 Claude from what was measured, never by guessing a number. The page says READ FROM THE VIDEO, and TAPPED BY HAND stays for
 matches somebody tapped.
 
-**How right it is (23 Dec 2026).** Two matches found online, each read with settings taken only from the other, against the
-scoreboard in the video: who won 58 of 70 and 71 of 96 by itself; 65 of 70 and 90 of 96 once the 21 and 38 it was unsure of
-are answered. How points ended (net, long, wide, winner) hasn't been checked one by one. No match filmed in 4K, and none
-of our own, has been tried.
+**Who is who.** `us` is always the end the player began the video at. A point after a change of ends says `turned`, and
+`endOf` gives the end they stand at for it. `score` is the game score the reader worked out as the point began.
+
+**How right it is (23 Dec 2026).** Three matches found online, ordinary HD, against the scoreboard in each video, which the
+reader never sees. The first had never been used for anything before; the other two are read with settings from each other.
+
+| Match | Phone | Points found | Added by mistake | Right about who won | Asks about | Right after that |
+| --- | --- | --- | --- | --- | --- | --- |
+| Hard court, day | 3.9 m up | 23 of 24 | 2 | 21 | 5 | 22 |
+| Clay, day | 3.2 m up | 89 of 96 | 0 | 74 | 33 | 86 |
+| Hard court, night | 1.6 m up | 70 of 70 | 2 | 60 | 20 | 65 |
+
+How a point ended (in, out or in the net) is weaker: the same as the filming app's own marks on 134 of 187. No match filmed
+in 4K, and none of our own, has been tried.
