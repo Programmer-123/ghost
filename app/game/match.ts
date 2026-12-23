@@ -77,6 +77,8 @@ export type Match = {
   turn?: Side;
   /** Nobody is adding to it any more. */
   done?: true;
+  /** Read from a video by the camera behind the court (app/filmed), not tapped in. */
+  filmed?: true;
   /** Made up, to show somebody the page. */
   sample?: true;
 };
@@ -244,7 +246,7 @@ const MINUTE = 60_000;
 /** A match as text for a link: who and what in the first part, and a dot, then the points. */
 export function encodeMatch(m: Match): string {
   const { games, noAd, decider } = m.format;
-  const flags = (m.first === "us" ? 1 : 0) + (noAd ? 2 : 0) + (decider ? 4 : 0) + (m.done ? 8 : 0) + (m.sample ? 16 : 0);
+  const flags = (m.first === "us" ? 1 : 0) + (noAd ? 2 : 0) + (decider ? 4 : 0) + (m.done ? 8 : 0) + (m.sample ? 16 : 0) + (m.filmed ? 32 : 0);
   return `${b64(JSON.stringify([VERSION, m.id, Math.round(m.at / MINUTE), flags, games, m.player, m.against, m.coach ?? ""]))}.${m.points.map(packPoint).join("")}`;
 }
 export function decodeMatch(code: string): Match | null {
@@ -255,7 +257,7 @@ export function decodeMatch(code: string): Match | null {
     const bit = (b: number) => (Number(flags) & b) !== 0 || undefined;
     return readMatch({
       id, at: Number(at) * MINUTE, player, against, coach, first: bit(1) ? "us" : "them", format: { games, noAd: bit(2), decider: bit(4) },
-      points: (tail.match(/.{3}/g) ?? []).map(unpackPoint), done: bit(8), sample: bit(16),
+      points: (tail.match(/.{3}/g) ?? []).map(unpackPoint), done: bit(8), sample: bit(16), filmed: bit(32),
     });
   } catch {
     return null;
@@ -292,7 +294,7 @@ export function readMatch(v: unknown): Match | null {
   return {
     id, at, player: clean(o.player, LIMITS.name), against: clean(o.against, LIMITS.name), ...(coach ? { coach } : {}), first: side(o.first) ?? "us",
     format: { games, ...(f.noAd === true ? { noAd: true as const } : {}), ...(f.decider === true && games ? { decider: true as const } : {}) },
-    points, ...(turn ? { turn } : {}), ...(o.done === true ? { done: true as const } : {}), ...(o.sample === true ? { sample: true as const } : {}),
+    points, ...(turn ? { turn } : {}), ...(o.done === true ? { done: true as const } : {}), ...(o.sample === true ? { sample: true as const } : {}), ...(o.filmed === true ? { filmed: true as const } : {}),
   };
 }
 

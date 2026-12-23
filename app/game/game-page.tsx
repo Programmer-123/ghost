@@ -228,7 +228,7 @@ function Rate({ t, label, dim = false }: { t: Tally; label: string; dim?: boolea
 
 // ---- the shape of the points they win -----------------------------------------------------------------------------
 
-function HowTheyWin({ matches, name }: { matches: readonly Match[]; name: string }) {
+export function HowTheyWin({ matches, name }: { matches: readonly Match[]; name: string }) {
   const all = splits(matches), first = firstServes(matches), big = breakPoints(matches);
   if (all.length === 0) return null;
   const facts: [string, string, string][] = [

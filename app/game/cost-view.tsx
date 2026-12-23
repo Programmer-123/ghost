@@ -14,8 +14,12 @@ import { PART_WORDS, lostWords, mostWords, points, rankWords, sureWords } from "
 import { lead, spend, type Cost, type Part, type Spend } from "./costs";
 import type { Match, Where } from "./match";
 
-/** What stands beside every number that came from somebody tapping: how it was got, or that it's made up. */
-export const ByTap = ({ matches }: { matches: readonly Match[] }) => (matches.some((m) => m.sample) ? <Tag tone="mock">MOCK</Tag> : <Tag>TAPPED BY HAND</Tag>);
+/** What stands beside every number about a match: how it was got, or that it's made up. */
+export const ByTap = ({ matches }: { matches: readonly Match[] }) => {
+  if (matches.some((m) => m.sample)) return <Tag tone="mock">MOCK</Tag>;
+  const filmed = matches.filter((m) => m.filmed).length;
+  return <Tag>{filmed === 0 ? "TAPPED BY HAND" : filmed === matches.length ? "READ FROM THE VIDEO" : "TAPPED BY HAND AND READ FROM VIDEO"}</Tag>;
+};
 export const MadeUpMatches = ({ className }: { className?: string }) => <MockNote className={className}>Made-up player and made-up matches, to show you the page.</MockNote>;
 
 type Props = {
@@ -49,7 +53,7 @@ export function WherePointsGo({ matches, name = matches[0]?.player || "this play
         <WentMap cost={open} />
       </section>
       <section aria-label={`Every part of ${name}'s game`} className="min-w-0">
-        <Bars s={s} open={open.part} onOpen={onPart ?? setOwn} />
+        <Bars s={s} open={open.part} onOpen={onPart ?? setOwn} filmed={matches.every((m) => m.filmed)} />
       </section>
     </div>
   );
@@ -68,9 +72,9 @@ function NothingToSay({ s, name }: { s: Spend; name: string }) {
 
 // ---- every part, as a bar -----------------------------------------------------------------------------------------
 
-function Bars({ s, open, onOpen }: { s: Spend; open: Part; onOpen: (p: Part) => void }) {
+function Bars({ s, open, onOpen, filmed }: { s: Spend; open: Part; onOpen: (p: Part) => void; filmed: boolean }) {
   const most = s.parts[0].lost;
-  const rest: [string, number][] = [["Too good for anybody", s.good], ["Nobody said how", s.untold]];
+  const rest: [string, number][] = [["Too good for anybody", s.good], [filmed ? "Their winners, and unclear" : "Nobody said how", s.untold]];
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-3 pb-1.5">

@@ -5,7 +5,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
-import { MockNote, Summary, Tag } from "@/components/ghost/blocks";
+import { MockNote, Summary } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { cn } from "@/lib/utils";
 import { useInside } from "../install/phone";
@@ -14,7 +14,7 @@ import { Back } from "../coach/menu";
 import type { Store } from "../coach/plan";
 import { useLink } from "../coach/use-page";
 import { day } from "../coach/words";
-import { WherePointsGo } from "./cost-view";
+import { ByTap, WherePointsGo } from "./cost-view";
 import { encodeMatch, type Match } from "./match";
 import { EveryPoint } from "./match-points";
 import { askToTap, coaches, finalScore, finalWords, isTheirs, matchName, matchSent } from "./match-words";
@@ -66,7 +66,7 @@ export function MatchPage({ m, store, back, is = "here", onCarryOn, onFinish, on
         <div className="flex min-w-0 flex-col gap-4">
           <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <Label>{day(m.at)}</Label>
-            <Tag>TAPPED BY HAND</Tag>
+            <ByTap matches={[m]} />
           </span>
           <Title>{matchName(m)}.</Title>
           {m.sample && <MockNote>A made-up match, to show you the page.</MockNote>}
