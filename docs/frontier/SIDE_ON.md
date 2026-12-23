@@ -68,6 +68,66 @@ So 20 shots alone will only show why a player misses when the difference is very
 difference. What 20 shots *can* do is give a steady picture of what the player does, how much it varies, and whether a
 change they were asked to make really happened.
 
-## 5. Results
+## 5. Results (23 Dec 2026)
 
-None yet.
+**The footage as it really is.** 236 clips: 99 straight and 99 cross-court indoors, 18 and 20 outdoors. The camera is wide and
+some way in front of the player, so it looks at them about halfway between side on and from the front. The sound track
+of the four clips checked is silent, and none of the 51 with a sound track gave a usable hit sound, so sound could not be tested. Every ball in the
+tables landed, so there are no balls into the net.
+
+**Filming size matters most.** Reading the whole picture, the tracker found the player in about 2 in 100 pictures of the first 72 clips read: they
+are only a quarter of the picture's height. Zoomed in to 800 by 600 round them, it found them in nearly every picture.
+
+**Contact from the ball, no sound.** The ball comes in on a line and leaves on another; they cross at contact. Found on
+221 of 236 hits (94%). 48 picked at random were looked at by eye: all 48 within one picture. Two poor fits were left out,
+so 219 hits were measured. The hand's fastest moment is no substitute: within one picture of the ball's on only 12%.
+
+| Number | Read on | Two trackers agree, straight / cross | One picture moves it (share of spread) | Marks 1 to 3 |
+|---|---|---|---|---|
+| reach | 98% | 0.97 / 0.97 | 0.45 / 0.99 | fails timing |
+| foot | 95% | 0.99 / 0.99 | 0.29 / 0.42 | pass |
+| height | 98% | 0.97 / 0.94 | 0.68 / 1.04 | fails timing |
+| lean | 100% | 0.97 / 0.96 | 0.20 / 0.29 | pass |
+| knee | 80% | 0.93 / 0.90 | 0.23 / 0.28 | pass, only just readable |
+| back | 99% | 0.73 / 0.90 | 0.23 / 0.18 | pass |
+| base | 96% | 1.00 / 1.00 | 0.04 / 0.03 | pass |
+| balance | 51% | 1.00 / 0.99 | 0.07 / 0.09 | fails, feet too close together |
+| head | 98% | 0.76 / 0.70 | 0.31 / 0.44 | pass, only just |
+
+**Mark 4, straight against cross-court: the nine named numbers FAIL it.** `reach` and `foot` went the right way (0.36 and
+0.33 of the spread) but did not survive the test. The hand is a poor stand-in for where the ball was met.
+
+**Added after seeing that, so weaker evidence:** where the *ball* is at contact, against the hips. Cross-court balls were met
+further in front by 1.23 of the spread (1.27 in odd clips, 1.17 in even, Holm 0.001 in each). It holds when compared at the
+same height (0.34 torso lengths) and allowing for where the player stood. Outdoors it points the same way (0.60) with too
+few hits to be sure. With 20 of each shot it is found 85 times in 100; with 10 of each, 43.
+Straight and cross-court were filmed as separate groups, so some of it could be the day or the feed.
+
+**Mark 5, good against bad: NOTHING passes.** Cross-court, 74 in against 21 out: every number Holm 0.29 or more. Balls near
+the player's own middle against balls far from it: nothing on straight; on cross-court the hand going back later went with
+steadier landing (0.67, Holm 0.013 over all clips, but neither half alone, and nothing on straight). Not proven.
+
+**False changes.** Two random sets of 20 of the same shot: a false difference 2 to 4 times in 100. Two sets of 20 filmed one
+after the other: 3 of 10 pairs on straight and 6 of 12 on cross-court showed a "change" nobody asked for (the pairs overlap,
+so this is a rough figure). Players drift. A before and after must go back and forth: old, new, old, new.
+
+## 6. What one phone side on can and can't say
+
+**Can:** where the ball is met against the body, hit by hit, and how scattered that is; lean; how far apart the feet are;
+the front knee on most hits; when the hand starts forward. Whether a clear change in the contact point happened, from about 20 of each.
+
+**Can't yet:** say why a shot missed. Nothing measured here told good balls from bad ones for this player.
+
+**Can't from this angle:** distance from the ball sideways, turn of hips and shoulders, racket face, grip, wrist.
+From the half-front angle here, sideways distance leaks into "in front": reach and height move together (-0.58, -0.71).
+So the phone must be square to the shot, level with where the ball is met.
+
+**Not shown:** other players, club players, backhands, a real phone, a camera truly side on, misses into the net.
+
+## 7. What settles it
+
+One shot, side on, phone level with the contact point, player about half the picture's height or more, 60 pictures a second or more:
+80 forehands as 20 normal, 20 "meet it further in front", 20 normal, 20 further in front, each marked in or missed. Two people
+if possible. Pass: the further-in-front sets show the change both times and the two normal sets agree.
+
+Scripts and outputs: `body-check/side-on/` in the project folder. No clip is committed.
