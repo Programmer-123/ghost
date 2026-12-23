@@ -115,6 +115,21 @@ export function landings(f: Film, by: Near, serve: boolean): { x: number; y: num
   return f.points.flatMap((p, i) => p.landed.filter((l) => l.by === endOf(p, by) && Boolean(l.serve) === serve).map((l) => (l.by === "near" ? { x: l.x, y: l.y - COURT.net, i } : { x: -l.x, y: COURT.net - l.y, i }))).filter((l) => l.y > OFF_THE_NET);
 }
 
+export type Zone = "wide" | "body" | "T";
+export const ZONES: readonly Zone[] = ["wide", "body", "T"];
+/** Which third of the service box a serve landed in, by how far it was from the middle line. */
+export const zoneOf = (x: number): Zone => (Math.abs(x) < COURT.singles / 3 ? "T" : Math.abs(x) < (COURT.singles * 2) / 3 ? "body" : "wide");
+/** For the player who began at `by`: how many serves were seen to land in each third of each box, and how many of those
+ *  points they won. The left box is the one a serve from the right of the middle goes to. */
+export function serveZones(f: Film, by: Near, said: Said = new Map()): { box: "left" | "right"; zone: Zone; n: number; won: number }[] {
+  const all = landings(f, by, true).filter((l) => said.get(l.i) !== "none" && Math.abs(l.x) <= COURT.singles + 0.3 && l.y <= COURT.service + 0.3);
+  return (["left", "right"] as const).flatMap((box) => ZONES.map((zone) => {
+    const here = all.filter((l) => l.x < 0 === (box === "left") && zoneOf(l.x) === zone);
+    const won = here.filter((l) => { const p = f.points[l.i], s = said.get(l.i); return (s && s !== "none" ? s : p.won) === endOf(p, by); });
+    return { box, zone, n: here.length, won: won.length };
+  }));
+}
+
 // ---- reading the file ---------------------------------------------------------------------------------------------
 
 const MOST = 500;

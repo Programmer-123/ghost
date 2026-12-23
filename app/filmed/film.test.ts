@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spend } from "../game/costs";
 import { decodeMatch, encodeMatch } from "../game/match";
-import { ballAt, landings, matchOf, pointOf, readFilm, scoreAt, unsure, type Film, type Say, type Seen } from "./film";
+import { ballAt, landings, matchOf, pointOf, readFilm, scoreAt, serveZones, unsure, type Film, type Say, type Seen } from "./film";
 
 const seen = (o: Partial<Seen> = {}): Seen => ({ from: 10, to: 16, by: "near", shots: 4, last: "near", stroke: "backhand", end: "miss", where: "long", won: "far", sure: 0.9, flights: [], landed: [], ...o });
 const film = (...points: Seen[]): Film => ({ points });
@@ -100,4 +100,20 @@ test("the score is told from the player's side, and dropped for the rest of a ga
   assert.equal(scoreAt(f, 1, "near", new Map([[0, "near" as const]])), null);
   assert.equal(scoreAt(f, 2, "near", new Map([[0, "near" as const]])), "0-15");
   assert.equal(readFilm({ v: 1, points: [{ ...seen(), score: ["<b>", "15"] }] })?.points[0].score, undefined);
+});
+
+test("serves are counted by the third of the box they land in, with the points they won, from either end", () => {
+  const f = film(
+    seen({ won: "near", landed: [{ by: "near", x: -4, y: 16, serve: true }] }),
+    seen({ won: "far", landed: [{ by: "near", x: -0.5, y: 17, serve: true }] }),
+    seen({ turned: true, by: "far", won: "far", landed: [{ by: "far", x: 3.8, y: 7, serve: true }] }),
+    seen({ won: "near", landed: [{ by: "near", x: 2, y: 16, serve: true }] }),
+  );
+  const at = (z: ReturnType<typeof serveZones>, box: string, zone: string) => { const q = z.find((k) => k.box === box && k.zone === zone)!; return [q.won, q.n]; };
+  const z = serveZones(f, "near");
+  assert.deepEqual(at(z, "left", "wide"), [2, 2]);
+  assert.deepEqual(at(z, "left", "T"), [0, 1]);
+  assert.deepEqual(at(z, "right", "body"), [1, 1]);
+  assert.deepEqual(at(serveZones(f, "near", new Map<number, Say>([[0, "far"], [2, "none"]])), "left", "wide"), [0, 1]);
+  assert.equal(serveZones(f, "far").reduce((n, k) => n + k.n, 0), 0);
 });

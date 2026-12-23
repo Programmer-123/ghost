@@ -72,7 +72,7 @@ export function FilmPage({ film, us, player, against, at, said, onSay, note, asi
       </div>
       <WherePointsGo matches={[m]} />
       <Points film={film} us={us} names={names} said={said} onFix={(i) => { setAsking([i]); window.scrollTo(0, 0); }} />
-      <LandMap film={film} us={us} names={{ us: player, them: against }} />
+      <LandMap film={film} us={us} names={{ us: player, them: against }} said={said} />
       <HowTheyWin matches={[m]} name={player} />
       {children}
     </div>
