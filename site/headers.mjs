@@ -4,7 +4,7 @@ const ALWAYS = ["X-Content-Type-Options: nosniff", "X-Frame-Options: DENY", "Ref
 const YEAR = "Cache-Control: public, max-age=31536000, immutable";
 // These carry a build's stamp or a fingerprint in their names, so what a name holds never changes. Pages are never kept:
 // front-door.mjs says so.
-const STAMPED = /^((coach|boot|offline)-\w+\.(js|css)|part-\w+\.js|site-\w+\.css|move\/receive-\w+\.js|tracker\/pose-heavy-[\w.]+\.bin)$/;
+const STAMPED = /^((coach|boot|offline)-\w+\.(js|css)|part-\w+\.js|site-\w+\.css|move\/receive-\w+\.js|pay\/(pay|buy)-\w+\.(js|css)|order\/order-\w+\.js|tracker\/pose-heavy-[\w.]+\.bin)$/;
 
 /** The service worker answers for the site, so it is held to the same promise: it can reach this site and nothing else. */
 const WORKER = ["Cache-Control: no-cache", "Content-Security-Policy: default-src 'none'; connect-src 'self'"];

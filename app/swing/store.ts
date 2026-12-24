@@ -1,16 +1,22 @@
-// The body checks a coach has kept, in this browser's own database and nowhere else, beside the swing pictures. One
-// "before" and one "after" for each player, and one pair for the page's own two-clip compare. Removing a player takes
-// theirs with them. Where the browser has no database for the page (some private windows) they last until it closes.
+// The body checks a coach has kept, in this browser's own database, beside the swing pictures. One "before" and one
+// "after" for each player, and one pair for the page's own two-clip compare. Removing a player takes theirs with them.
+// Where the browser has no database for the page (some private windows) they last until it closes. A player's are on a
+// signed-in coach's other devices too, locked (../coach/touched.ts); the compare's stay here.
 
+import { touched } from "../coach/touched";
 import { noteKept } from "../ghost/saving";
 import type { Body } from "./body";
 
 export type Side = "before" | "after";
+export const SIDES: readonly Side[] = ["before", "after"];
 export type Kept = { body: Body; frame: Blob };
 /** The compare screen that isn't any player's. */
 export const LOOSE = "compare";
 
 const key = (id: string, side: Side) => `${id}:${side}`;
+/** The same body check's name on the coach's other devices. */
+export const bodyName = (id: string, side: Side) => `b:${key(id, side)}`;
+const changed = (id: string, side: Side, sent: boolean) => !sent && id !== LOOSE && touched(bodyName(id, side));
 const spare = new Map<string, Kept>();
 type Row = { body: Body; frame: ArrayBuffer };
 
@@ -46,7 +52,8 @@ export async function getBody(id: string, side: Side): Promise<Kept | null> {
   return row ? { body: row.body, frame: new Blob([row.frame], { type: "image/jpeg" }) } : null;
 }
 
-export async function putBody(id: string, side: Side, kept: Kept): Promise<boolean> {
+/** `sent` = it came from another of the coach's devices. */
+export async function putBody(id: string, side: Side, kept: Kept, sent = false): Promise<boolean> {
   const k = key(id, side);
   try {
     const row: Row = { body: kept.body, frame: await kept.frame.arrayBuffer() };
@@ -55,13 +62,15 @@ export async function putBody(id: string, side: Side, kept: Kept): Promise<boole
   } catch {
     spare.set(k, kept);
   }
+  changed(id, side, sent);
   return noteKept("checks", spare.size === 0);
 }
 
-export async function dropBody(id: string, side: Side): Promise<void> {
+export async function dropBody(id: string, side: Side, sent = false): Promise<void> {
   const k = key(id, side);
   if (spare.delete(k)) noteKept("checks", spare.size === 0);
   await ask("readwrite", (s) => s.delete(k)).catch(() => {});
+  changed(id, side, sent);
 }
 
-export const dropBodies = (ids: readonly string[]) => Promise.all(ids.flatMap((id) => (["before", "after"] as const).map((side) => dropBody(id, side))));
+export const dropBodies = (ids: readonly string[]) => Promise.all(ids.flatMap((id) => SIDES.map((side) => dropBody(id, side))));

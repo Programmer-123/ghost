@@ -5,8 +5,10 @@
 
 import { GHOST_COLOUR, YOU_COLOUR } from "../ghost/colours";
 
-/** The window a swing is framed in, wide by high. */
-export const WINDOW = [4, 5] as const;
+/** A window's shape, wide by high: the one a swing is framed in, and the one a coach's photo is. */
+export type Shape = readonly [wide: number, high: number];
+export const WINDOW: Shape = [4, 5];
+export const SQUARE: Shape = [1, 1];
 export const MOST_ZOOM = 8;
 
 /** What the window shows: how far in, and the point of the picture at its middle. */
@@ -22,8 +24,7 @@ export function place(v: View, { w, h }: Size, W: number, H: number): Box {
 }
 
 /** The view with no more empty edge than it needs: a side that fits is centred, one that doesn't fills the window. */
-export function keepIn(v: View, size: Size): View {
-  const [W, H] = WINDOW;
+export function keepIn(v: View, size: Size, [W, H] = WINDOW): View {
   const zoom = Math.min(MOST_ZOOM, Math.max(1, v.zoom));
   const { width, height } = place({ ...v, zoom }, size, W, H);
   const hold = (at: number, long: number, room: number) => (long <= room ? 0.5 : Math.min(1 - room / 2 / long, Math.max(room / 2 / long, at)));
@@ -31,35 +32,35 @@ export function keepIn(v: View, size: Size): View {
 }
 
 /** Zoomed by `by`, with what is under (px, py) staying there. Both are 0 to 1 across the window. */
-export function zoomAt(v: View, size: Size, by: number, px = 0.5, py = 0.5): View {
+export function zoomAt(v: View, size: Size, by: number, px = 0.5, py = 0.5, win = WINDOW): View {
   const zoom = Math.min(MOST_ZOOM, Math.max(1, v.zoom * by));
-  const [x, y] = toPicture(v, size, px, py);
-  const next = place({ zoom, x: 0, y: 0 }, size, WINDOW[0], WINDOW[1]);
-  return keepIn({ zoom, x: x - ((px - 0.5) * WINDOW[0]) / next.width, y: y - ((py - 0.5) * WINDOW[1]) / next.height }, size);
+  const [x, y] = toPicture(v, size, px, py, win);
+  const next = place({ zoom, x: 0, y: 0 }, size, ...win);
+  return keepIn({ zoom, x: x - ((px - 0.5) * win[0]) / next.width, y: y - ((py - 0.5) * win[1]) / next.height }, size, win);
 }
 
 /** How far in the picture has to be to fill the window. */
-export function filling(size: Size): number {
-  const { width, height } = place(WHOLE, size, WINDOW[0], WINDOW[1]);
-  return Math.max(WINDOW[0] / width, WINDOW[1] / height);
+export function filling(size: Size, win = WINDOW): number {
+  const { width, height } = place(WHOLE, size, ...win);
+  return Math.max(win[0] / width, win[1] / height);
 }
 
 /** Closer in on what is under (px, py), with the window filled: what a tap on the player does. */
-export function closeOn(v: View, size: Size, px: number, py: number): View {
-  const [x, y] = toPicture(v, size, px, py);
-  return keepIn({ zoom: filling(size) * 1.15, x, y }, size);
+export function closeOn(v: View, size: Size, px: number, py: number, win = WINDOW): View {
+  const [x, y] = toPicture(v, size, px, py, win);
+  return keepIn({ zoom: filling(size, win) * 1.15, x, y }, size, win);
 }
 
 /** Dragged by (dx, dy), each a share of the window. */
-export function panBy(v: View, size: Size, dx: number, dy: number): View {
-  const { width, height } = place(v, size, WINDOW[0], WINDOW[1]);
-  return keepIn({ ...v, x: v.x - (dx * WINDOW[0]) / width, y: v.y - (dy * WINDOW[1]) / height }, size);
+export function panBy(v: View, size: Size, dx: number, dy: number, win = WINDOW): View {
+  const { width, height } = place(v, size, ...win);
+  return keepIn({ ...v, x: v.x - (dx * win[0]) / width, y: v.y - (dy * win[1]) / height }, size, win);
 }
 
 /** The point of the picture under (px, py) of the window. */
-export function toPicture(v: View, size: Size, px: number, py: number): Point {
-  const b = place(v, size, 1, WINDOW[1] / WINDOW[0]);
-  return [(px - b.left) / b.width, ((py * WINDOW[1]) / WINDOW[0] - b.top) / b.height];
+export function toPicture(v: View, size: Size, px: number, py: number, [W, H] = WINDOW): Point {
+  const b = place(v, size, 1, H / W);
+  return [(px - b.left) / b.width, ((py * H) / W - b.top) / b.height];
 }
 
 // ---- stepping through a video -------------------------------------------------------------------------------------

@@ -198,5 +198,13 @@ export function qrOf(text: string): boolean[][] | null {
   return m;
 }
 
+/** The most squares across that a phone reads off another phone at once: 3 points each, where the code is 280 wide. */
+export const EASY = 85;
+/** The code of the first of these links that is easy to scan, or of the last one when none is. */
+export function easiest(links: readonly string[]): boolean[][] | null {
+  const codes = links.map(qrOf);
+  return codes.find((c) => c && c.length <= EASY) ?? codes.at(-1) ?? null;
+}
+
 /** The dark squares as one SVG path, a unit each. */
 export const qrPath = (m: readonly boolean[][]) => m.flatMap((row, y) => row.flatMap((on, x) => (on ? [`M${x} ${y}h1v1h-1z`] : []))).join("");

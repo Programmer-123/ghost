@@ -10,11 +10,10 @@ import { Segment, Segments } from "@/components/ghost/blocks";
 import { Button } from "@/components/ghost/controls";
 import { mono } from "@/components/ghost/mono";
 import { cn } from "@/lib/utils";
-import { INKS, INK_COLOUR, STEP_S, WHOLE, WINDOW, closeOn, drawMarks, filling, markFrom, meant, panBy, place, stepFrom, stepTo, toPicture, zoomAt, type Ink, type Mark, type Point, type Size, type Tool, type View } from "./frame";
+import { INKS, INK_COLOUR, STEP_S, WHOLE, WINDOW, closeOn, drawMarks, filling, markFrom, meant, panBy, place, stepFrom, stepTo, toPicture, zoomAt, type Ink, type Mark, type Point, type Shape, type Size, type Tool, type View } from "./frame";
 import type { Still } from "./stills";
 import { INK_WORDS } from "./words";
 
-const [W, H] = WINDOW;
 /** Long side of the frame that is kept: sharp on a phone when zoomed in, small enough to keep. */
 const KEPT_PX = 1600;
 /** How long to wait on a video that hasn't answered before carrying on without it. */
@@ -36,7 +35,7 @@ export function forget(blob: Blob) {
 }
 
 /** Where the picture sits in the window, as percentages, so it needs no measuring. */
-function spot(view: View, size: Size) {
+export function spot(view: View, size: Size, [W, H] = WINDOW) {
   const b = place(view, size, W, H);
   return { left: `${(100 * b.left) / W}%`, top: `${(100 * b.top) / H}%`, width: `${(100 * b.width) / W}%`, height: `${(100 * b.height) / H}%` };
 }
@@ -70,10 +69,13 @@ type StageProps = {
   /** Given while drawing: one finger's path so far, whether it has lifted, or null when a second finger came down. */
   onStroke?: (path: Point[] | null, lifted: boolean) => void;
   label: string;
+  /** The window's shape: a swing's, unless it says. */
+  win?: Shape;
   children: ReactNode;
 };
 
-function Stage({ size, view, onView, onStroke, label, children }: StageProps) {
+export function Stage({ size, view, onView, onStroke, label, win = WINDOW, children }: StageProps) {
+  const [W, H] = win;
   const el = useRef<HTMLDivElement>(null);
   const down = useRef(new Map<number, Point>());
   const path = useRef<Point[] | null>(null);
@@ -86,11 +88,11 @@ function Stage({ size, view, onView, onStroke, label, children }: StageProps) {
       if (!e.ctrlKey || !at) return;
       e.preventDefault();
       const r = at.getBoundingClientRect();
-      onView((v) => zoomAt(v, size, Math.exp(-e.deltaY / 120), (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height));
+      onView((v) => zoomAt(v, size, Math.exp(-e.deltaY / 120), (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, win));
     };
     at?.addEventListener("wheel", onWheel, { passive: false });
     return () => at?.removeEventListener("wheel", onWheel);
-  }, [onView, size]);
+  }, [onView, size, win]);
 
   const where = (e: PointerEvent): Point => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -102,7 +104,7 @@ function Stage({ size, view, onView, onStroke, label, children }: StageProps) {
     const at = where(e);
     down.current.set(e.pointerId, at);
     tap.current = down.current.size === 1 && !onStroke ? at : null;
-    if (down.current.size === 1 && onStroke) path.current = [toPicture(view, size, ...at)];
+    if (down.current.size === 1 && onStroke) path.current = [toPicture(view, size, ...at, win)];
     else if (path.current) {
       path.current = null;
       onStroke?.(null, true);
@@ -118,18 +120,18 @@ function Stage({ size, view, onView, onStroke, label, children }: StageProps) {
       const wide = (a: Point) => Math.hypot((a[0] - other[0]) * W, (a[1] - other[1]) * H);
       const by = wide(at) / Math.max(0.05, wide(was));
       const mid: Point = [(at[0] + other[0]) / 2, (at[1] + other[1]) / 2];
-      onView((v) => zoomAt(panBy(v, size, (at[0] - was[0]) / 2, (at[1] - was[1]) / 2), size, by, ...mid));
+      onView((v) => zoomAt(panBy(v, size, (at[0] - was[0]) / 2, (at[1] - was[1]) / 2, win), size, by, ...mid, win));
     } else if (path.current) {
-      path.current = [...path.current, toPicture(view, size, ...at)];
+      path.current = [...path.current, toPicture(view, size, ...at, win)];
       onStroke?.(path.current, false);
-    } else if (!onStroke) onView((v) => panBy(v, size, at[0] - was[0], at[1] - was[1]));
+    } else if (!onStroke) onView((v) => panBy(v, size, at[0] - was[0], at[1] - was[1], win));
     down.current.set(e.pointerId, at);
   };
   const end = (e: PointerEvent<HTMLDivElement>) => {
     if (!down.current.delete(e.pointerId)) return;
-    if (tap.current && e.type === "pointerup" && view.zoom < filling(size)) {
+    if (tap.current && e.type === "pointerup" && view.zoom < filling(size, win)) {
       const [px, py] = tap.current;
-      onView((v) => closeOn(v, size, px, py));
+      onView((v) => closeOn(v, size, px, py, win));
     }
     tap.current = null;
     if (!path.current) return;
@@ -146,20 +148,21 @@ function Stage({ size, view, onView, onStroke, label, children }: StageProps) {
       onPointerUp={end}
       onPointerCancel={end}
       // With the whole picture showing there is nothing to move, so a finger can still scroll the page.
-      className={cn("relative aspect-4/5 w-full overflow-hidden border bg-black select-none [-webkit-touch-callout:none]", onStroke ? "cursor-crosshair touch-none" : view.zoom > 1 ? "cursor-grab touch-none" : "touch-pan-y")}
+      style={{ aspectRatio: W / H }}
+      className={cn("relative w-full overflow-hidden border bg-black select-none [-webkit-touch-callout:none]", onStroke ? "cursor-crosshair touch-none" : view.zoom > 1 ? "cursor-grab touch-none" : "touch-pan-y")}
     >
       {children}
     </div>
   );
 }
 
-function Zoom({ size, onView }: { size: Size; onView: StageProps["onView"] }) {
+export function Zoom({ size, onView, win }: { size: Size; onView: StageProps["onView"]; win?: Shape }) {
   return (
     <span className="flex">
-      <Tap label="Zoom out" onClick={() => onView((v) => zoomAt(v, size, 1 / 1.35))}>
+      <Tap label="Zoom out" onClick={() => onView((v) => zoomAt(v, size, 1 / 1.35, 0.5, 0.5, win))}>
         <Minus aria-hidden />
       </Tap>
-      <Tap label="Zoom in" onClick={() => onView((v) => zoomAt(v, size, 1.35))} className="-ml-px">
+      <Tap label="Zoom in" onClick={() => onView((v) => zoomAt(v, size, 1.35, 0.5, 0.5, win))} className="-ml-px">
         <Plus aria-hidden />
       </Tap>
     </span>
@@ -353,12 +356,12 @@ export function FindFrame({ action, children, from = null, example, onKeep }: Fi
               Use an example swing
             </Button>
           )}
-          <p className="max-w-[26em] text-[14px] leading-relaxed text-balance text-(--soft)">Sent on WhatsApp? Save it to your photos first. It stays on this phone: nothing is uploaded.</p>
+          <p className="max-w-[26em] text-[14px] leading-relaxed text-balance text-(--soft)">Sent on WhatsApp? Save it to your photos first. The video stays on this phone and is never uploaded.</p>
         </div>
       </div>
     );
   }
-  const whole = size ?? { w: W, h: H };
+  const whole = size ?? { w: WINDOW[0], h: WINDOW[1] };
   return (
     <div className={cn("flex flex-col gap-3", FIT)}>
       {children}
