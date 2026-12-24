@@ -525,10 +525,11 @@ export const JOURNEYS = {
     const coach = await phone("coach", { small });
     await coach.open("#/ghosting");
     await coach.heading("Movement, called out loud.");
-    await coach.btn(/^Four corners/).click();
+    await coach.btn(/^Like a rally/).click();
+    await coach.look();
+    await coach.btn(/^Six corners, called/).click();
     await coach.btn("front left").click(); // and out again
-    await coach.btn("Sets: less").click();
-    await coach.btn("Sets: less").click();
+    for (const less of ["Calls in a set: less", "Sets: less"]) for (let i = 0; i < 3; i += 1) await coach.btn(less).click();
     await coach.fill(/^Your name, as they know you/, "Coach Sam");
     await coach.look();
     const link = await coach.sendLink("Send the drill");
@@ -547,14 +548,14 @@ export const JOURNEYS = {
     const wait = (s) => maya.context.clock.runFor(s * 1000);
     const said = () => maya.page.evaluate(() => window.__said);
     await maya.open(link);
-    await maya.heading("Four corners");
-    for (const words of ["From Coach Sam", "Stay balanced all the way.", "Before you start", /chest pain/]) await maya.says(words);
+    await maya.heading("Six corners, called");
+    for (const words of ["From Coach Sam", "Hop on the tick, go as you land.", "Before you start", /chest pain/]) await maya.says(words);
     await maya.btn(/warmed up/).click();
     await maya.says("Get ready");
     await wait(10.5);
     await maya.look();
-    await wait(14);
-    const three = (await said()).filter((w) => /^(front|back) /.test(w));
+    await wait(13);
+    const three = (await said()).filter((w) => /^(front|middle|back) /.test(w));
     assert.equal(three.length, 3, (await said()).join(" | "));
     assert.ok(!three.some((w) => w.startsWith("front left")), "it called a position the coach took out");
     await maya.btn("Pause").click();
@@ -562,13 +563,13 @@ export const JOURNEYS = {
     await maya.look();
     assert.equal((await said()).at(-1), "Paused.");
     await maya.btn("Carry on").click();
-    await wait(5 + 14.5); // counted back in, then the two calls that were left
+    await wait(5 + 12.5); // counted back in, then the two calls that were left
     await maya.says("Got there and back each time?");
     await maya.btn("All").click();
     await maya.btn("Slower").click();
-    await maya.says("Next set: a call every 7.5 s");
+    await maya.says("Next set: a call every 6.5 s");
     await maya.look();
-    await wait(45 + 8);
+    await wait(50 + 8);
     await maya.btn("Stop").click();
     await maya.heading("Stopped.");
     await maya.says(/^7 calls in 2 sets/);
@@ -576,7 +577,7 @@ export const JOURNEYS = {
     await maya.btn("Hard").click();
     await maya.look();
     const { text } = await maya.send("Send it");
-    assert.match(text, /^Four corners: stopped after 7 calls, in set 2 of 2, a call every 7 to 7\.5 s\. Got to all of them in 1 set\. It felt: hard\. http/);
+    assert.match(text, /^Six corners, called: stopped after 7 calls, in set 2 of 2, a call every 6 to 6\.5 s\. Got to all of them in 1 set\. It felt: hard\. http/);
     await wait(1);
     assert.equal((await said()).at(-1), "Stopped.");
     const quiet = (await said()).length;
