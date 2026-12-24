@@ -9,7 +9,7 @@ the report in `app/game` works on it unchanged.
 | `film.ts` | The file's shape, reading it safely, and turning it into a `Match`. `SURE` is where it starts asking. |
 | `film-page.tsx` | The page: where the points went, "Who won it?" for the unsure ones, every point played back. |
 | `replay.tsx` | One point on a drawn court. Only flights the code followed are drawn. |
-| `land-map.tsx` | Where serves and shots were seen to land, and the points won for each third of the service box. On the test matches the third was the same as SwingVision's own mark for 97 of 110 serves. |
+| `land-map.tsx` | Where serves and shots were seen to land, and the points won for each third of the service box. On the test matches the third was the same as SwingVision's own mark for 109 of 124 serves. |
 | `fit.ts` | Uses the typed final score to put guesses right. Tested, not on the page: on real matches it helped less than asking. |
 
 **Not wired in yet.** No route opens `FilmPage`, and nothing uploads a video. Where an hour of video gets worked through is
